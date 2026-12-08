@@ -4,6 +4,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:uuid/uuid.dart';
 
 import 'package:student_schedule_app/data/models/user_session.dart';
+import 'package:student_schedule_app/services/server_config_service.dart';
 
 class StoredCredentials {
   final String email;
@@ -13,7 +14,10 @@ class StoredCredentials {
 }
 
 class SecureAuthStore {
-  static const String defaultServerUrl = 'http://10.0.2.2:8000';
+  static String get defaultServerUrl =>
+      ServerConfigProtocol.compileTimeDefaultUrl.isNotEmpty
+      ? ServerConfigProtocol.compileTimeDefaultUrl
+      : 'http://10.0.2.2:8000';
 
   static const String _keyEmail = 'auth_email';
   static const String _keyPassword = 'auth_password';
@@ -21,6 +25,7 @@ class SecureAuthStore {
   static const String _keyDeviceId = 'device_id';
   static const String _keyCachedUser = 'cached_user_json';
   static const String _keyServerUrl = 'server_url';
+  static const String _keyCustomServerOverride = 'custom_server_override';
 
   final FlutterSecureStorage _storage;
   final Uuid _uuid;
@@ -98,6 +103,21 @@ class SecureAuthStore {
 
   Future<void> setServerUrl(String url) async {
     await _storage.write(key: _keyServerUrl, value: _normalizeUrl(url));
+    await _storage.write(key: _keyCustomServerOverride, value: 'true');
+  }
+
+  Future<bool> hasCustomServerOverride() async {
+    return (await _storage.read(key: _keyCustomServerOverride)) == 'true';
+  }
+
+  Future<void> saveAutoServerUrl(String url) async {
+    await _storage.write(key: _keyServerUrl, value: _normalizeUrl(url));
+    await _storage.write(key: _keyCustomServerOverride, value: 'false');
+  }
+
+  Future<void> clearCustomServerOverride() async {
+    await _storage.delete(key: _keyCustomServerOverride);
+    await _storage.delete(key: _keyServerUrl);
   }
 
   Future<void> clearCredentialsAndSession() async {

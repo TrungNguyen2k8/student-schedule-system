@@ -2,6 +2,7 @@ import 'package:student_schedule_app/data/local/local_db.dart';
 import 'package:student_schedule_app/data/local/secure_auth_store.dart';
 import 'package:student_schedule_app/data/models/schedule_item.dart';
 import 'package:student_schedule_app/data/remote/api_client.dart';
+import 'package:student_schedule_app/services/server_config_service.dart';
 
 class SyncOutcome {
   final bool syncedOnline;
@@ -25,22 +26,47 @@ class SyncService {
   final LocalDb _localDb;
   final ApiClient _apiClient;
   final SecureAuthStore _authStore;
+  final ServerConfigService? _serverConfigService;
 
   SyncService({
     required LocalDb localDb,
     required ApiClient apiClient,
     required SecureAuthStore authStore,
+    ServerConfigService? serverConfigService,
   }) : _localDb = localDb,
        _apiClient = apiClient,
-       _authStore = authStore;
+       _authStore = authStore,
+       _serverConfigService = serverConfigService;
+
+  Future<String> _resolveServerUrl({bool forceRefresh = false}) async {
+    if (await _authStore.hasCustomServerOverride()) {
+      final manual = await _authStore.getServerUrl();
+      _apiClient.setBaseUrl(manual);
+      return manual;
+    }
+
+    if (_serverConfigService != null) {
+      final remote = await _serverConfigService.fetchRemoteServerUrl(
+        forceRefresh: forceRefresh,
+      );
+      if (remote != null && remote.isNotEmpty) {
+        await _authStore.saveAutoServerUrl(remote);
+        _apiClient.setBaseUrl(remote);
+        return remote;
+      }
+    }
+
+    final cached = await _authStore.getServerUrl();
+    _apiClient.setBaseUrl(cached);
+    return cached;
+  }
 
   Future<SyncOutcome> syncWithServer(
     String userEmail, {
     bool runMybkScrape = true,
   }) async {
     final localVersion = await _localDb.getScheduleVersion(userEmail);
-    final serverUrl = await _authStore.getServerUrl();
-    _apiClient.setBaseUrl(serverUrl);
+    final beforeUrl = await _resolveServerUrl();
     final token = await _authStore.getToken();
 
     if (token == null || token.isEmpty) {
@@ -67,12 +93,30 @@ class SyncService {
         };
       }).toList();
 
-      final response = await _apiClient.syncSchedules(
+      Future<ServerSyncResponse> sendSync() => _apiClient.syncSchedules(
         token,
         clientScheduleVersion: localVersion,
         runMybkScrape: runMybkScrape,
         dirtyChanges: dirtyChanges,
       );
+
+      late final ServerSyncResponse response;
+      try {
+        response = await sendSync();
+      } on ApiException catch (e) {
+        if (e.isNetworkError &&
+            _serverConfigService != null &&
+            !(await _authStore.hasCustomServerOverride())) {
+          final refreshedUrl = await _resolveServerUrl(forceRefresh: true);
+          if (refreshedUrl != beforeUrl) {
+            response = await sendSync();
+          } else {
+            rethrow;
+          }
+        } else {
+          rethrow;
+        }
+      }
 
       if (response.changed && response.schedules != null) {
         await _localDb.replaceServerSchedulesPreservingPrefs(

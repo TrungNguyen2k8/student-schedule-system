@@ -145,5 +145,9 @@
   "updateNow": "Update Now",
   "installNow": "Install Now",
   "allowAndInstall": "Allow & Install",
-  "retry": "Retry"
+  "retry": "Retry",
+  "developerServerSettings": "Developer Server Settings",
+  "resetToAuto": "Use Automatic Server",
+  "autoServerModeActive": "Automatic server discovery active",
+  "customServerModeActive": "Manual server override active"
 }

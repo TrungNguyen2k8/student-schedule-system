@@ -757,6 +757,30 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Retry'**
   String get retry;
+
+  /// No description provided for @developerServerSettings.
+  ///
+  /// In en, this message translates to:
+  /// **'Developer Server Settings'**
+  String get developerServerSettings;
+
+  /// No description provided for @resetToAuto.
+  ///
+  /// In en, this message translates to:
+  /// **'Use Automatic Server'**
+  String get resetToAuto;
+
+  /// No description provided for @autoServerModeActive.
+  ///
+  /// In en, this message translates to:
+  /// **'Automatic server discovery active'**
+  String get autoServerModeActive;
+
+  /// No description provided for @customServerModeActive.
+  ///
+  /// In en, this message translates to:
+  /// **'Manual server override active'**
+  String get customServerModeActive;
 }
 
 class _AppLocalizationsDelegate

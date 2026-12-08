@@ -109,5 +109,9 @@
   "updateNow": "Cập Nhật Ngay",
   "installNow": "Cài Đặt Ngay",
   "allowAndInstall": "Cấp Quyền & Cài Đặt",
-  "retry": "Thử Lại"
+  "retry": "Thử Lại",
+  "developerServerSettings": "Cài đặt Server (Nhà phát triển)",
+  "resetToAuto": "Dùng Server tự động",
+  "autoServerModeActive": "Đang dùng cấu hình server tự động",
+  "customServerModeActive": "Đang dùng địa chỉ server thủ công"
 }

@@ -24,30 +24,16 @@ class _RegisterScreenState extends State<RegisterScreen> {
   final _emailController = TextEditingController();
   final _usernameController = TextEditingController();
   final _passwordController = TextEditingController();
-  final _serverUrlController = TextEditingController();
 
   bool _obscurePassword = true;
   bool _isSubmitting = false;
   String? _errorMessage;
 
   @override
-  void initState() {
-    super.initState();
-    _loadServerUrl();
-  }
-
-  Future<void> _loadServerUrl() async {
-    final url = await widget.authService.getServerUrl();
-    if (!mounted) return;
-    _serverUrlController.text = url;
-  }
-
-  @override
   void dispose() {
     _emailController.dispose();
     _usernameController.dispose();
     _passwordController.dispose();
-    _serverUrlController.dispose();
     super.dispose();
   }
 
@@ -67,7 +53,6 @@ class _RegisterScreenState extends State<RegisterScreen> {
         email: _emailController.text.trim(),
         username: _usernameController.text.trim(),
         password: _passwordController.text,
-        serverUrl: _serverUrlController.text.trim(),
       );
       if (!mounted) return;
       widget.onAuthenticated(session);
@@ -159,7 +144,8 @@ class _RegisterScreenState extends State<RegisterScreen> {
                       key: const Key('register_password_field'),
                       controller: _passwordController,
                       obscureText: _obscurePassword,
-                      textInputAction: TextInputAction.next,
+                      textInputAction: TextInputAction.done,
+                      onFieldSubmitted: (_) => _submit(),
                       decoration: InputDecoration(
                         labelText: l10n.password,
                         prefixIcon: const Icon(Icons.lock_outline),
@@ -182,21 +168,6 @@ class _RegisterScreenState extends State<RegisterScreen> {
                         }
                         return null;
                       },
-                    ),
-                    const SizedBox(height: 14),
-                    TextFormField(
-                      key: const Key('register_server_url_field'),
-                      controller: _serverUrlController,
-                      keyboardType: TextInputType.url,
-                      textInputAction: TextInputAction.done,
-                      decoration: InputDecoration(
-                        labelText: l10n.serverUrl,
-                        hintText: 'http://192.168.1.x:8000',
-                        prefixIcon: const Icon(Icons.dns_outlined),
-                      ),
-                      validator: (v) => (v == null || v.trim().isEmpty)
-                          ? l10n.requiredField
-                          : null,
                     ),
                     const SizedBox(height: 20),
                     FilledButton(

@@ -26,11 +26,10 @@ class _LoginScreenState extends State<LoginScreen> {
   final _formKey = GlobalKey<FormState>();
   final _identifierController = TextEditingController();
   final _passwordController = TextEditingController();
-  final _serverUrlController = TextEditingController();
 
   bool _obscurePassword = true;
   bool _isSubmitting = false;
-  bool _showServerField = false;
+  int _devTapCount = 0;
   String? _errorMessage;
   String? _bannerMessage;
 
@@ -38,20 +37,12 @@ class _LoginScreenState extends State<LoginScreen> {
   void initState() {
     super.initState();
     _bannerMessage = widget.initialBannerMessage;
-    _loadServerUrl();
-  }
-
-  Future<void> _loadServerUrl() async {
-    final url = await widget.authService.getServerUrl();
-    if (!mounted) return;
-    _serverUrlController.text = url;
   }
 
   @override
   void dispose() {
     _identifierController.dispose();
     _passwordController.dispose();
-    _serverUrlController.dispose();
     super.dispose();
   }
 
@@ -70,7 +61,6 @@ class _LoginScreenState extends State<LoginScreen> {
       final session = await widget.authService.login(
         identifier: _identifierController.text.trim(),
         password: _passwordController.text,
-        serverUrl: _serverUrlController.text.trim(),
       );
       if (!mounted) return;
       widget.onAuthenticated(session);
@@ -99,55 +89,73 @@ class _LoginScreenState extends State<LoginScreen> {
     }
   }
 
-  Future<void> _openServerDialog() async {
+  Future<void> _openDeveloperServerDialog() async {
     final l10n = AppLocalizations.of(context)!;
-    final tempController = TextEditingController(
-      text: _serverUrlController.text.trim(),
-    );
-    final updated = await showDialog<String>(
+    final currentUrl = await widget.authService.resolveServerUrl();
+    final isManual = await widget.authService.hasCustomServerOverride();
+    if (!mounted) return;
+
+    final tempController = TextEditingController(text: currentUrl);
+    final result = await showDialog<({bool reset, String? url})>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        title: Text(l10n.serverUrl),
+        title: Text(l10n.developerServerSettings),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            Text(
+              isManual
+                  ? l10n.customServerModeActive
+                  : l10n.autoServerModeActive,
+              style: Theme.of(dialogContext).textTheme.bodySmall,
+            ),
+            const SizedBox(height: 10),
             TextField(
               controller: tempController,
               keyboardType: TextInputType.url,
               decoration: InputDecoration(
                 labelText: l10n.serverUrl,
-                hintText: 'http://192.168.1.x:8000',
+                hintText: 'https://...',
               ),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              'Emulator: http://10.0.2.2:8000\nLAN PC: http://192.168.1.x:8000',
-              style: Theme.of(dialogContext).textTheme.bodySmall,
             ),
           ],
         ),
         actions: [
+          TextButton(
+            onPressed: () =>
+                Navigator.of(dialogContext).pop((reset: true, url: null)),
+            child: Text(l10n.resetToAuto),
+          ),
           TextButton(
             onPressed: () => Navigator.of(dialogContext).pop(),
             child: Text(l10n.cancel),
           ),
           FilledButton(
             onPressed: () =>
-                Navigator.of(dialogContext).pop(tempController.text.trim()),
+                Navigator.of(dialogContext)
+                    .pop((reset: false, url: tempController.text.trim())),
             child: Text(l10n.save),
           ),
         ],
       ),
     );
     tempController.dispose();
-    if (updated != null && updated.isNotEmpty && mounted) {
-      await widget.authService.setServerUrl(updated);
+    if (!mounted || result == null) return;
+
+    if (result.reset) {
+      final autoUrl = await widget.authService.resetToAutoServerUrl();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('${l10n.autoServerModeActive}: $autoUrl')),
+      );
+    } else if (result.url != null && result.url!.isNotEmpty) {
+      await widget.authService.setServerUrl(result.url!);
       final normalized = await widget.authService.getServerUrl();
       if (!mounted) return;
-      setState(() {
-        _serverUrlController.text = normalized;
-      });
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('${l10n.serverUrl}: $normalized')));
     }
   }
 
@@ -183,10 +191,19 @@ class _LoginScreenState extends State<LoginScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Icon(
-                      Icons.calendar_month_rounded,
-                      size: 56,
-                      color: scheme.primary,
+                    GestureDetector(
+                      onTap: () {
+                        _devTapCount += 1;
+                        if (_devTapCount >= 5) {
+                          _devTapCount = 0;
+                          _openDeveloperServerDialog();
+                        }
+                      },
+                      child: Icon(
+                        Icons.calendar_month_rounded,
+                        size: 56,
+                        color: scheme.primary,
+                      ),
                     ),
                     const SizedBox(height: 12),
                     Text(
@@ -287,46 +304,7 @@ class _LoginScreenState extends State<LoginScreen> {
                       validator: (v) =>
                           (v == null || v.isEmpty) ? l10n.requiredField : null,
                     ),
-                    const SizedBox(height: 12),
-                    if (_showServerField) ...[
-                      TextFormField(
-                        key: const Key('login_server_url_field'),
-                        controller: _serverUrlController,
-                        keyboardType: TextInputType.url,
-                        decoration: InputDecoration(
-                          labelText: l10n.serverUrl,
-                          hintText: 'http://192.168.1.x:8000',
-                          prefixIcon: const Icon(Icons.dns_outlined),
-                        ),
-                        validator: (v) => (v == null || v.trim().isEmpty)
-                            ? l10n.requiredField
-                            : null,
-                      ),
-                      const SizedBox(height: 12),
-                    ],
-                    Align(
-                      alignment: Alignment.centerRight,
-                      child: Wrap(
-                        spacing: 8,
-                        children: [
-                          TextButton.icon(
-                            onPressed: () {
-                              setState(() {
-                                _showServerField = !_showServerField;
-                              });
-                            },
-                            icon: const Icon(Icons.tune, size: 18),
-                            label: Text(l10n.serverUrl),
-                          ),
-                          IconButton(
-                            tooltip: l10n.serverUrl,
-                            onPressed: _openServerDialog,
-                            icon: const Icon(Icons.edit_outlined, size: 18),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: 12),
+                    const SizedBox(height: 20),
                     FilledButton(
                       key: const Key('login_submit_button'),
                       onPressed: _isSubmitting ? null : _submit,

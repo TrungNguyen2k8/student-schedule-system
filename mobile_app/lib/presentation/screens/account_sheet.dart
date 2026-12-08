@@ -44,17 +44,16 @@ class AccountSheet extends StatefulWidget {
 }
 
 class _AccountSheetState extends State<AccountSheet> {
-  final _serverUrlController = TextEditingController();
   final _hcmutUserController = TextEditingController();
   final _hcmutPassController = TextEditingController();
   final _hcmutSemesterController = TextEditingController();
 
   bool _obscureHcmutPass = true;
-  bool _savingUrl = false;
   bool _syncingHcmut = false;
   bool _unlinkingHcmut = false;
   bool _checkingPerms = true;
   bool _allPermsGranted = true;
+  int _devVersionTapCount = 0;
   String? _statusMessage;
   bool _isError = false;
 
@@ -74,10 +73,6 @@ class _AccountSheetState extends State<AccountSheet> {
       if (session.hcmutSemester != null) {
         _hcmutSemesterController.text = session.hcmutSemester!;
       }
-    }
-    if (widget.authService != null) {
-      final url = await widget.authService!.getServerUrl();
-      if (mounted) _serverUrlController.text = url;
     }
     await _refreshPermissions();
   }
@@ -111,29 +106,77 @@ class _AccountSheetState extends State<AccountSheet> {
     });
   }
 
-  Future<void> _saveServerUrl() async {
+  Future<void> _openDeveloperServerDialog() async {
     final auth = widget.authService;
     if (auth == null) return;
-    final url = _serverUrlController.text.trim();
-    if (url.isEmpty) return;
-    setState(() {
-      _savingUrl = true;
-      _statusMessage = null;
-    });
-    try {
-      await auth.setServerUrl(url);
-      final normalized = await auth.getServerUrl();
+    final l10n = AppLocalizations.of(context)!;
+    final currentUrl = await auth.resolveServerUrl();
+    final isManual = await auth.hasCustomServerOverride();
+    if (!mounted) return;
+
+    final tempController = TextEditingController(text: currentUrl);
+    final result = await showDialog<({bool reset, String? url})>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(l10n.developerServerSettings),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              isManual
+                  ? l10n.customServerModeActive
+                  : l10n.autoServerModeActive,
+              style: Theme.of(dialogContext).textTheme.bodySmall,
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: tempController,
+              keyboardType: TextInputType.url,
+              decoration: InputDecoration(
+                labelText: l10n.serverUrl,
+                hintText: 'https://...',
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () =>
+                Navigator.of(dialogContext).pop((reset: true, url: null)),
+            child: Text(l10n.resetToAuto),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: Text(l10n.cancel),
+          ),
+          FilledButton(
+            onPressed: () =>
+                Navigator.of(dialogContext)
+                    .pop((reset: false, url: tempController.text.trim())),
+            child: Text(l10n.save),
+          ),
+        ],
+      ),
+    );
+    tempController.dispose();
+    if (!mounted || result == null) return;
+
+    if (result.reset) {
+      final autoUrl = await auth.resetToAutoServerUrl();
       if (!mounted) return;
-      _serverUrlController.text = normalized;
       setState(() {
         _isError = false;
-        _statusMessage =
-            '${AppLocalizations.of(context)!.serverUrl}: $normalized';
+        _statusMessage = '${l10n.autoServerModeActive}: $autoUrl';
       });
-    } finally {
-      if (mounted) {
-        setState(() => _savingUrl = false);
-      }
+    } else if (result.url != null && result.url!.isNotEmpty) {
+      await auth.setServerUrl(result.url!);
+      final normalized = await auth.getServerUrl();
+      if (!mounted) return;
+      setState(() {
+        _isError = false;
+        _statusMessage = '${l10n.serverUrl}: $normalized';
+      });
     }
   }
 
@@ -240,7 +283,6 @@ class _AccountSheetState extends State<AccountSheet> {
 
   @override
   void dispose() {
-    _serverUrlController.dispose();
     _hcmutUserController.dispose();
     _hcmutPassController.dispose();
     _hcmutSemesterController.dispose();
@@ -335,34 +377,6 @@ class _AccountSheetState extends State<AccountSheet> {
             ],
             const SizedBox(height: 20),
             if (widget.authService != null) ...[
-              Text(
-                l10n.serverUrl,
-                style: theme.textTheme.titleSmall?.copyWith(
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-              const SizedBox(height: 8),
-              Row(
-                children: [
-                  Expanded(
-                    child: TextField(
-                      controller: _serverUrlController,
-                      keyboardType: TextInputType.url,
-                      decoration: InputDecoration(
-                        hintText: 'http://192.168.1.x:8000',
-                        isDense: true,
-                        labelText: l10n.serverUrl,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  FilledButton.tonal(
-                    onPressed: _savingUrl ? null : _saveServerUrl,
-                    child: Text(l10n.save),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 20),
               Card(
                 child: Padding(
                   padding: const EdgeInsets.all(14),
@@ -592,10 +606,21 @@ class _AccountSheetState extends State<AccountSheet> {
                       ),
                     ),
                   ),
-                  Text(
-                    'v${st.currentVersion}',
-                    style: theme.textTheme.labelMedium?.copyWith(
-                      color: scheme.onSurfaceVariant,
+                  GestureDetector(
+                    onTap: widget.authService == null
+                        ? null
+                        : () {
+                            _devVersionTapCount += 1;
+                            if (_devVersionTapCount >= 5) {
+                              _devVersionTapCount = 0;
+                              _openDeveloperServerDialog();
+                            }
+                          },
+                    child: Text(
+                      'v${st.currentVersion}',
+                      style: theme.textTheme.labelMedium?.copyWith(
+                        color: scheme.onSurfaceVariant,
+                      ),
                     ),
                   ),
                 ],

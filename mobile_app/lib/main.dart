@@ -6,6 +6,7 @@ import 'package:student_schedule_app/data/local/secure_auth_store.dart';
 import 'package:student_schedule_app/data/remote/api_client.dart';
 import 'package:student_schedule_app/services/alarm_service.dart';
 import 'package:student_schedule_app/services/auth_service.dart';
+import 'package:student_schedule_app/services/server_config_service.dart';
 import 'package:student_schedule_app/services/sync_service.dart';
 import 'package:student_schedule_app/services/update_service.dart';
 
@@ -15,11 +16,17 @@ void main() {
   final authStore = SecureAuthStore();
   final localDb = LocalDb();
   final apiClient = ApiClient();
-  final authService = AuthService(authStore: authStore, apiClient: apiClient);
+  final serverConfigService = ServerConfigService();
+  final authService = AuthService(
+    authStore: authStore,
+    apiClient: apiClient,
+    serverConfigService: serverConfigService,
+  );
   final syncService = SyncService(
     localDb: localDb,
     apiClient: apiClient,
     authStore: authStore,
+    serverConfigService: serverConfigService,
   );
   final alarmService = AlarmService();
   final updateService = AppUpdateService();

@@ -358,4 +358,16 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get retry => 'Retry';
+
+  @override
+  String get developerServerSettings => 'Developer Server Settings';
+
+  @override
+  String get resetToAuto => 'Use Automatic Server';
+
+  @override
+  String get autoServerModeActive => 'Automatic server discovery active';
+
+  @override
+  String get customServerModeActive => 'Manual server override active';
 }

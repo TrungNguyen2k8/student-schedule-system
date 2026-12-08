@@ -357,4 +357,16 @@ class AppLocalizationsVi extends AppLocalizations {
 
   @override
   String get retry => 'Thử Lại';
+
+  @override
+  String get developerServerSettings => 'Cài đặt Server (Nhà phát triển)';
+
+  @override
+  String get resetToAuto => 'Dùng Server tự động';
+
+  @override
+  String get autoServerModeActive => 'Đang dùng cấu hình server tự động';
+
+  @override
+  String get customServerModeActive => 'Đang dùng địa chỉ server thủ công';
 }

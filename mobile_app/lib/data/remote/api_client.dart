@@ -58,7 +58,7 @@ class ServerSyncResponse {
 }
 
 class ApiClient {
-  static const Duration defaultTimeout = Duration(seconds: 4);
+  static const Duration defaultTimeout = Duration(seconds: 8);
   static const Duration scrapeTimeout = Duration(seconds: 30);
 
   final http.Client _client;
@@ -86,6 +86,7 @@ class ApiClient {
     final map = <String, String>{
       'Content-Type': 'application/json',
       'Accept': 'application/json',
+      'ngrok-skip-browser-warning': 'true',
     };
     if (token != null && token.isNotEmpty) {
       map['Authorization'] = 'Bearer $token';

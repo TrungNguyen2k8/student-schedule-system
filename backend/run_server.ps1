@@ -1,6 +1,8 @@
 param(
     [string]$BindHost = "0.0.0.0",
-    [int]$Port = 8000
+    [int]$Port = 8000,
+    [switch]$LocalOnly,
+    [string]$StaticUrl = ""
 )
 
 $ErrorActionPreference = "Stop"
@@ -9,7 +11,35 @@ $VenvDir = Join-Path $ScriptDir ".venv"
 $VenvActivate = Join-Path $VenvDir "Scripts\Activate.ps1"
 $VenvPython = Join-Path $VenvDir "Scripts\python.exe"
 $RequirementsFile = Join-Path $ScriptDir "requirements.txt"
+$ToolsDir = Join-Path $ScriptDir "tools"
+$PublishScript = Join-Path $ScriptDir "publish_server_url.ps1"
 
+function Ensure-Cloudflared {
+    $cmd = Get-Command cloudflared -ErrorAction SilentlyContinue
+    if ($cmd) {
+        return $cmd.Source
+    }
+
+    $localExe = Join-Path $ToolsDir "cloudflared.exe"
+    if (Test-Path $localExe) {
+        return $localExe
+    }
+
+    if (-not (Test-Path $ToolsDir)) {
+        New-Item -ItemType Directory -Path $ToolsDir -Force | Out-Null
+    }
+
+    $downloadUrl = "https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-windows-amd64.exe"
+    Write-Host "[tunnel] Downloading cloudflared to $localExe ..." -ForegroundColor Cyan
+    [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+    Invoke-WebRequest -Uri $downloadUrl -OutFile $localExe -UseBasicParsing
+    if (-not (Test-Path $localExe)) {
+        throw "cloudflared download failed."
+    }
+    return $localExe
+}
+
+$tunnelProc = $null
 Push-Location $ScriptDir
 try {
     if (-not (Test-Path $VenvDir)) {
@@ -60,7 +90,7 @@ try {
         $VenvPython = "python"
     }
 
-    # Collect local LAN IPv4 addresses so the user knows what URL to enter in the Android app
+    # Collect local LAN IPv4 addresses
     $lanIps = @()
     try {
         $lanIps = Get-NetIPAddress -AddressFamily IPv4 -ErrorAction Stop |
@@ -85,10 +115,69 @@ try {
         }
     }
 
+    $publicUrl = $null
+    if (-not [string]::IsNullOrWhiteSpace($StaticUrl)) {
+        $publicUrl = $StaticUrl.Trim().TrimEnd('/')
+        try {
+            & $PublishScript -ServerUrl $publicUrl -Mode "static"
+        } catch {
+            Write-Warning "Could not publish static URL to GitHub: $($_.Exception.Message)"
+        }
+    } elseif (-not $LocalOnly) {
+        try {
+            $cloudflaredExe = Ensure-Cloudflared
+            if (-not (Test-Path $ToolsDir)) {
+                New-Item -ItemType Directory -Path $ToolsDir -Force | Out-Null
+            }
+            $logFile = Join-Path $ToolsDir "cloudflared.log"
+            $outLogFile = Join-Path $ToolsDir "cloudflared.out.log"
+            Remove-Item $logFile, $outLogFile -ErrorAction SilentlyContinue
+
+            Write-Host "[tunnel] Starting Cloudflare Quick Tunnel for http://127.0.0.1:$Port ..." -ForegroundColor Cyan
+            $tunnelProc = Start-Process -FilePath $cloudflaredExe `
+                -ArgumentList @("tunnel", "--url", "http://127.0.0.1:$Port", "--no-autoupdate") `
+                -RedirectStandardError $logFile `
+                -RedirectStandardOutput $outLogFile `
+                -NoNewWindow `
+                -PassThru
+
+            $deadline = (Get-Date).AddSeconds(25)
+            while ((Get-Date) -lt $deadline) {
+                Start-Sleep -Milliseconds 500
+                if ($tunnelProc.HasExited) {
+                    break
+                }
+                if (Test-Path $logFile) {
+                    $logText = Get-Content $logFile -Raw -ErrorAction SilentlyContinue
+                    if ($logText -match '(https://[a-z0-9-]+\.trycloudflare\.com)') {
+                        $publicUrl = $Matches[1]
+                        break
+                    }
+                }
+            }
+
+            if ($publicUrl) {
+                try {
+                    & $PublishScript -ServerUrl $publicUrl -Mode "cloudflared"
+                } catch {
+                    Write-Warning "Tunnel started ($publicUrl), but failed to publish to GitHub: $($_.Exception.Message)"
+                }
+            } else {
+                Write-Warning "Timed out waiting for Cloudflare Quick Tunnel URL. Server will continue running locally."
+            }
+        } catch {
+            Write-Warning "Cloudflare Tunnel setup failed: $($_.Exception.Message). Server will continue running locally."
+        }
+    }
+
     Write-Host ""
     Write-Host "============================================================" -ForegroundColor Cyan
     Write-Host " Student Schedule System Backend Server" -ForegroundColor Cyan
     Write-Host "============================================================" -ForegroundColor Cyan
+    if ($publicUrl) {
+        Write-Host " Public HTTPS Server : $publicUrl" -ForegroundColor Green
+        Write-Host " Public Admin Panel  : $publicUrl/admin" -ForegroundColor Green
+    }
     Write-Host " Local PC / Admin Dashboard : http://127.0.0.1:$Port/admin"
     Write-Host " Android Emulator URL       : http://10.0.2.2:$Port"
     if ($lanIps.Count -gt 0) {
@@ -105,5 +194,9 @@ try {
     & $VenvPython -m uvicorn app.main:app --host $BindHost --port $Port
 }
 finally {
+    if ($tunnelProc -and -not $tunnelProc.HasExited) {
+        Write-Host "[tunnel] Stopping Cloudflare Quick Tunnel..." -ForegroundColor Yellow
+        Stop-Process -Id $tunnelProc.Id -Force -ErrorAction SilentlyContinue
+    }
     Pop-Location
 }
