@@ -597,7 +597,7 @@ void main() {
         expect(hcmutY < permY, isTrue);
         expect(permY < updateY, isTrue);
         expect(updateY < logoutY, isTrue);
-        expect(find.textContaining('v1.6.4'), findsOneWidget);
+        expect(find.textContaining('v1.6.5'), findsOneWidget);
 
         // Tap Day -> switches view mode & closes drawer
         await tester.tap(find.byKey(const Key('drawer_view_day')));
@@ -870,10 +870,9 @@ void main() {
     testWidgets(
       'Tapping Update in AccountDrawer keeps UpdateDialog open for fresh updates and after Later',
       (tester) async {
-        var checkCalls = 0;
+        var serveNewVersion = false;
         final mockClient = MockClient((request) async {
-          checkCalls += 1;
-          if (checkCalls == 1) {
+          if (!serveNewVersion) {
             return http.Response('not found', 404);
           }
           return http.Response(
@@ -899,7 +898,7 @@ void main() {
 
         final updateService = AppUpdateService(
           httpClient: mockClient,
-          currentVersionOverride: '1.6.4',
+          currentVersionOverride: '1.6.5',
         );
         final provider = ScheduleProvider(
           session: _dummySession(),
@@ -928,9 +927,11 @@ void main() {
             ),
           ),
         );
-        // Let startup init() + silent check (checkCalls == 1) finish before opening drawer
+        // Let startup init() + silent check finish before opening drawer
         await tester.pump(const Duration(milliseconds: 50));
         await tester.pumpAndSettle();
+
+        serveNewVersion = true;
 
         // Open drawer and tap Update -> finds v9.9.9, closes drawer, and keeps UpdateDialog open
         await tester.tap(find.byKey(const Key('account_button')));
@@ -939,6 +940,8 @@ void main() {
         await tester.pump(const Duration(milliseconds: 50));
         await tester.pumpAndSettle();
 
+        expect(updateService.state.availableRelease?.versionName, '9.9.9');
+        expect(updateService.state.dialogVisible, isTrue);
         expect(find.byType(AccountDrawer), findsNothing);
         expect(find.byType(UpdateDialog), findsOneWidget);
         expect(find.text('Update Now'), findsOneWidget);

@@ -311,7 +311,7 @@ class AppUpdateService extends ChangeNotifier {
     EventChannel? progressChannel,
     this.repoOwner = AppUpdateProtocol.defaultRepoOwner,
     this.repoName = AppUpdateProtocol.defaultRepoName,
-    String currentVersionOverride = '1.6.4',
+    String currentVersionOverride = '1.6.5',
   }) : _httpClient = httpClient ?? http.Client(),
        _channel = channel ?? const MethodChannel(updaterChannelName),
        _progressChannel =
