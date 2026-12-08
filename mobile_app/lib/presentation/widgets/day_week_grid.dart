@@ -13,7 +13,7 @@ class DayWeekGrid extends StatelessWidget {
   final ValueChanged<SessionInstance>? onSessionTap;
 
   static const double _pxPerMinute = 1.0;
-  static const double _gutterWidth = 74.0;
+  static const double _gutterWidth = 88.0;
   static const double _topPad = 10.0;
   static const double _bottomPad = 14.0;
 
@@ -203,31 +203,36 @@ class DayWeekGrid extends StatelessWidget {
         children: [
           SizedBox(
             width: _gutterWidth - 4,
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.end,
-              children: [
-                Text(
-                  timeStr,
-                  style: theme.textTheme.labelSmall?.copyWith(
-                    color: scheme.onSurfaceVariant,
-                    fontFeatures: const [FontFeature.tabularFigures()],
-                  ),
-                ),
-                if (period != null) ...[
-                  const SizedBox(width: 4),
-                  SizedBox(
-                    width: 24,
-                    child: Text(
-                      period,
-                      style: theme.textTheme.labelSmall?.copyWith(
-                        fontWeight: FontWeight.bold,
-                        color: scheme.primary,
-                      ),
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerRight,
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    timeStr,
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      color: scheme.onSurfaceVariant,
+                      fontFeatures: const [FontFeature.tabularFigures()],
                     ),
                   ),
-                ] else
-                  const SizedBox(width: 28),
-              ],
+                  if (period != null) ...[
+                    const SizedBox(width: 4),
+                    SizedBox(
+                      width: 30,
+                      child: Text(
+                        period,
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          fontWeight: FontWeight.bold,
+                          color: scheme.primary,
+                        ),
+                      ),
+                    ),
+                  ] else
+                    const SizedBox(width: 34),
+                ],
+              ),
             ),
           ),
           const SizedBox(width: 4),
