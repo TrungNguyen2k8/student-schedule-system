@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
@@ -211,159 +213,184 @@ class _MonthGridState extends State<MonthGrid> {
         ? AppTheme.upcomingHighlightDark
         : AppTheme.upcomingHighlightLight;
 
-    return Column(
-      children: [
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 8),
-          child: Row(
-            children: List<Widget>.generate(7, (i) {
-              return Expanded(
-                child: Center(
-                  child: Text(
-                    IsoCalendar.shortWeekdayName(i + 1, lang),
-                    style: theme.textTheme.labelSmall?.copyWith(
-                      fontWeight: FontWeight.w600,
-                      color: scheme.onSurfaceVariant,
-                    ),
-                  ),
-                ),
-              );
-            }),
-          ),
-        ),
-        const SizedBox(height: 4),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 8),
-          child: GridView.builder(
-            shrinkWrap: true,
-            physics: const NeverScrollableScrollPhysics(),
-            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-              crossAxisCount: 7,
-              childAspectRatio: 1.05,
-            ),
-            itemCount: days.length,
-            itemBuilder: (context, index) {
-              final day = days[index];
-              final isInMonth = day.month == firstOfMonth.month;
-              final isToday = _isSameDay(day, now);
-              final isSelected = _isSameDay(day, focused);
-              final daySessions = provider.sessionsForDate(day);
+    return LayoutBuilder(
+      builder: (context, pageConstraints) {
+        final gridWidth = math.max(112.0, pageConstraints.maxWidth - 16.0);
+        final cellWidth = gridWidth / 7.0;
+        final naturalGridHeight = (cellWidth / 1.05) * 6.0;
+        final maxGridHeight = math.max(
+          120.0,
+          math.min(pageConstraints.maxHeight * 0.58, naturalGridHeight),
+        );
+        final cellHeight = math.max(20.0, maxGridHeight / 6.0);
+        final aspectRatio = cellWidth / cellHeight;
 
-              return InkWell(
-                borderRadius: BorderRadius.circular(8),
-                onTap: () => provider.setFocusedDate(day),
-                child: Container(
-                  margin: const EdgeInsets.all(2),
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(8),
-                    color: isSelected
-                        ? scheme.primaryContainer
-                        : Colors.transparent,
-                    border: isToday
-                        ? Border.all(color: scheme.primary, width: 1.5)
-                        : null,
-                  ),
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Text(
-                        '${day.day}',
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          fontWeight: (isToday || isSelected)
-                              ? FontWeight.bold
-                              : FontWeight.normal,
-                          color: isSelected
-                              ? scheme.onPrimaryContainer
-                              : (isInMonth
-                                    ? scheme.onSurface
-                                    : scheme.onSurfaceVariant.withValues(
-                                        alpha: 0.45,
-                                      )),
+        return Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              child: Row(
+                children: List<Widget>.generate(7, (i) {
+                  return Expanded(
+                    child: Center(
+                      child: Text(
+                        IsoCalendar.shortWeekdayName(i + 1, lang),
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          fontWeight: FontWeight.w600,
+                          color: scheme.onSurfaceVariant,
                         ),
                       ),
-                      const SizedBox(height: 2),
-                      if (daySessions.isNotEmpty)
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: daySessions.take(3).map((s) {
-                            return Container(
-                              width: 5,
-                              height: 5,
-                              margin: const EdgeInsets.symmetric(horizontal: 1),
-                              decoration: BoxDecoration(
-                                shape: BoxShape.circle,
-                                color: AppTheme.parseHexColor(
-                                  s.effectiveColorHex,
-                                ),
-                              ),
-                            );
-                          }).toList(),
-                        ),
-                    ],
-                  ),
-                ),
-              );
-            },
-          ),
-        ),
-        const Divider(height: 12),
-        Expanded(
-          child: selectedDaySessions.isEmpty
-              ? Center(
-                  child: Text(
-                    l10n.noClassesDay,
-                    style: theme.textTheme.bodyMedium?.copyWith(
-                      color: scheme.onSurfaceVariant,
                     ),
-                  ),
-                )
-              : ListView.builder(
-                  padding: const EdgeInsets.fromLTRB(12, 4, 12, 16),
-                  itemCount: selectedDaySessions.length,
-                  itemBuilder: (context, index) {
-                    final s = selectedDaySessions[index];
-                    final baseColor = AppTheme.parseHexColor(
-                      s.effectiveColorHex,
-                    );
-                    final isUpcoming = s.isStartingWithinHour(now);
-                    return Card(
-                      margin: const EdgeInsets.only(bottom: 8),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12),
-                        side: BorderSide(
-                          color: isUpcoming
-                              ? highlightColor
-                              : (s.isExam ? baseColor : scheme.outlineVariant),
-                          width: isUpcoming ? 2.0 : (s.isExam ? 1.5 : 1.0),
-                        ),
-                      ),
-                      child: ListTile(
-                        onTap: widget.onSessionTap == null
-                            ? null
-                            : () => widget.onSessionTap!(s),
-                        leading: Container(
-                          width: 6,
-                          height: 36,
-                          decoration: BoxDecoration(
-                            color: baseColor,
-                            borderRadius: BorderRadius.circular(4),
-                          ),
-                        ),
-                        title: Text(
-                          s.displayTitle,
-                          style: const TextStyle(fontWeight: FontWeight.bold),
-                        ),
-                        subtitle: Text(
-                          s.room.trim().isNotEmpty
-                              ? '${s.startTime} - ${s.endTime} • ${s.room}'
-                              : '${s.startTime} - ${s.endTime}',
-                        ),
-                      ),
-                    );
-                  },
+                  );
+                }),
+              ),
+            ),
+            const SizedBox(height: 4),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              child: GridView.builder(
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                  crossAxisCount: 7,
+                  childAspectRatio: aspectRatio,
                 ),
-        ),
-      ],
+                itemCount: days.length,
+                itemBuilder: (context, index) {
+                  final day = days[index];
+                  final isInMonth = day.month == firstOfMonth.month;
+                  final isToday = _isSameDay(day, now);
+                  final isSelected = _isSameDay(day, focused);
+                  final daySessions = provider.sessionsForDate(day);
+
+                  return InkWell(
+                    borderRadius: BorderRadius.circular(8),
+                    onTap: () => provider.setFocusedDate(day),
+                    child: Container(
+                      margin: const EdgeInsets.all(2),
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(8),
+                        color: isSelected
+                            ? scheme.primaryContainer
+                            : Colors.transparent,
+                        border: isToday
+                            ? Border.all(color: scheme.primary, width: 1.5)
+                            : null,
+                      ),
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              '${day.day}',
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                fontWeight: (isToday || isSelected)
+                                    ? FontWeight.bold
+                                    : FontWeight.normal,
+                                color: isSelected
+                                    ? scheme.onPrimaryContainer
+                                    : (isInMonth
+                                          ? scheme.onSurface
+                                          : scheme.onSurfaceVariant.withValues(
+                                              alpha: 0.45,
+                                            )),
+                              ),
+                            ),
+                            if (daySessions.isNotEmpty) ...[
+                              const SizedBox(height: 2),
+                              Row(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: daySessions.take(3).map((s) {
+                                  return Container(
+                                    width: 5,
+                                    height: 5,
+                                    margin: const EdgeInsets.symmetric(
+                                      horizontal: 1,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      shape: BoxShape.circle,
+                                      color: AppTheme.parseHexColor(
+                                        s.effectiveColorHex,
+                                      ),
+                                    ),
+                                  );
+                                }).toList(),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+            const Divider(height: 12),
+            Expanded(
+              child: selectedDaySessions.isEmpty
+                  ? Center(
+                      child: Text(
+                        l10n.noClassesDay,
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                          color: scheme.onSurfaceVariant,
+                        ),
+                      ),
+                    )
+                  : ListView.builder(
+                      padding: const EdgeInsets.fromLTRB(12, 4, 12, 16),
+                      itemCount: selectedDaySessions.length,
+                      itemBuilder: (context, index) {
+                        final s = selectedDaySessions[index];
+                        final baseColor = AppTheme.parseHexColor(
+                          s.effectiveColorHex,
+                        );
+                        final isUpcoming = s.isStartingWithinHour(now);
+                        return Card(
+                          margin: const EdgeInsets.only(bottom: 8),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                            side: BorderSide(
+                              color: isUpcoming
+                                  ? highlightColor
+                                  : (s.isExam
+                                        ? baseColor
+                                        : scheme.outlineVariant),
+                              width: isUpcoming ? 2.0 : (s.isExam ? 1.5 : 1.0),
+                            ),
+                          ),
+                          child: ListTile(
+                            onTap: widget.onSessionTap == null
+                                ? null
+                                : () => widget.onSessionTap!(s),
+                            leading: Container(
+                              width: 6,
+                              height: 36,
+                              decoration: BoxDecoration(
+                                color: baseColor,
+                                borderRadius: BorderRadius.circular(4),
+                              ),
+                            ),
+                            title: Text(
+                              s.displayTitle,
+                              style: const TextStyle(
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                            subtitle: Text(
+                              s.room.trim().isNotEmpty
+                                  ? '${s.startTime} - ${s.endTime} • ${s.room}'
+                                  : '${s.startTime} - ${s.endTime}',
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+            ),
+          ],
+        );
+      },
     );
   }
 

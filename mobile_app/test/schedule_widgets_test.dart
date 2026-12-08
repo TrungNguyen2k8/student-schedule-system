@@ -843,13 +843,21 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        final roomFinder = find.text(longRoom);
+        final cardFinder = find.byKey(const ValueKey('session_card_wrap-1_1'));
+        expect(cardFinder, findsOneWidget);
+
+        final roomFinder = find.descendant(
+          of: cardFinder,
+          matching: find.text(longRoom),
+        );
         expect(roomFinder, findsOneWidget);
         final roomTextWidget = tester.widget<Text>(roomFinder);
         expect(roomTextWidget.maxLines, isNull);
         expect(roomTextWidget.overflow, isNull);
 
-        final titleTextWidget = tester.widget<Text>(find.text(longTitle));
+        final titleTextWidget = tester.widget<Text>(
+          find.descendant(of: cardFinder, matching: find.text(longTitle)),
+        );
         expect(titleTextWidget.maxLines, inInclusiveRange(1, 6));
       },
     );
