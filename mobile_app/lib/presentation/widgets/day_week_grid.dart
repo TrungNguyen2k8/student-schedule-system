@@ -12,12 +12,55 @@ import 'package:student_schedule_app/presentation/providers/schedule_provider.da
 class DayWeekGrid extends StatelessWidget {
   final ValueChanged<SessionInstance>? onSessionTap;
 
-  static const double _pxPerMinute = 1.0;
+  static const int defaultEmptyStartMinutes = 6 * 60; // 06:00
+  static const int defaultEmptyEndMinutes = 18 * 60; // 18:00
+  static const int startBufferMinutes = 80; // 1h 20m before earliest event
+  static const int endBufferMinutes = 30; // 30m after latest event
+
   static const double _gutterWidth = 88.0;
   static const double _topPad = 10.0;
-  static const double _bottomPad = 14.0;
+  static const double _bottomPad = 12.0;
 
   const DayWeekGrid({super.key, this.onSessionTap});
+
+  /// Computes the dynamic `[startMinutes, endMinutes]` vertical bounds for the
+  /// currently visible sessions (clamped to `05:00`..`22:10`), or defaults to
+  /// `06:00`..`18:00` when no sessions are visible.
+  static ({int startMinutes, int endMinutes}) computeDisplayRange(
+    List<SessionInstance> visibleSessions,
+  ) {
+    if (visibleSessions.isEmpty) {
+      return (
+        startMinutes: defaultEmptyStartMinutes,
+        endMinutes: defaultEmptyEndMinutes,
+      );
+    }
+
+    int earliestStart = visibleSessions.first.startMinutes;
+    int latestEnd = visibleSessions.first.endMinutes;
+    for (final s in visibleSessions.skip(1)) {
+      if (s.startMinutes < earliestStart) earliestStart = s.startMinutes;
+      if (s.endMinutes > latestEnd) latestEnd = s.endMinutes;
+    }
+
+    final displayStart = (earliestStart - startBufferMinutes).clamp(
+      IsoCalendar.timelineStartMinutes,
+      IsoCalendar.timelineEndMinutes,
+    );
+    final displayEnd = (latestEnd + endBufferMinutes).clamp(
+      IsoCalendar.timelineStartMinutes,
+      IsoCalendar.timelineEndMinutes,
+    );
+
+    if (displayEnd <= displayStart) {
+      return (
+        startMinutes: defaultEmptyStartMinutes,
+        endMinutes: defaultEmptyEndMinutes,
+      );
+    }
+
+    return (startMinutes: displayStart, endMinutes: displayEnd);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -39,10 +82,11 @@ class DayWeekGrid extends StatelessWidget {
         ? '${IsoCalendar.formatDateDdMmYyyy(days.first)} - ${IsoCalendar.formatDateDdMmYyyy(days.last)}'
         : '${IsoCalendar.weekdayName(focused.weekday, lang)}, ${IsoCalendar.formatDateDdMmYyyy(focused)}';
 
-    const timelineMinutes =
-        IsoCalendar.timelineEndMinutes - IsoCalendar.timelineStartMinutes;
-    const timelineHeight = timelineMinutes * _pxPerMinute;
-    const totalCanvasHeight = timelineHeight + _topPad + _bottomPad;
+    final daySessionsList = [
+      for (final day in days) provider.sessionsForDate(day),
+    ];
+    final visibleSessions = [for (final list in daySessionsList) ...list];
+    final displayRange = computeDisplayRange(visibleSessions);
 
     return Column(
       children: [
@@ -117,134 +161,162 @@ class DayWeekGrid extends StatelessWidget {
             ),
           ),
         Expanded(
-          child: SingleChildScrollView(
-            key: const Key('day_week_grid_scroll'),
-            child: SizedBox(
-              height: totalCanvasHeight,
-              child: LayoutBuilder(
-                builder: (context, constraints) {
-                  final columnsAreaWidth = math.max(
-                    100.0,
-                    constraints.maxWidth - _gutterWidth,
-                  );
-                  final colWidth = columnsAreaWidth / days.length;
+          child: LayoutBuilder(
+            key: const Key('day_week_grid_viewport'),
+            builder: (context, constraints) {
+              final availableHeight = constraints.maxHeight;
+              if (availableHeight <= 0) {
+                return const SizedBox.shrink();
+              }
+              final topPad = math.min(_topPad, availableHeight * 0.05);
+              final bottomPad = math.min(_bottomPad, availableHeight * 0.05);
+              final usableHeight = math.max(
+                24.0,
+                availableHeight - topPad - bottomPad,
+              );
+              final totalMinutes = math.max(
+                1,
+                displayRange.endMinutes - displayRange.startMinutes,
+              );
+              final pixelsPerMinute = usableHeight / totalMinutes;
 
-                  return Stack(
-                    children: [
-                      // Hour grid lines & time/period labels (05:00 .. 22:00)
-                      for (int hour = 5; hour <= 22; hour++)
-                        _buildHourRow(
+              final columnsAreaWidth = math.max(
+                100.0,
+                constraints.maxWidth - _gutterWidth,
+              );
+              final colWidth = columnsAreaWidth / days.length;
+
+              return SizedBox(
+                width: constraints.maxWidth,
+                height: availableHeight,
+                child: Stack(
+                  children: [
+                    // Dynamic hour divider lines & time/period labels within [displayStart, displayEnd]
+                    for (int hour = 5; hour <= 22; hour++)
+                      if (hour * 60 >= displayRange.startMinutes &&
+                          hour * 60 <= displayRange.endMinutes)
+                        ..._buildHourRow(
                           context,
                           hour: hour,
-                          width: constraints.maxWidth,
+                          displayStartMinutes: displayRange.startMinutes,
+                          pixelsPerMinute: pixelsPerMinute,
+                          topPad: topPad,
+                          availableHeight: availableHeight,
                         ),
 
-                      // Vertical day column separators
-                      for (int i = 0; i <= days.length; i++)
-                        Positioned(
-                          left: _gutterWidth + i * colWidth,
-                          top: _topPad,
-                          bottom: _bottomPad,
-                          width: 1,
-                          child: ColoredBox(
-                            color: scheme.outlineVariant.withValues(
-                              alpha: 0.45,
-                            ),
-                          ),
+                    // Vertical day column separators
+                    for (int i = 0; i <= days.length; i++)
+                      Positioned(
+                        left: _gutterWidth + i * colWidth,
+                        top: topPad,
+                        bottom: bottomPad,
+                        width: 1,
+                        child: ColoredBox(
+                          color: scheme.outlineVariant.withValues(alpha: 0.45),
                         ),
-
-                      // Current time line if within 05:00..22:10 and today is visible
-                      ..._buildCurrentTimeIndicator(
-                        context,
-                        days: days,
-                        now: now,
-                        colWidth: colWidth,
                       ),
 
-                      // Class cards per day column
-                      for (int dayIdx = 0; dayIdx < days.length; dayIdx++)
-                        ..._buildDayCards(
-                          context,
-                          sessions: provider.sessionsForDate(days[dayIdx]),
-                          dayIndex: dayIdx,
-                          colWidth: colWidth,
-                          now: now,
-                          isCompactWeek: isWeek,
-                        ),
-                    ],
-                  );
-                },
-              ),
-            ),
+                    // Current time line if within [displayStart, displayEnd] and today is visible
+                    ..._buildCurrentTimeIndicator(
+                      context,
+                      days: days,
+                      now: now,
+                      colWidth: colWidth,
+                      displayStartMinutes: displayRange.startMinutes,
+                      displayEndMinutes: displayRange.endMinutes,
+                      pixelsPerMinute: pixelsPerMinute,
+                      topPad: topPad,
+                    ),
+
+                    // Class & Exam cards per day column
+                    for (int dayIdx = 0; dayIdx < days.length; dayIdx++)
+                      ..._buildDayCards(
+                        context,
+                        sessions: daySessionsList[dayIdx],
+                        dayIndex: dayIdx,
+                        colWidth: colWidth,
+                        now: now,
+                        isCompactWeek: isWeek,
+                        displayStartMinutes: displayRange.startMinutes,
+                        displayEndMinutes: displayRange.endMinutes,
+                        pixelsPerMinute: pixelsPerMinute,
+                        topPad: topPad,
+                        availableHeight: availableHeight,
+                      ),
+                  ],
+                ),
+              );
+            },
           ),
         ),
       ],
     );
   }
 
-  Widget _buildHourRow(
+  List<Widget> _buildHourRow(
     BuildContext context, {
     required int hour,
-    required double width,
+    required int displayStartMinutes,
+    required double pixelsPerMinute,
+    required double topPad,
+    required double availableHeight,
   }) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
-    final y =
-        _topPad + (hour * 60 - IsoCalendar.timelineStartMinutes) * _pxPerMinute;
+    final y = topPad + (hour * 60 - displayStartMinutes) * pixelsPerMinute;
+    final labelTop = (y - 9).clamp(0.0, math.max(0.0, availableHeight - 18.0));
     final timeStr = '${hour.toString().padLeft(2, '0')}:00';
     final period = IsoCalendar.periodLabelForHour(hour);
 
-    return Positioned(
-      left: 0,
-      top: y - 9,
-      width: width,
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.center,
-        children: [
-          SizedBox(
-            width: _gutterWidth - 4,
-            child: FittedBox(
-              fit: BoxFit.scaleDown,
-              alignment: Alignment.centerRight,
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.end,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    timeStr,
-                    style: theme.textTheme.labelSmall?.copyWith(
-                      color: scheme.onSurfaceVariant,
-                      fontFeatures: const [FontFeature.tabularFigures()],
-                    ),
+    return [
+      Positioned(
+        left: 0,
+        top: labelTop,
+        width: _gutterWidth - 4,
+        height: 18,
+        child: Align(
+          alignment: Alignment.centerRight,
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerRight,
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  timeStr,
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: scheme.onSurfaceVariant,
+                    fontFeatures: const [FontFeature.tabularFigures()],
                   ),
-                  if (period != null) ...[
-                    const SizedBox(width: 4),
-                    SizedBox(
-                      width: 30,
-                      child: Text(
-                        period,
-                        style: theme.textTheme.labelSmall?.copyWith(
-                          fontWeight: FontWeight.bold,
-                          color: scheme.primary,
-                        ),
+                ),
+                if (period != null) ...[
+                  const SizedBox(width: 4),
+                  SizedBox(
+                    width: 30,
+                    child: Text(
+                      period,
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        fontWeight: FontWeight.bold,
+                        color: scheme.primary,
                       ),
                     ),
-                  ] else
-                    const SizedBox(width: 34),
-                ],
-              ),
+                  ),
+                ] else
+                  const SizedBox(width: 34),
+              ],
             ),
           ),
-          const SizedBox(width: 4),
-          Expanded(
-            child: Container(
-              height: 1,
-              color: scheme.outlineVariant.withValues(alpha: 0.6),
-            ),
-          ),
-        ],
+        ),
       ),
-    );
+      Positioned(
+        left: _gutterWidth,
+        right: 0,
+        top: y.clamp(0.0, math.max(0.0, availableHeight - 1.0)),
+        height: 1,
+        child: ColoredBox(color: scheme.outlineVariant.withValues(alpha: 0.6)),
+      ),
+    ];
   }
 
   List<Widget> _buildCurrentTimeIndicator(
@@ -252,24 +324,25 @@ class DayWeekGrid extends StatelessWidget {
     required List<DateTime> days,
     required DateTime now,
     required double colWidth,
+    required int displayStartMinutes,
+    required int displayEndMinutes,
+    required double pixelsPerMinute,
+    required double topPad,
   }) {
     final nowMinutes = now.hour * 60 + now.minute;
-    if (nowMinutes < IsoCalendar.timelineStartMinutes ||
-        nowMinutes > IsoCalendar.timelineEndMinutes) {
+    if (nowMinutes < displayStartMinutes || nowMinutes > displayEndMinutes) {
       return const [];
     }
     final todayIdx = days.indexWhere((d) => _isSameDay(d, now));
     if (todayIdx < 0) return const [];
 
-    final y =
-        _topPad +
-        (nowMinutes - IsoCalendar.timelineStartMinutes) * _pxPerMinute;
+    final y = topPad + (nowMinutes - displayStartMinutes) * pixelsPerMinute;
     final color = Theme.of(context).colorScheme.error;
 
     return [
       Positioned(
         left: _gutterWidth + todayIdx * colWidth,
-        top: y - 1,
+        top: y - 3,
         width: colWidth,
         child: Row(
           children: [
@@ -292,6 +365,11 @@ class DayWeekGrid extends StatelessWidget {
     required double colWidth,
     required DateTime now,
     required bool isCompactWeek,
+    required int displayStartMinutes,
+    required int displayEndMinutes,
+    required double pixelsPerMinute,
+    required double topPad,
+    required double availableHeight,
   }) {
     final placed = _layoutOverlappingSessions(sessions);
     final widgets = <Widget>[];
@@ -305,19 +383,17 @@ class DayWeekGrid extends StatelessWidget {
       final rawStart = p.session.startMinutes;
       final rawEnd = p.session.endMinutes;
       final clampedStart = rawStart.clamp(
-        IsoCalendar.timelineStartMinutes,
-        IsoCalendar.timelineEndMinutes,
+        displayStartMinutes,
+        displayEndMinutes,
       );
-      final clampedEnd = rawEnd.clamp(
-        IsoCalendar.timelineStartMinutes,
-        IsoCalendar.timelineEndMinutes,
-      );
+      final clampedEnd = rawEnd.clamp(displayStartMinutes, displayEndMinutes);
       if (clampedEnd <= clampedStart) continue;
 
       final top =
-          _topPad +
-          (clampedStart - IsoCalendar.timelineStartMinutes) * _pxPerMinute;
-      final height = math.max(24.0, (clampedEnd - clampedStart) * _pxPerMinute);
+          topPad + (clampedStart - displayStartMinutes) * pixelsPerMinute;
+      final rawHeight = (clampedEnd - clampedStart) * pixelsPerMinute;
+      final maxBottomSpace = math.max(16.0, availableHeight - top);
+      final height = math.max(16.0, math.min(maxBottomSpace, rawHeight));
 
       final subColWidth = colWidth / p.totalColumns;
       final left =
@@ -340,6 +416,7 @@ class DayWeekGrid extends StatelessWidget {
             isUpcoming: isUpcoming,
             highlightColor: highlightColor,
             isCompactWeek: isCompactWeek,
+            cardHeight: height,
             onTap: onSessionTap == null ? null : () => onSessionTap!(p.session),
           ),
         ),
@@ -436,6 +513,7 @@ class _SessionGridCard extends StatelessWidget {
   final bool isUpcoming;
   final Color highlightColor;
   final bool isCompactWeek;
+  final double cardHeight;
   final VoidCallback? onTap;
 
   const _SessionGridCard({
@@ -445,6 +523,7 @@ class _SessionGridCard extends StatelessWidget {
     required this.isUpcoming,
     required this.highlightColor,
     required this.isCompactWeek,
+    required this.cardHeight,
     this.onTap,
   });
 
@@ -456,6 +535,57 @@ class _SessionGridCard extends StatelessWidget {
       alpha: session.isExam ? (isDark ? 0.42 : 0.24) : (isDark ? 0.30 : 0.18),
     );
     final borderColor = isUpcoming ? highlightColor : baseColor;
+    final hasRoom = session.room.trim().isNotEmpty;
+    final titleStyle =
+        (isCompactWeek ? theme.textTheme.labelSmall : theme.textTheme.bodySmall)
+            ?.copyWith(fontWeight: FontWeight.bold, height: 1.12);
+    final roomStyle = theme.textTheme.labelSmall?.copyWith(
+      fontWeight: FontWeight.normal,
+      fontSize: isCompactWeek ? 10 : 11,
+      height: 1.1,
+      color: theme.colorScheme.onSurfaceVariant,
+    );
+
+    final Widget content;
+    if (cardHeight < 30) {
+      content = Align(
+        alignment: Alignment.centerLeft,
+        child: Text.rich(
+          TextSpan(
+            children: [
+              TextSpan(text: session.displayTitle, style: titleStyle),
+              if (hasRoom) TextSpan(text: ' ${session.room}', style: roomStyle),
+            ],
+          ),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
+      );
+    } else {
+      content = Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Flexible(
+            child: Text(
+              session.displayTitle,
+              maxLines: cardHeight < 48 ? 1 : (isCompactWeek ? 2 : 3),
+              overflow: TextOverflow.ellipsis,
+              style: titleStyle,
+            ),
+          ),
+          if (hasRoom)
+            Flexible(
+              child: Text(
+                session.room,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: roomStyle,
+              ),
+            ),
+        ],
+      );
+    }
 
     return Semantics(
       label: isUpcoming
@@ -475,8 +605,8 @@ class _SessionGridCard extends StatelessWidget {
           onTap: onTap,
           child: Container(
             padding: EdgeInsets.symmetric(
-              horizontal: isCompactWeek ? 3 : 8,
-              vertical: 3,
+              horizontal: isCompactWeek ? (cardHeight < 30 ? 2 : 3) : 8,
+              vertical: cardHeight < 30 ? 1 : (cardHeight < 44 ? 2 : 3),
             ),
             decoration: isUpcoming
                 ? BoxDecoration(
@@ -488,40 +618,7 @@ class _SessionGridCard extends StatelessWidget {
                     ],
                   )
                 : null,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Flexible(
-                  child: Text(
-                    session.displayTitle,
-                    maxLines: isCompactWeek ? 2 : 3,
-                    overflow: TextOverflow.ellipsis,
-                    style:
-                        (isCompactWeek
-                                ? theme.textTheme.labelSmall
-                                : theme.textTheme.bodySmall)
-                            ?.copyWith(
-                              fontWeight: FontWeight.bold,
-                              height: 1.15,
-                            ),
-                  ),
-                ),
-                if (session.room.trim().isNotEmpty)
-                  Flexible(
-                    child: Text(
-                      session.room,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.labelSmall?.copyWith(
-                        fontWeight: FontWeight.normal,
-                        fontSize: isCompactWeek ? 10 : 11,
-                        color: theme.colorScheme.onSurfaceVariant,
-                      ),
-                    ),
-                  ),
-              ],
-            ),
+            child: content,
           ),
         ),
       ),

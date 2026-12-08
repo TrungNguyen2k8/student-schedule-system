@@ -7,6 +7,7 @@ import 'package:student_schedule_app/data/models/user_session.dart';
 import 'package:student_schedule_app/l10n/app_localizations.dart';
 import 'package:student_schedule_app/presentation/providers/schedule_provider.dart';
 import 'package:student_schedule_app/presentation/screens/home_screen.dart';
+import 'package:student_schedule_app/presentation/widgets/day_week_grid.dart';
 
 Widget _buildTestHarness({
   required ScheduleProvider provider,
@@ -61,9 +62,77 @@ ScheduleItem _sampleMondayCourse(DateTime now) {
 }
 
 void main() {
+  group('DayWeekGrid.computeDisplayRange', () {
+    final baseDate = DateTime(2027, 1, 4);
+
+    SessionInstance makeSession({
+      required String id,
+      required String startTime,
+      required String endTime,
+      String eventType = 'class',
+      String? examType,
+    }) {
+      final item = ScheduleItem(
+        id: id,
+        source: 'mybk',
+        eventType: eventType,
+        examType: examType,
+        exactDate: eventType == 'exam' ? '2027-01-04' : null,
+        semester: '20261',
+        courseCode: id.toUpperCase(),
+        subjectName: 'Subject $id',
+        isoWeekday: 1,
+        startTime: startTime,
+        endTime: endTime,
+        specificWeeks: const [1],
+        updatedAt: baseDate,
+      );
+      return item.expandSessions().first;
+    }
+
+    test('falls back to 06:00-18:00 when there are no visible sessions', () {
+      final range = DayWeekGrid.computeDisplayRange(const []);
+      expect(range.startMinutes, 6 * 60);
+      expect(range.endMinutes, 18 * 60);
+    });
+
+    test('computes earliest - 80m and latest + 30m for 09:00..17:50', () {
+      final range = DayWeekGrid.computeDisplayRange([
+        makeSession(id: 'a', startTime: '09:00', endTime: '10:50'),
+        makeSession(id: 'b', startTime: '15:00', endTime: '17:50'),
+      ]);
+      expect(range.startMinutes, 7 * 60 + 40); // 07:40
+      expect(range.endMinutes, 18 * 60 + 20); // 18:20
+    });
+
+    test('clamps earliest to 05:00 and latest to 22:10', () {
+      final range = DayWeekGrid.computeDisplayRange([
+        makeSession(id: 'early', startTime: '05:30', endTime: '07:00'),
+        makeSession(id: 'late', startTime: '20:00', endTime: '22:00'),
+      ]);
+      expect(range.startMinutes, 5 * 60); // 05:00
+      expect(range.endMinutes, 22 * 60 + 10); // 22:10
+    });
+
+    test('includes both classes and exams in visible bounds', () {
+      final range = DayWeekGrid.computeDisplayRange([
+        makeSession(id: 'cls', startTime: '13:00', endTime: '14:50'),
+        makeSession(
+          id: 'ex',
+          startTime: '08:00',
+          endTime: '09:30',
+          eventType: 'exam',
+          examType: 'GK',
+        ),
+      ]);
+      expect(range.startMinutes, 6 * 60 + 40); // 06:40
+      expect(range.endMinutes, 15 * 60 + 20); // 15:20
+    });
+  });
+
   group('Schedule UI Widgets', () {
     testWidgets(
-      'EN locale: live header, UpcomingBanner threshold, 05:00-22:10 grid with T1 & highlight, detail modal, delete & Undo',
+      'EN locale: live header, UpcomingBanner threshold, dynamic fit-to-screen grid, detail modal, delete & Undo',
       (tester) async {
         // 2027-01-04 07:30 -> 90 minutes before 09:00 (banner must be hidden)
         final initialNow = DateTime(2027, 1, 4, 7, 30, 5);
@@ -90,14 +159,26 @@ void main() {
         // UpcomingBanner hidden when > 60 minutes away
         expect(find.byKey(const Key('upcoming_banner')), findsNothing);
 
-        // Grid bounds: 05:00..22:00 with T1 at 06:00 and T17 at 22:00, no 04:00 or 23:00
-        expect(find.text('05:00'), findsOneWidget);
-        expect(find.text('06:00'), findsOneWidget);
-        expect(find.text('T1'), findsOneWidget);
-        expect(find.text('22:00'), findsOneWidget);
-        expect(find.text('T17'), findsOneWidget);
-        expect(find.text('04:00'), findsNothing);
-        expect(find.text('23:00'), findsNothing);
+        // No vertical SingleChildScrollView inside DayWeekGrid (fit-to-screen)
+        expect(
+          find.descendant(
+            of: find.byType(DayWeekGrid),
+            matching: find.byType(SingleChildScrollView),
+          ),
+          findsNothing,
+        );
+
+        // Dynamic bounds for 09:00..10:50 -> 07:40..11:20 (shows 08:00/T3..11:00/T6, hides 06:00 & 22:00)
+        expect(find.text('08:00'), findsOneWidget);
+        expect(find.text('T3'), findsOneWidget);
+        expect(find.text('09:00'), findsOneWidget);
+        expect(find.text('T4'), findsOneWidget);
+        expect(find.text('10:00'), findsOneWidget);
+        expect(find.text('T5'), findsOneWidget);
+        expect(find.text('11:00'), findsOneWidget);
+        expect(find.text('T6'), findsOneWidget);
+        expect(find.text('06:00'), findsNothing);
+        expect(find.text('22:00'), findsNothing);
 
         // Advance time to 08:30 (30 minutes before 09:00) -> UpcomingBanner visible & card highlighted
         provider.updateNow(DateTime(2027, 1, 4, 8, 30, 0));
@@ -270,6 +351,114 @@ void main() {
           find.byKey(const ValueKey('session_card_exam-1_1')),
           findsOneWidget,
         );
+      },
+    );
+
+    testWidgets('Empty week falls back to 06:00-18:00 fit-to-screen timeline', (
+      tester,
+    ) async {
+      final now = DateTime(2027, 1, 4, 10, 0, 0);
+      final provider = ScheduleProvider(
+        session: _dummySession(),
+        initialSchedules: const [],
+        now: now,
+        focusedDate: DateTime(2027, 1, 4),
+        enableClockTimer: false,
+      );
+
+      await tester.pumpWidget(
+        _buildTestHarness(provider: provider, locale: const Locale('en')),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('06:00'), findsOneWidget);
+      expect(find.text('T1'), findsOneWidget);
+      expect(find.text('18:00'), findsOneWidget);
+      expect(find.text('T13'), findsOneWidget);
+      expect(find.text('05:00'), findsNothing);
+      expect(find.text('19:00'), findsNothing);
+    });
+
+    testWidgets(
+      'Compact 360x640 phone screen fits long 07:00-20:50 day without overflow or scroll',
+      (tester) async {
+        tester.view.physicalSize = const Size(360, 640);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+
+        final now = DateTime(2027, 1, 4, 6, 30, 0);
+        final morning = ScheduleItem(
+          id: 'm1',
+          source: 'mybk',
+          semester: '20261',
+          courseCode: 'CO1001',
+          subjectName: 'Discrete Mathematics',
+          room: 'B4-301',
+          isoWeekday: 1,
+          startTime: '07:00',
+          endTime: '08:50',
+          specificWeeks: const [1],
+          colorHex: '#3B82F6',
+          updatedAt: now,
+        );
+        final shortMidday = ScheduleItem(
+          id: 'm2',
+          source: 'mybk',
+          eventType: 'exam',
+          examType: 'CK',
+          exactDate: '2027-01-04',
+          semester: '20261',
+          courseCode: 'MT1007',
+          subjectName: 'Linear Algebra',
+          room: 'C5-401',
+          isoWeekday: 1,
+          startTime: '13:00',
+          endTime: '13:50',
+          specificWeeks: const [1],
+          colorHex: '#D32F2F',
+          updatedAt: now,
+        );
+        final evening = ScheduleItem(
+          id: 'm3',
+          source: 'mybk',
+          semester: '20261',
+          courseCode: 'EE2001',
+          subjectName: 'Circuits Lab',
+          room: 'C2-101',
+          isoWeekday: 1,
+          startTime: '19:00',
+          endTime: '20:50',
+          specificWeeks: const [1],
+          colorHex: '#10B981',
+          updatedAt: now,
+        );
+
+        final provider = ScheduleProvider(
+          session: _dummySession(),
+          initialSchedules: [morning, shortMidday, evening],
+          now: now,
+          focusedDate: DateTime(2027, 1, 4),
+          enableClockTimer: false,
+        );
+
+        await tester.pumpWidget(
+          _buildTestHarness(provider: provider, locale: const Locale('en')),
+        );
+        await tester.pumpAndSettle();
+
+        expect(
+          find.descendant(
+            of: find.byType(DayWeekGrid),
+            matching: find.byType(SingleChildScrollView),
+          ),
+          findsNothing,
+        );
+        expect(find.byKey(const ValueKey('session_card_m1_1')), findsOneWidget);
+        expect(find.byKey(const ValueKey('session_card_m2_1')), findsOneWidget);
+        expect(find.byKey(const ValueKey('session_card_m3_1')), findsOneWidget);
       },
     );
   });
