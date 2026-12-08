@@ -597,7 +597,7 @@ void main() {
         expect(hcmutY < permY, isTrue);
         expect(permY < updateY, isTrue);
         expect(updateY < logoutY, isTrue);
-        expect(find.textContaining('v1.6.2'), findsOneWidget);
+        expect(find.textContaining('v1.6.3'), findsOneWidget);
 
         // Tap Day -> switches view mode & closes drawer
         await tester.tap(find.byKey(const Key('drawer_view_day')));
@@ -898,8 +898,8 @@ void main() {
         });
 
         final updateService = AppUpdateService(
-          client: mockClient,
-          initialVersion: '1.6.2',
+          httpClient: mockClient,
+          currentVersionOverride: '1.6.3',
         );
         final provider = ScheduleProvider(
           session: _dummySession(),
