@@ -1,0 +1,283 @@
+// ignore: unused_import
+import 'package:intl/intl.dart' as intl;
+
+import 'app_localizations.dart';
+
+// ignore_for_file: type=lint
+
+/// The translations for English (`en`).
+class AppLocalizationsEn extends AppLocalizations {
+  AppLocalizationsEn([String locale = 'en']) : super(locale);
+
+  @override
+  String get appTitle => 'Student Schedule';
+
+  @override
+  String get weekLabel => 'Week';
+
+  @override
+  String weekWeekday(int week, String weekday) {
+    return 'Week $week, $weekday';
+  }
+
+  @override
+  String get weekdayMon => 'Monday';
+
+  @override
+  String get weekdayTue => 'Tuesday';
+
+  @override
+  String get weekdayWed => 'Wednesday';
+
+  @override
+  String get weekdayThu => 'Thursday';
+
+  @override
+  String get weekdayFri => 'Friday';
+
+  @override
+  String get weekdaySat => 'Saturday';
+
+  @override
+  String get weekdaySun => 'Sunday';
+
+  @override
+  String inMinutes(int minutes) {
+    return 'in $minutes minutes';
+  }
+
+  @override
+  String get inOneMinute => 'in 1 minute';
+
+  @override
+  String get upcomingClassTitle => 'Upcoming Class';
+
+  @override
+  String get viewDay => 'Day';
+
+  @override
+  String get viewWeek => 'Week';
+
+  @override
+  String get viewMonth => 'Month';
+
+  @override
+  String get areYouSure => 'Are you sure?';
+
+  @override
+  String get deleteSessionConfirm =>
+      'Do you want to remove this class session?';
+
+  @override
+  String get deleteCourseConfirm => 'Do you want to delete this course?';
+
+  @override
+  String get cancel => 'Cancel';
+
+  @override
+  String get no => 'No';
+
+  @override
+  String get yes => 'Yes';
+
+  @override
+  String get delete => 'Delete';
+
+  @override
+  String get undo => 'Undo';
+
+  @override
+  String get sessionDeleted => 'Class session deleted';
+
+  @override
+  String get courseDeleted => 'Course deleted';
+
+  @override
+  String get close => 'Close';
+
+  @override
+  String get save => 'Save';
+
+  @override
+  String get addCourse => 'Add Course';
+
+  @override
+  String get courseDetails => 'Course Details';
+
+  @override
+  String get subjectName => 'Subject Name';
+
+  @override
+  String get courseCode => 'Course Code';
+
+  @override
+  String get room => 'Room';
+
+  @override
+  String get campus => 'Campus';
+
+  @override
+  String get groupSection => 'Group / Section';
+
+  @override
+  String get instructor => 'Instructor';
+
+  @override
+  String get credits => 'Credits';
+
+  @override
+  String get dayOfWeek => 'Day of Week';
+
+  @override
+  String get startTime => 'Start Time';
+
+  @override
+  String get endTime => 'End Time';
+
+  @override
+  String get specificWeeks => 'Specific Weeks (comma-separated)';
+
+  @override
+  String get color => 'Color';
+
+  @override
+  String get alarmReminder => 'Two-Tier Alarm Reminder';
+
+  @override
+  String get alarmLeadTime => 'Reminder Lead Time';
+
+  @override
+  String minutesBefore(int minutes) {
+    return '$minutes min before';
+  }
+
+  @override
+  String get loginTitle => 'Sign In';
+
+  @override
+  String get registerTitle => 'Create Account';
+
+  @override
+  String get emailOrUsername => 'Email or Username';
+
+  @override
+  String get email => 'Email';
+
+  @override
+  String get username => 'Username';
+
+  @override
+  String get password => 'Password';
+
+  @override
+  String get serverUrl => 'Server URL';
+
+  @override
+  String get signIn => 'Sign In';
+
+  @override
+  String get register => 'Register';
+
+  @override
+  String get createAccountPrompt => 'Don\'t have an account? Register';
+
+  @override
+  String get haveAccountPrompt => 'Already have an account? Sign In';
+
+  @override
+  String get storedCredentialsInvalid =>
+      'Saved credentials failed or your password changed. Please sign in again.';
+
+  @override
+  String get loginFailed => 'Invalid email/username or password.';
+
+  @override
+  String get networkError =>
+      'Unable to reach server. Check your Server URL or network connection.';
+
+  @override
+  String get accountTitle => 'Account & Settings';
+
+  @override
+  String get onlineStatus => 'Online';
+
+  @override
+  String get offlineStatus => 'Offline Mode';
+
+  @override
+  String get hcmutIntegration => 'Optional HCMUT Account Integration';
+
+  @override
+  String get hcmutUsername => 'HCMUT Username';
+
+  @override
+  String get hcmutPassword => 'HCMUT Password';
+
+  @override
+  String get hcmutSemester => 'Semester (optional, e.g. 20261)';
+
+  @override
+  String get saveAndSyncHcmut => 'Save & Sync HCMUT';
+
+  @override
+  String get unlinkHcmut => 'Unlink HCMUT';
+
+  @override
+  String hcmutLinkedAs(String username) {
+    return 'Linked as: $username';
+  }
+
+  @override
+  String get hcmutNotLinked => 'Not linked';
+
+  @override
+  String get alarmPermissions => 'Alarm & Notification Permissions';
+
+  @override
+  String get permissionsGranted => 'All two-tier alarm permissions granted.';
+
+  @override
+  String get permissionsMissing =>
+      'Exact alarm, notification, or full-screen intent permission is missing. Lock-screen alarms may not ring.';
+
+  @override
+  String get grantPermissions => 'Grant Alarm Permissions';
+
+  @override
+  String get logout => 'Log Out';
+
+  @override
+  String get noClassesDay => 'No classes scheduled for this day';
+
+  @override
+  String get today => 'Today';
+
+  @override
+  String get requiredField => 'This field is required';
+
+  @override
+  String get invalidTimeRange => 'End time must be after start time';
+
+  @override
+  String get invalidWeeks => 'Enter valid ISO week numbers (1-53)';
+
+  @override
+  String get saveServerUrl => 'Save Server URL';
+
+  @override
+  String get syncSuccess => 'Schedule synchronized';
+
+  @override
+  String syncFailed(String error) {
+    return 'Sync failed: $error';
+  }
+
+  @override
+  String get semester => 'Semester';
+
+  @override
+  String get weeksLabel => 'Weeks';
+
+  @override
+  String get timeLabel => 'Time';
+}

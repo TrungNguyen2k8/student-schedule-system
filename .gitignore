@@ -1,0 +1,38 @@
+# Python & FastAPI Backend
+.venv/
+venv/
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.pytest_cache/
+*.egg-info/
+.env
+.env.*
+!.env.example
+backend/data/*.db*
+backend/data/snapshots/
+backend/data/.secret_key
+backend/data/.fernet_key
+
+# Flutter & Android Mobile App
+.dart_tool/
+.flutter-plugins
+.flutter-plugins-dependencies
+.packages
+build/
+**/build/
+*.iml
+.gradle/
+**/.gradle/
+local.properties
+**/local.properties
+*.jks
+*.keystore
+**/key.properties
+
+# IDE & OS
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db

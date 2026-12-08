@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>{% block title %}Student Schedule Admin{% endblock %}</title>
+  <link rel="stylesheet" href="/static/admin.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-brand">Student Schedule System — Admin</div>
+    {% if admin_user %}
+    <div class="topbar-actions">
+      <span>{{ admin_user.email }}</span>
+      <form method="post" action="/admin/logout" style="margin: 0;">
+        <button type="submit" class="btn btn-secondary">Logout</button>
+      </form>
+    </div>
+    {% endif %}
+  </header>
+  <main class="container">
+    {% block content %}{% endblock %}
+  </main>
+</body>
+</html>

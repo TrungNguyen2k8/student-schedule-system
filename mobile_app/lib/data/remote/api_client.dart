@@ -1,0 +1,354 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:http/http.dart' as http;
+
+import 'package:student_schedule_app/data/models/schedule_item.dart';
+import 'package:student_schedule_app/data/models/user_session.dart';
+
+class ApiException implements Exception {
+  final int? statusCode;
+  final String message;
+  final bool isNetworkError;
+
+  const ApiException({
+    this.statusCode,
+    required this.message,
+    this.isNetworkError = false,
+  });
+
+  bool get isUnauthorized => statusCode == 401;
+
+  @override
+  String toString() =>
+      'ApiException(statusCode: $statusCode, isNetworkError: $isNetworkError, message: $message)';
+}
+
+class AuthApiResult {
+  final String accessToken;
+  final UserSession user;
+
+  const AuthApiResult({
+    required this.accessToken,
+    required this.user,
+  });
+}
+
+class HcmutLinkApiResult {
+  final UserSession user;
+  final Map<String, dynamic>? syncResult;
+
+  const HcmutLinkApiResult({
+    required this.user,
+    this.syncResult,
+  });
+}
+
+class ServerSyncResponse {
+  final int scheduleVersion;
+  final bool changed;
+  final List<ScheduleItem>? schedules;
+  final bool mybkChanged;
+  final String? mybkError;
+  final DateTime? lastSyncAt;
+
+  const ServerSyncResponse({
+    required this.scheduleVersion,
+    required this.changed,
+    this.schedules,
+    this.mybkChanged = false,
+    this.mybkError,
+    this.lastSyncAt,
+  });
+}
+
+class ApiClient {
+  static const Duration defaultTimeout = Duration(seconds: 4);
+  static const Duration scrapeTimeout = Duration(seconds: 30);
+
+  final http.Client _client;
+  String _baseUrl;
+
+  ApiClient({
+    http.Client? client,
+    String baseUrl = 'http://10.0.2.2:8000',
+  })  : _client = client ?? http.Client(),
+        _baseUrl = _stripTrailingSlash(baseUrl);
+
+  String get baseUrl => _baseUrl;
+
+  void setBaseUrl(String url) {
+    _baseUrl = _stripTrailingSlash(url);
+  }
+
+  static String _stripTrailingSlash(String url) {
+    var trimmed = url.trim();
+    while (trimmed.endsWith('/')) {
+      trimmed = trimmed.substring(0, trimmed.length - 1);
+    }
+    return trimmed;
+  }
+
+  Map<String, String> _headers({String? token}) {
+    final map = <String, String>{
+      'Content-Type': 'application/json',
+      'Accept': 'application/json',
+    };
+    if (token != null && token.isNotEmpty) {
+      map['Authorization'] = 'Bearer $token';
+    }
+    return map;
+  }
+
+  Uri _uri(String path) => Uri.parse('$_baseUrl$path');
+
+  Future<http.Response> _send(
+    Future<http.Response> Function() requestFn, {
+    Duration timeout = defaultTimeout,
+  }) async {
+    try {
+      return await requestFn().timeout(timeout);
+    } on TimeoutException {
+      throw const ApiException(
+        message: 'Connection timed out',
+        isNetworkError: true,
+      );
+    } on SocketException catch (e) {
+      throw ApiException(
+        message: 'Network error: ${e.message}',
+        isNetworkError: true,
+      );
+    } on http.ClientException catch (e) {
+      throw ApiException(
+        message: 'Client network error: ${e.message}',
+        isNetworkError: true,
+      );
+    }
+  }
+
+  dynamic _decodeOrThrow(http.Response response) {
+    final dynamic body =
+        response.body.isNotEmpty ? jsonDecode(response.body) : null;
+    if (response.statusCode >= 200 && response.statusCode < 300) {
+      return body;
+    }
+    String detail = 'HTTP ${response.statusCode}';
+    if (body is Map<String, dynamic> && body['detail'] != null) {
+      detail = body['detail'].toString();
+    }
+    throw ApiException(
+      statusCode: response.statusCode,
+      message: detail,
+      isNetworkError: false,
+    );
+  }
+
+  Future<AuthApiResult> register({
+    required String email,
+    required String username,
+    required String password,
+    String? deviceId,
+  }) async {
+    final res = await _send(
+      () => _client.post(
+        _uri('/api/auth/register'),
+        headers: _headers(),
+        body: jsonEncode({
+          'email': email.trim(),
+          'username': username.trim(),
+          'password': password,
+          'device_id': deviceId,
+        }),
+      ),
+    );
+    final data = _decodeOrThrow(res) as Map<String, dynamic>;
+    final token = (data['access_token'] ?? '').toString();
+    final user = UserSession.fromJson(
+      data['user'] as Map<String, dynamic>,
+      token: token,
+      isOffline: false,
+    );
+    return AuthApiResult(accessToken: token, user: user);
+  }
+
+  Future<AuthApiResult> login({
+    required String identifier,
+    required String password,
+    String? deviceId,
+  }) async {
+    final res = await _send(
+      () => _client.post(
+        _uri('/api/auth/login'),
+        headers: _headers(),
+        body: jsonEncode({
+          'identifier': identifier.trim(),
+          'password': password,
+          'device_id': deviceId,
+        }),
+      ),
+    );
+    final data = _decodeOrThrow(res) as Map<String, dynamic>;
+    final token = (data['access_token'] ?? '').toString();
+    final user = UserSession.fromJson(
+      data['user'] as Map<String, dynamic>,
+      token: token,
+      isOffline: false,
+    );
+    return AuthApiResult(accessToken: token, user: user);
+  }
+
+  Future<UserSession> getMe(String token) async {
+    final res = await _send(
+      () => _client.get(_uri('/api/auth/me'), headers: _headers(token: token)),
+    );
+    final data = _decodeOrThrow(res) as Map<String, dynamic>;
+    return UserSession.fromJson(data, token: token, isOffline: false);
+  }
+
+  Future<HcmutLinkApiResult> linkHcmutCredentials(
+    String token, {
+    required String hcmutUsername,
+    required String hcmutPassword,
+    String? hcmutSemester,
+    bool syncNow = true,
+  }) async {
+    final res = await _send(
+      () => _client.put(
+        _uri('/api/auth/hcmut-credentials'),
+        headers: _headers(token: token),
+        body: jsonEncode({
+          'hcmut_username': hcmutUsername.trim(),
+          'hcmut_password': hcmutPassword,
+          'hcmut_semester':
+              hcmutSemester?.trim().isEmpty == true ? null : hcmutSemester?.trim(),
+          'sync_now': syncNow,
+        }),
+      ),
+      timeout: syncNow ? scrapeTimeout : defaultTimeout,
+    );
+    final data = _decodeOrThrow(res) as Map<String, dynamic>;
+    final user = UserSession.fromJson(
+      data['user'] as Map<String, dynamic>,
+      token: token,
+      isOffline: false,
+    );
+    return HcmutLinkApiResult(
+      user: user,
+      syncResult: data['sync_result'] as Map<String, dynamic>?,
+    );
+  }
+
+  Future<UserSession> unlinkHcmutCredentials(String token) async {
+    final res = await _send(
+      () => _client.delete(
+        _uri('/api/auth/hcmut-credentials'),
+        headers: _headers(token: token),
+      ),
+    );
+    final data = _decodeOrThrow(res) as Map<String, dynamic>;
+    return UserSession.fromJson(data, token: token, isOffline: false);
+  }
+
+  Future<({int scheduleVersion, List<ScheduleItem> schedules})> listSchedules(
+    String token,
+  ) async {
+    final res = await _send(
+      () => _client.get(_uri('/api/schedules'), headers: _headers(token: token)),
+    );
+    final data = _decodeOrThrow(res) as Map<String, dynamic>;
+    final version = (data['schedule_version'] as int?) ?? 1;
+    final list = (data['schedules'] as List<dynamic>? ?? const [])
+        .map((e) => ScheduleItem.fromJson(e as Map<String, dynamic>))
+        .toList();
+    return (scheduleVersion: version, schedules: list);
+  }
+
+  Future<ScheduleItem> createSchedule(String token, ScheduleItem item) async {
+    final res = await _send(
+      () => _client.post(
+        _uri('/api/schedules'),
+        headers: _headers(token: token),
+        body: jsonEncode(item.toApiJson()),
+      ),
+    );
+    final data = _decodeOrThrow(res) as Map<String, dynamic>;
+    return ScheduleItem.fromJson(data);
+  }
+
+  Future<ScheduleItem> updateSchedule(
+    String token,
+    String id,
+    Map<String, dynamic> updates,
+  ) async {
+    final res = await _send(
+      () => _client.patch(
+        _uri('/api/schedules/$id'),
+        headers: _headers(token: token),
+        body: jsonEncode(updates),
+      ),
+    );
+    final data = _decodeOrThrow(res) as Map<String, dynamic>;
+    return ScheduleItem.fromJson(data);
+  }
+
+  Future<int> deleteSchedule(String token, String id) async {
+    final res = await _send(
+      () => _client.delete(
+        _uri('/api/schedules/$id'),
+        headers: _headers(token: token),
+      ),
+    );
+    final data = _decodeOrThrow(res) as Map<String, dynamic>;
+    return (data['schedule_version'] as int?) ?? 1;
+  }
+
+  Future<ScheduleItem> deleteScheduleWeek(
+    String token,
+    String id,
+    int week,
+  ) async {
+    final res = await _send(
+      () => _client.delete(
+        _uri('/api/schedules/$id/weeks/$week'),
+        headers: _headers(token: token),
+      ),
+    );
+    final data = _decodeOrThrow(res) as Map<String, dynamic>;
+    return ScheduleItem.fromJson(data);
+  }
+
+  Future<ServerSyncResponse> syncSchedules(
+    String token, {
+    required int clientScheduleVersion,
+    required bool runMybkScrape,
+    required List<Map<String, dynamic>> dirtyChanges,
+  }) async {
+    final res = await _send(
+      () => _client.post(
+        _uri('/api/schedules/sync'),
+        headers: _headers(token: token),
+        body: jsonEncode({
+          'client_schedule_version': clientScheduleVersion,
+          'run_mybk_scrape': runMybkScrape,
+          'dirty_changes': dirtyChanges,
+        }),
+      ),
+      timeout: runMybkScrape ? scrapeTimeout : defaultTimeout,
+    );
+    final data = _decodeOrThrow(res) as Map<String, dynamic>;
+    final rawSchedules = data['schedules'] as List<dynamic>?;
+    return ServerSyncResponse(
+      scheduleVersion: (data['schedule_version'] as int?) ?? 1,
+      changed: data['changed'] == true,
+      schedules: rawSchedules
+          ?.map((e) => ScheduleItem.fromJson(e as Map<String, dynamic>))
+          .toList(),
+      mybkChanged: data['mybk_changed'] == true,
+      mybkError: data['mybk_error']?.toString(),
+      lastSyncAt: data['last_sync_at'] != null
+          ? DateTime.tryParse(data['last_sync_at'].toString())
+          : null,
+    );
+  }
+}

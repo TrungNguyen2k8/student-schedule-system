@@ -1,0 +1,33 @@
+import 'package:flutter/material.dart';
+
+import 'package:student_schedule_app/app.dart';
+import 'package:student_schedule_app/data/local/local_db.dart';
+import 'package:student_schedule_app/data/local/secure_auth_store.dart';
+import 'package:student_schedule_app/data/remote/api_client.dart';
+import 'package:student_schedule_app/services/alarm_service.dart';
+import 'package:student_schedule_app/services/auth_service.dart';
+import 'package:student_schedule_app/services/sync_service.dart';
+
+void main() {
+  WidgetsFlutterBinding.ensureInitialized();
+
+  final authStore = SecureAuthStore();
+  final localDb = LocalDb();
+  final apiClient = ApiClient();
+  final authService = AuthService(authStore: authStore, apiClient: apiClient);
+  final syncService = SyncService(
+    localDb: localDb,
+    apiClient: apiClient,
+    authStore: authStore,
+  );
+  final alarmService = AlarmService();
+
+  runApp(
+    StudentScheduleApp(
+      authService: authService,
+      syncService: syncService,
+      alarmService: alarmService,
+      localDb: localDb,
+    ),
+  );
+}

@@ -1,0 +1,15 @@
+fastapi
+uvicorn[standard]
+sqlalchemy
+pydantic
+pydantic-settings
+bcrypt
+PyJWT
+cryptography
+playwright
+beautifulsoup4
+openpyxl
+jinja2
+python-multipart
+pytest
+httpx

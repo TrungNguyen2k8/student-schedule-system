@@ -1,0 +1,110 @@
+{% extends "base.html" %}
+{% block title %}Admin Dashboard — Student Schedule System{% endblock %}
+{% block content %}
+<section class="card">
+  <h2>Bulk Schedule Import &amp; Templates</h2>
+  <p class="muted">Download a formatted template, fill in student schedule rows, and upload `.csv` or `.xlsx`.</p>
+
+  {% if imported_count is not none %}
+  <div class="alert alert-success">
+    Successfully imported <strong>{{ imported_count }}</strong> schedule row(s).
+  </div>
+  {% endif %}
+
+  {% if import_errors %}
+  <div class="alert alert-error">
+    <strong>Import warnings / errors:</strong>
+    <ul class="error-list">
+      {% for err in import_errors %}
+      <li>{{ err }}</li>
+      {% endfor %}
+    </ul>
+  </div>
+  {% endif %}
+
+  <div class="toolbar">
+    <a class="btn btn-secondary" href="/admin/template.csv">Download Template (.csv)</a>
+    <a class="btn btn-secondary" href="/admin/template.xlsx">Download Template (.xlsx)</a>
+  </div>
+
+  <form method="post" action="/admin/import" enctype="multipart/form-data">
+    <div class="form-group">
+      <label for="file">Upload Schedule File (.csv or .xlsx)</label>
+      <input id="file" name="file" type="file" accept=".csv,.xlsx" required>
+    </div>
+    <button type="submit" class="btn btn-primary">Import Schedules</button>
+  </form>
+</section>
+
+<section class="card">
+  <h2>Unique Logged-In Emails ({{ unique_emails | length }})</h2>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Email</th>
+          <th>First Login</th>
+          <th>Last Login</th>
+          <th>Login Count</th>
+          <th>Last Device ID</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for entry in unique_emails %}
+        <tr>
+          <td>{{ entry.email }}</td>
+          <td>{{ entry.first_login_at }}</td>
+          <td>{{ entry.last_login_at }}</td>
+          <td>{{ entry.login_count }}</td>
+          <td>{{ entry.last_device_id or "—" }}</td>
+        </tr>
+        {% else %}
+        <tr>
+          <td colspan="5" class="muted">No user logins recorded yet.</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section class="card">
+  <h2>Registered Users ({{ users | length }})</h2>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>ID</th>
+          <th>Email</th>
+          <th>Username</th>
+          <th>Role</th>
+          <th>HCMUT Username</th>
+          <th>Schedule Version</th>
+          <th>Active Schedules</th>
+          <th>Last Sync</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in users %}
+        <tr>
+          <td>{{ row.user.id }}</td>
+          <td>{{ row.user.email }}</td>
+          <td>{{ row.user.username }}</td>
+          <td>
+            <span class="badge {% if row.user.role == 'admin' %}badge-admin{% endif %}">{{ row.user.role }}</span>
+          </td>
+          <td>{{ row.user.hcmut_username or "—" }}</td>
+          <td>{{ row.user.schedule_version }}</td>
+          <td>{{ row.schedule_count }}</td>
+          <td>{{ row.user.last_sync_at or "—" }}</td>
+        </tr>
+        {% else %}
+        <tr>
+          <td colspan="8" class="muted">No registered users yet.</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endblock %}

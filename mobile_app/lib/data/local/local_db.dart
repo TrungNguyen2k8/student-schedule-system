@@ -1,0 +1,309 @@
+import 'package:path/path.dart' as p;
+import 'package:sqflite/sqflite.dart';
+
+import 'package:student_schedule_app/data/models/reminder_pref.dart';
+import 'package:student_schedule_app/data/models/schedule_item.dart';
+
+class LocalDb {
+  final DatabaseFactory? _databaseFactoryOverride;
+  final String? _dbPathOverride;
+  Database? _db;
+
+  LocalDb({
+    DatabaseFactory? databaseFactoryOverride,
+    String? dbPathOverride,
+  })  : _databaseFactoryOverride = databaseFactoryOverride,
+        _dbPathOverride = dbPathOverride;
+
+  Future<Database> get database async {
+    if (_db != null && _db!.isOpen) {
+      return _db!;
+    }
+    final factory = _databaseFactoryOverride ?? databaseFactory;
+    final path = _dbPathOverride ??
+        p.join(await getDatabasesPath(), 'student_schedule_v1.db');
+
+    _db = await factory.openDatabase(
+      path,
+      options: OpenDatabaseOptions(
+        version: 1,
+        onCreate: _onCreate,
+      ),
+    );
+    return _db!;
+  }
+
+  Future<void> _onCreate(Database db, int version) async {
+    await db.execute('''
+      CREATE TABLE local_schedules (
+        id TEXT NOT NULL,
+        user_email TEXT NOT NULL,
+        source TEXT NOT NULL,
+        semester TEXT NOT NULL,
+        course_code TEXT NOT NULL,
+        subject_name TEXT NOT NULL,
+        room TEXT NOT NULL,
+        campus TEXT NOT NULL,
+        group_section TEXT NOT NULL,
+        instructor TEXT NOT NULL,
+        credits REAL NOT NULL,
+        iso_weekday INTEGER NOT NULL,
+        period_range TEXT NOT NULL,
+        start_time TEXT NOT NULL,
+        end_time TEXT NOT NULL,
+        specific_weeks_json TEXT NOT NULL,
+        color_hex TEXT NOT NULL,
+        reminder_enabled INTEGER NOT NULL DEFAULT 1,
+        reminder_lead_minutes INTEGER NOT NULL DEFAULT 60,
+        is_deleted INTEGER NOT NULL DEFAULT 0,
+        dirty INTEGER NOT NULL DEFAULT 0,
+        updated_at TEXT NOT NULL,
+        PRIMARY KEY (user_email, id)
+      )
+    ''');
+
+    await db.execute('''
+      CREATE INDEX idx_local_schedules_user
+      ON local_schedules (user_email, is_deleted)
+    ''');
+
+    await db.execute('''
+      CREATE TABLE subject_reminder_prefs (
+        user_email TEXT NOT NULL,
+        subject_key TEXT NOT NULL,
+        enabled INTEGER NOT NULL DEFAULT 1,
+        lead_minutes INTEGER NOT NULL DEFAULT 60,
+        updated_at TEXT NOT NULL,
+        PRIMARY KEY (user_email, subject_key)
+      )
+    ''');
+
+    await db.execute('''
+      CREATE TABLE sync_meta (
+        user_email TEXT PRIMARY KEY,
+        schedule_version INTEGER NOT NULL DEFAULT 0,
+        last_sync_at TEXT
+      )
+    ''');
+  }
+
+  String _normEmail(String email) => email.trim().toLowerCase();
+
+  Future<List<ScheduleItem>> getSchedules(
+    String userEmail, {
+    bool includeDeleted = false,
+  }) async {
+    final db = await database;
+    final norm = _normEmail(userEmail);
+    final rows = await db.query(
+      'local_schedules',
+      where: includeDeleted
+          ? 'user_email = ?'
+          : 'user_email = ? AND is_deleted = 0',
+      whereArgs: [norm],
+      orderBy: 'iso_weekday ASC, start_time ASC, subject_name ASC',
+    );
+    return rows.map(ScheduleItem.fromDbRow).toList();
+  }
+
+  Future<ScheduleItem?> getScheduleById(String userEmail, String id) async {
+    final db = await database;
+    final norm = _normEmail(userEmail);
+    final rows = await db.query(
+      'local_schedules',
+      where: 'user_email = ? AND id = ?',
+      whereArgs: [norm, id],
+      limit: 1,
+    );
+    if (rows.isEmpty) return null;
+    return ScheduleItem.fromDbRow(rows.first);
+  }
+
+  Future<void> upsertSchedule(
+    String userEmail,
+    ScheduleItem item, {
+    bool? dirty,
+  }) async {
+    final db = await database;
+    final norm = _normEmail(userEmail);
+    final effective = dirty == null ? item : item.copyWith(dirty: dirty);
+    await db.insert(
+      'local_schedules',
+      effective.toDbRow(norm),
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+  }
+
+  Future<void> markScheduleDeleted(
+    String userEmail,
+    String id, {
+    bool dirty = true,
+  }) async {
+    final db = await database;
+    final norm = _normEmail(userEmail);
+    await db.update(
+      'local_schedules',
+      {
+        'is_deleted': 1,
+        'dirty': dirty ? 1 : 0,
+        'updated_at': DateTime.now().toIso8601String(),
+      },
+      where: 'user_email = ? AND id = ?',
+      whereArgs: [norm, id],
+    );
+  }
+
+  Future<void> hardDeleteSchedule(String userEmail, String id) async {
+    final db = await database;
+    final norm = _normEmail(userEmail);
+    await db.delete(
+      'local_schedules',
+      where: 'user_email = ? AND id = ?',
+      whereArgs: [norm, id],
+    );
+  }
+
+  Future<List<ScheduleItem>> getDirtySchedules(String userEmail) async {
+    final db = await database;
+    final norm = _normEmail(userEmail);
+    final rows = await db.query(
+      'local_schedules',
+      where: 'user_email = ? AND dirty = 1',
+      whereArgs: [norm],
+    );
+    return rows.map(ScheduleItem.fromDbRow).toList();
+  }
+
+  Future<void> replaceServerSchedulesPreservingPrefs(
+    String userEmail,
+    List<ScheduleItem> serverSchedules,
+  ) async {
+    final db = await database;
+    final norm = _normEmail(userEmail);
+    final prefs = await getReminderPrefs(norm);
+
+    await db.transaction((txn) async {
+      await txn.delete(
+        'local_schedules',
+        where: 'user_email = ?',
+        whereArgs: [norm],
+      );
+
+      for (final item in serverSchedules) {
+        final pref = prefs[item.subjectKey];
+        final merged = pref == null
+            ? item.copyWith(dirty: false)
+            : item.copyWith(
+                reminderEnabled: pref.enabled,
+                reminderLeadMinutes: pref.leadMinutes,
+                dirty: false,
+              );
+
+        await txn.insert(
+          'local_schedules',
+          merged.toDbRow(norm),
+          conflictAlgorithm: ConflictAlgorithm.replace,
+        );
+
+        // Seed default pref entry if none existed yet
+        if (pref == null) {
+          await txn.insert(
+            'subject_reminder_prefs',
+            SubjectReminderPref(
+              subjectKey: item.subjectKey,
+              enabled: item.reminderEnabled,
+              leadMinutes: item.reminderLeadMinutes,
+              updatedAt: DateTime.now(),
+            ).toDbRow(norm),
+            conflictAlgorithm: ConflictAlgorithm.ignore,
+          );
+        }
+      }
+    });
+  }
+
+  Future<Map<String, SubjectReminderPref>> getReminderPrefs(
+    String userEmail,
+  ) async {
+    final db = await database;
+    final norm = _normEmail(userEmail);
+    final rows = await db.query(
+      'subject_reminder_prefs',
+      where: 'user_email = ?',
+      whereArgs: [norm],
+    );
+    final map = <String, SubjectReminderPref>{};
+    for (final row in rows) {
+      final pref = SubjectReminderPref.fromDbRow(row);
+      map[pref.subjectKey] = pref;
+    }
+    return map;
+  }
+
+  Future<void> upsertReminderPref(
+    String userEmail,
+    SubjectReminderPref pref,
+  ) async {
+    final db = await database;
+    final norm = _normEmail(userEmail);
+    await db.insert(
+      'subject_reminder_prefs',
+      pref.toDbRow(norm),
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+
+    // Reflect pref onto matching local schedule rows
+    final schedules = await getSchedules(norm, includeDeleted: false);
+    for (final item in schedules) {
+      if (item.subjectKey == pref.subjectKey) {
+        await db.update(
+          'local_schedules',
+          {
+            'reminder_enabled': pref.enabled ? 1 : 0,
+            'reminder_lead_minutes': pref.leadMinutes,
+            'dirty': 1,
+            'updated_at': DateTime.now().toIso8601String(),
+          },
+          where: 'user_email = ? AND id = ?',
+          whereArgs: [norm, item.id],
+        );
+      }
+    }
+  }
+
+  Future<int> getScheduleVersion(String userEmail) async {
+    final db = await database;
+    final norm = _normEmail(userEmail);
+    final rows = await db.query(
+      'sync_meta',
+      where: 'user_email = ?',
+      whereArgs: [norm],
+      limit: 1,
+    );
+    if (rows.isEmpty) return 0;
+    return (rows.first['schedule_version'] as int?) ?? 0;
+  }
+
+  Future<void> setScheduleVersion(
+    String userEmail,
+    int version, {
+    DateTime? lastSyncAt,
+  }) async {
+    final db = await database;
+    final norm = _normEmail(userEmail);
+    await db.insert(
+      'sync_meta',
+      {
+        'user_email': norm,
+        'schedule_version': version,
+        'last_sync_at': lastSyncAt?.toIso8601String(),
+      },
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+  }
+
+  Future<void> close() async {
+    await _db?.close();
+    _db = null;
+  }
+}

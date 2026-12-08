@@ -1,0 +1,335 @@
+import 'dart:convert';
+
+import 'package:student_schedule_app/core/utils/iso_calendar.dart';
+
+class ScheduleItem {
+  final String id;
+  final String source; // 'mybk' | 'manual' | 'admin_import'
+  final String semester;
+  final String courseCode;
+  final String subjectName;
+  final String room;
+  final String campus;
+  final String groupSection;
+  final String instructor;
+  final double credits;
+  final int isoWeekday; // 1..7 (Mon..Sun)
+  final String periodRange;
+  final String startTime; // 'HH:MM'
+  final String endTime; // 'HH:MM'
+  final List<int> specificWeeks;
+  final String colorHex;
+  final bool reminderEnabled;
+  final int reminderLeadMinutes;
+  final bool isDeleted;
+  final bool dirty;
+  final DateTime updatedAt;
+
+  const ScheduleItem({
+    required this.id,
+    this.source = 'manual',
+    this.semester = '',
+    this.courseCode = '',
+    required this.subjectName,
+    this.room = '',
+    this.campus = '',
+    this.groupSection = '',
+    this.instructor = '',
+    this.credits = 0.0,
+    required this.isoWeekday,
+    this.periodRange = '',
+    required this.startTime,
+    required this.endTime,
+    required this.specificWeeks,
+    this.colorHex = '#3B82F6',
+    this.reminderEnabled = true,
+    this.reminderLeadMinutes = 60,
+    this.isDeleted = false,
+    this.dirty = false,
+    required this.updatedAt,
+  });
+
+  static String buildSubjectKey(String courseCode, String subjectName) {
+    final code = courseCode.trim().toUpperCase();
+    final name = subjectName.trim();
+    if (code.isNotEmpty) {
+      return '$code::$name';
+    }
+    return name;
+  }
+
+  String get subjectKey => buildSubjectKey(courseCode, subjectName);
+
+  ScheduleItem copyWith({
+    String? id,
+    String? source,
+    String? semester,
+    String? courseCode,
+    String? subjectName,
+    String? room,
+    String? campus,
+    String? groupSection,
+    String? instructor,
+    double? credits,
+    int? isoWeekday,
+    String? periodRange,
+    String? startTime,
+    String? endTime,
+    List<int>? specificWeeks,
+    String? colorHex,
+    bool? reminderEnabled,
+    int? reminderLeadMinutes,
+    bool? isDeleted,
+    bool? dirty,
+    DateTime? updatedAt,
+  }) {
+    return ScheduleItem(
+      id: id ?? this.id,
+      source: source ?? this.source,
+      semester: semester ?? this.semester,
+      courseCode: courseCode ?? this.courseCode,
+      subjectName: subjectName ?? this.subjectName,
+      room: room ?? this.room,
+      campus: campus ?? this.campus,
+      groupSection: groupSection ?? this.groupSection,
+      instructor: instructor ?? this.instructor,
+      credits: credits ?? this.credits,
+      isoWeekday: isoWeekday ?? this.isoWeekday,
+      periodRange: periodRange ?? this.periodRange,
+      startTime: startTime ?? this.startTime,
+      endTime: endTime ?? this.endTime,
+      specificWeeks: specificWeeks ?? List<int>.from(this.specificWeeks),
+      colorHex: colorHex ?? this.colorHex,
+      reminderEnabled: reminderEnabled ?? this.reminderEnabled,
+      reminderLeadMinutes: reminderLeadMinutes ?? this.reminderLeadMinutes,
+      isDeleted: isDeleted ?? this.isDeleted,
+      dirty: dirty ?? this.dirty,
+      updatedAt: updatedAt ?? this.updatedAt,
+    );
+  }
+
+  List<SessionInstance> expandSessions() {
+    if (isDeleted || specificWeeks.isEmpty) return const [];
+    final startMin = IsoCalendar.parseMinutes(startTime);
+    final endMin = IsoCalendar.parseMinutes(endTime);
+    final startHour = startMin ~/ 60;
+    final startMinute = startMin % 60;
+    final endHour = endMin ~/ 60;
+    final endMinute = endMin % 60;
+
+    final instances = <SessionInstance>[];
+    for (final week in specificWeeks) {
+      if (week < 1 || week > 53) continue;
+      final isoYear = IsoCalendar.resolveIsoYear(semester, week);
+      final date = IsoCalendar.fromIsoCalendar(isoYear, week, isoWeekday);
+      final startDt = DateTime(
+        date.year,
+        date.month,
+        date.day,
+        startHour,
+        startMinute,
+      );
+      final endDt = DateTime(
+        date.year,
+        date.month,
+        date.day,
+        endHour,
+        endMinute,
+      );
+      instances.add(
+        SessionInstance(
+          schedule: this,
+          week: week,
+          isoYear: isoYear,
+          date: date,
+          startDateTime: startDt,
+          endDateTime: endDt,
+        ),
+      );
+    }
+    return instances;
+  }
+
+  factory ScheduleItem.fromJson(Map<String, dynamic> json) {
+    final rawWeeks = json['specific_weeks'];
+    final weeks = <int>[];
+    if (rawWeeks is List) {
+      for (final w in rawWeeks) {
+        final parsed = w is int ? w : int.tryParse(w.toString());
+        if (parsed != null && parsed >= 1 && parsed <= 53) {
+          weeks.add(parsed);
+        }
+      }
+    }
+
+    return ScheduleItem(
+      id: (json['id'] ?? '').toString(),
+      source: (json['source'] ?? 'manual').toString(),
+      semester: (json['semester'] ?? '').toString(),
+      courseCode: (json['course_code'] ?? '').toString(),
+      subjectName: (json['subject_name'] ?? '').toString(),
+      room: (json['room'] ?? '').toString(),
+      campus: (json['campus'] ?? '').toString(),
+      groupSection: (json['group_section'] ?? '').toString(),
+      instructor: (json['instructor'] ?? '').toString(),
+      credits: (json['credits'] is num)
+          ? (json['credits'] as num).toDouble()
+          : double.tryParse((json['credits'] ?? '0').toString()) ?? 0.0,
+      isoWeekday: (json['iso_weekday'] is int)
+          ? json['iso_weekday'] as int
+          : int.tryParse((json['iso_weekday'] ?? '1').toString()) ?? 1,
+      periodRange: (json['period_range'] ?? '').toString(),
+      startTime: (json['start_time'] ?? '07:00').toString(),
+      endTime: (json['end_time'] ?? '08:00').toString(),
+      specificWeeks: weeks,
+      colorHex: (json['color_hex'] ?? '#3B82F6').toString(),
+      reminderEnabled: json['reminder_enabled'] == null
+          ? true
+          : (json['reminder_enabled'] == true || json['reminder_enabled'] == 1),
+      reminderLeadMinutes: (json['reminder_lead_minutes'] is int)
+          ? json['reminder_lead_minutes'] as int
+          : int.tryParse((json['reminder_lead_minutes'] ?? '60').toString()) ??
+              60,
+      isDeleted: json['is_deleted'] == true || json['is_deleted'] == 1,
+      dirty: json['dirty'] == true || json['dirty'] == 1,
+      updatedAt: json['updated_at'] != null
+          ? (DateTime.tryParse(json['updated_at'].toString()) ?? DateTime.now())
+          : DateTime.now(),
+    );
+  }
+
+  Map<String, dynamic> toApiJson() {
+    return {
+      'id': id,
+      'source': source,
+      'semester': semester,
+      'course_code': courseCode,
+      'subject_name': subjectName,
+      'room': room,
+      'campus': campus,
+      'group_section': groupSection,
+      'instructor': instructor,
+      'credits': credits,
+      'iso_weekday': isoWeekday,
+      'period_range': periodRange,
+      'start_time': startTime,
+      'end_time': endTime,
+      'specific_weeks': specificWeeks,
+      'color_hex': colorHex,
+      'reminder_enabled': reminderEnabled,
+      'reminder_lead_minutes': reminderLeadMinutes,
+      'is_deleted': isDeleted,
+    };
+  }
+
+  factory ScheduleItem.fromDbRow(Map<String, Object?> row) {
+    final rawWeeks = (row['specific_weeks_json'] ?? '[]').toString();
+    final List<dynamic> decoded = jsonDecode(rawWeeks) as List<dynamic>;
+    final weeks = decoded
+        .map((e) => e is int ? e : int.tryParse(e.toString()) ?? 0)
+        .where((w) => w >= 1 && w <= 53)
+        .toList();
+
+    return ScheduleItem(
+      id: (row['id'] ?? '').toString(),
+      source: (row['source'] ?? 'manual').toString(),
+      semester: (row['semester'] ?? '').toString(),
+      courseCode: (row['course_code'] ?? '').toString(),
+      subjectName: (row['subject_name'] ?? '').toString(),
+      room: (row['room'] ?? '').toString(),
+      campus: (row['campus'] ?? '').toString(),
+      groupSection: (row['group_section'] ?? '').toString(),
+      instructor: (row['instructor'] ?? '').toString(),
+      credits: (row['credits'] is num)
+          ? (row['credits'] as num).toDouble()
+          : 0.0,
+      isoWeekday: (row['iso_weekday'] as int?) ?? 1,
+      periodRange: (row['period_range'] ?? '').toString(),
+      startTime: (row['start_time'] ?? '07:00').toString(),
+      endTime: (row['end_time'] ?? '08:00').toString(),
+      specificWeeks: weeks,
+      colorHex: (row['color_hex'] ?? '#3B82F6').toString(),
+      reminderEnabled: ((row['reminder_enabled'] as int?) ?? 1) == 1,
+      reminderLeadMinutes: (row['reminder_lead_minutes'] as int?) ?? 60,
+      isDeleted: ((row['is_deleted'] as int?) ?? 0) == 1,
+      dirty: ((row['dirty'] as int?) ?? 0) == 1,
+      updatedAt: DateTime.tryParse((row['updated_at'] ?? '').toString()) ??
+          DateTime.now(),
+    );
+  }
+
+  Map<String, Object?> toDbRow(String userEmail) {
+    return {
+      'id': id,
+      'user_email': userEmail.trim().toLowerCase(),
+      'source': source,
+      'semester': semester,
+      'course_code': courseCode,
+      'subject_name': subjectName,
+      'room': room,
+      'campus': campus,
+      'group_section': groupSection,
+      'instructor': instructor,
+      'credits': credits,
+      'iso_weekday': isoWeekday,
+      'period_range': periodRange,
+      'start_time': startTime,
+      'end_time': endTime,
+      'specific_weeks_json': jsonEncode(specificWeeks),
+      'color_hex': colorHex,
+      'reminder_enabled': reminderEnabled ? 1 : 0,
+      'reminder_lead_minutes': reminderLeadMinutes,
+      'is_deleted': isDeleted ? 1 : 0,
+      'dirty': dirty ? 1 : 0,
+      'updated_at': updatedAt.toIso8601String(),
+    };
+  }
+}
+
+class SessionInstance {
+  final ScheduleItem schedule;
+  final int week;
+  final int isoYear;
+  final DateTime date;
+  final DateTime startDateTime;
+  final DateTime endDateTime;
+
+  const SessionInstance({
+    required this.schedule,
+    required this.week,
+    required this.isoYear,
+    required this.date,
+    required this.startDateTime,
+    required this.endDateTime,
+  });
+
+  String get id => schedule.id;
+  String get subjectName => schedule.subjectName;
+  String get courseCode => schedule.courseCode;
+  String get room => schedule.room;
+  String get campus => schedule.campus;
+  String get groupSection => schedule.groupSection;
+  String get instructor => schedule.instructor;
+  double get credits => schedule.credits;
+  int get isoWeekday => schedule.isoWeekday;
+  String get startTime => schedule.startTime;
+  String get endTime => schedule.endTime;
+  String get colorHex => schedule.colorHex;
+  String get subjectKey => schedule.subjectKey;
+
+  int get startMinutes => IsoCalendar.parseMinutes(schedule.startTime);
+  int get endMinutes => IsoCalendar.parseMinutes(schedule.endTime);
+
+  /// Returns positive whole minutes (1..60) if the session starts within the
+  /// next hour (`0 < seconds <= 3600`), otherwise `null`.
+  int? upcomingMinutesWithinHour(DateTime now) {
+    final diffSeconds = startDateTime.difference(now).inSeconds;
+    if (diffSeconds <= 0 || diffSeconds > 3600) {
+      return null;
+    }
+    return (diffSeconds / 60).ceil();
+  }
+
+  bool isStartingWithinHour(DateTime now) =>
+      upcomingMinutesWithinHour(now) != null;
+}

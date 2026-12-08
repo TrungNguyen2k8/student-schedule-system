@@ -1,0 +1,191 @@
+from __future__ import annotations
+
+import re
+import time
+
+from bs4 import BeautifulSoup
+from playwright.sync_api import TimeoutError as PlaywrightTimeoutError, sync_playwright
+
+URL_LOGIN = "https://sso.hcmut.edu.vn/cas/login?service=https%3A%2F%2Fmybk.hcmut.edu.vn%2Fapp%2Flogin%2Fcas"
+URL_TARGET = "https://mybk.hcmut.edu.vn/app/he-thong-quan-ly/sinh-vien/tkb"
+
+SELECTOR_USER_INPUT = "#username"
+SELECTOR_PASS_INPUT = "#password"
+SELECTOR_SUBMIT_BTN = "input.btn-submit"
+
+TABLE_ID = "tblStudentSchedule"
+NEXT_BTN_ID = "#tblStudentSchedule_next"
+
+
+def extract_raw_table_html(page_content: str, table_id: str = TABLE_ID) -> str:
+    """Extract the exact <table>...</table> HTML block matching table_id."""
+    soup = BeautifulSoup(page_content, "html.parser")
+    table = soup.find("table", id=table_id)
+    return str(table) if table else ""
+
+
+def parse_table_to_clean_data(all_tables_html: list[str]) -> list[list]:
+    """Parse scraped MyBK table HTML pages into clean row lists."""
+    structured_rows: list[list] = []
+
+    for table_html in all_tables_html:
+        if not table_html:
+            continue
+
+        soup = BeautifulSoup(table_html, "html.parser")
+        table = soup.find("table")
+        if not table:
+            continue
+
+        tbody = table.find("tbody")
+        rows_container = tbody.find_all("tr") if tbody else table.find_all("tr")
+
+        for tr in rows_container:
+            if tr.find_parent("thead"):
+                continue
+
+            cols = tr.find_all(["td", "th"])
+            if not cols:
+                continue
+
+            row_data: list = [col.get_text(strip=True) for col in cols]
+            if any(row_data):
+                if len(row_data) > 4:
+                    for index in (3, 4):
+                        if row_data[index].isdigit():
+                            row_data[index] = int(row_data[index])
+                structured_rows.append(row_data)
+
+    return structured_rows
+
+
+def normalize_semester_label(label: str) -> str:
+    """Extract 5-digit semester code from Select2 option text if present."""
+    cleaned = label.strip()
+    match = re.match(r"^(\d{5})\s*-", cleaned)
+    if match:
+        return match.group(1)
+    if cleaned.casefold() in {"tất cả học kì", "tất cả học kỳ"}:
+        return "Tất cả học kì"
+    return ""
+
+
+def scrape_schedule_pages(page) -> list[str]:
+    """Iterate DataTables pagination and collect all schedule table HTML pages."""
+    all_tables_html: list[str] = []
+
+    while True:
+        try:
+            page.wait_for_selector(f"#{TABLE_ID}", timeout=10000)
+        except PlaywrightTimeoutError:
+            break
+
+        page_html = page.content()
+        table_html = extract_raw_table_html(page_html, TABLE_ID)
+        if table_html:
+            all_tables_html.append(table_html)
+
+        next_li = page.query_selector(NEXT_BTN_ID)
+        if not next_li:
+            break
+
+        classes_str = next_li.get_attribute("class") or ""
+        if "disabled" in classes_str.split():
+            break
+
+        next_anchor = next_li.query_selector("a")
+        if not next_anchor:
+            break
+
+        next_anchor.click()
+        time.sleep(1)
+        page.wait_for_load_state("networkidle")
+
+    return all_tables_html
+
+
+def fetch_mybk_schedule_rows(
+    username: str,
+    password: str,
+    semester: str | None = None,
+) -> tuple[str, list[list]]:
+    """Log in to HCMUT CAS/MyBK via Playwright headless Chromium and scrape schedule rows."""
+    if not username or not password:
+        raise ValueError("HCMUT username and password are required.")
+
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch(headless=True)
+        page = browser.new_page()
+        try:
+            page.goto(URL_LOGIN, wait_until="networkidle")
+            page.wait_for_selector(SELECTOR_USER_INPUT, timeout=15000)
+            page.fill(SELECTOR_USER_INPUT, username)
+            page.fill(SELECTOR_PASS_INPUT, password)
+            page.click(SELECTOR_SUBMIT_BTN)
+            page.wait_for_load_state("networkidle")
+
+            if "sso.hcmut.edu.vn/cas/login" in page.url:
+                raise RuntimeError("HCMUT CAS login failed. Check username or password.")
+
+            page.goto(URL_TARGET, wait_until="networkidle")
+            page.wait_for_selector(".select2-selection", timeout=15000)
+            page.click(".select2-selection")
+            page.wait_for_selector("ul.select2-results__options", timeout=10000)
+
+            options = [
+                opt.strip()
+                for opt in page.locator("li.select2-results__option").all_inner_texts()
+                if opt.strip()
+            ]
+            if not options:
+                raise RuntimeError("Could not retrieve semester list from MyBK.")
+
+            requested = semester.strip() if semester else ""
+            matching_index: int | None = None
+            if requested:
+                matching_index = next(
+                    (
+                        idx
+                        for idx, label in enumerate(options)
+                        if normalize_semester_label(label) == requested or requested in label
+                    ),
+                    None,
+                )
+            else:
+                matching_index = next(
+                    (
+                        idx
+                        for idx, label in enumerate(options)
+                        if "hiện hành" in label.casefold()
+                    ),
+                    None,
+                )
+                if matching_index is None:
+                    matching_index = next(
+                        (
+                            idx
+                            for idx, label in enumerate(options)
+                            if re.match(r"^\d{5}\s*-", label)
+                        ),
+                        None,
+                    )
+
+            if matching_index is None:
+                raise RuntimeError(
+                    f"Requested semester '{requested or 'current'}' not found in MyBK options."
+                )
+
+            selected_label = options[matching_index]
+            resolved_semester = normalize_semester_label(selected_label) or requested or selected_label
+
+            page.locator("li.select2-results__option").nth(matching_index).click()
+            page.wait_for_load_state("networkidle")
+
+            all_tables_html = scrape_schedule_pages(page)
+            if not all_tables_html:
+                raise RuntimeError("No schedule table data found on MyBK.")
+
+            rows = parse_table_to_clean_data(all_tables_html)
+            return resolved_semester, rows
+        finally:
+            browser.close()

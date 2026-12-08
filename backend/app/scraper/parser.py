@@ -1,0 +1,183 @@
+from __future__ import annotations
+
+import datetime
+import re
+from dataclasses import dataclass
+
+_TIME_RANGE_RE = re.compile(r"^\s*(\d{1,2}):(\d{2})\s*-\s*(\d{1,2}):(\d{2})\s*$")
+_WHITESPACE_RE = re.compile(r"\s+")
+_HYPHEN_BREAK_RE = re.compile(r"-\s+")
+
+SUBJECT_COLOR_PALETTE: tuple[str, ...] = (
+    "#3B82F6",
+    "#10B981",
+    "#F59E0B",
+    "#EF4444",
+    "#8B5CF6",
+    "#06B6D4",
+    "#EC4899",
+    "#6366F1",
+    "#14B8A6",
+    "#F97316",
+    "#84CC16",
+    "#0EA5E9",
+)
+
+
+@dataclass
+class ParsedCourse:
+    semester: str
+    course_code: str
+    subject_name: str
+    credits: float
+    group_section: str
+    iso_weekday: int
+    period_range: str
+    start_time: str
+    end_time: str
+    room: str
+    campus: str
+    specific_weeks: list[int]
+    instructor: str = ""
+
+
+def resolve_iso_year(semester: str, week: int) -> int:
+    """Resolve the ISO week-year for a MyBK semester code and week number."""
+    sem = semester.strip()
+    if len(sem) < 5 or not sem[:4].isdigit():
+        raise ValueError(f"Invalid semester code: {semester!r}")
+    base_year = int(sem[:4])
+    if sem.endswith("1"):
+        return base_year + 1 if week < 20 else base_year
+    if sem.endswith("2") or sem.endswith("3"):
+        return base_year + 1
+    return base_year
+
+
+def iso_week_to_date(year: int, week: int, iso_weekday: int) -> datetime.date:
+    """Convert ISO week-year, ISO week (1..53), and ISO weekday (1..7) to date."""
+    return datetime.date.fromisocalendar(year, week, iso_weekday)
+
+
+def parse_weekday_to_iso(value: str) -> int | None:
+    """Convert MyBK Vietnamese weekday token ('2'..'8', 'CN', 'Chủ nhật') to ISO weekday 1..7."""
+    token = (value or "").strip()
+    if not token or token == "--":
+        return None
+    if token in {"2", "3", "4", "5", "6", "7"}:
+        return int(token) - 1
+    if token.casefold() in {"8", "cn", "chủ nhật"}:
+        return 7
+    return None
+
+
+def _clean_cell_text(value: object, *, collapse_hyphen_breaks: bool = False) -> str:
+    text = _WHITESPACE_RE.sub(" ", str(value) if value is not None else "").strip()
+    if collapse_hyphen_breaks:
+        text = _HYPHEN_BREAK_RE.sub("-", text)
+    return text
+
+
+def subject_color_hex(
+    course_code: str,
+    subject_name: str,
+    assigned: dict[str, str],
+) -> str:
+    """Assign a deterministic palette color per unique subject across a schedule batch."""
+    key = (course_code or subject_name).strip().upper()
+    if key not in assigned:
+        assigned[key] = SUBJECT_COLOR_PALETTE[len(assigned) % len(SUBJECT_COLOR_PALETTE)]
+    return assigned[key]
+
+
+def _is_blank_or_dash(value: object) -> bool:
+    text = _clean_cell_text(value)
+    return not text or text == "--"
+
+
+def _parse_credits(value: object) -> float:
+    text = _clean_cell_text(value)
+    if not text or text == "--":
+        return 0.0
+    try:
+        return float(text)
+    except ValueError:
+        return 0.0
+
+
+def _parse_time_range(value: str) -> tuple[str, str] | None:
+    normalized = _clean_cell_text(value)
+    match = _TIME_RANGE_RE.match(normalized)
+    if not match:
+        return None
+    sh, sm, eh, em = map(int, match.groups())
+    if not (0 <= sh <= 23 and 0 <= sm <= 59 and 0 <= eh <= 23 and 0 <= em <= 59):
+        return None
+    return f"{sh:02d}:{sm:02d}", f"{eh:02d}:{em:02d}"
+
+
+def parse_mybk_rows(rows: list[list]) -> list[ParsedCourse]:
+    """Parse 12-column MyBK schedule rows into validated ParsedCourse objects."""
+    courses: list[ParsedCourse] = []
+
+    for row in rows:
+        if not row or len(row) < 12:
+            continue
+
+        semester = str(row[0]).strip()
+        if len(semester) < 5 or not semester[:4].isdigit():
+            continue
+
+        # Skip placeholder/unscheduled rows where Day, Period, or Time is '--' or blank
+        if _is_blank_or_dash(row[6]) or _is_blank_or_dash(row[7]) or _is_blank_or_dash(row[8]):
+            continue
+
+        iso_weekday = parse_weekday_to_iso(str(row[6]))
+        if iso_weekday is None:
+            continue
+
+        parsed_times = _parse_time_range(str(row[8]))
+        if parsed_times is None:
+            continue
+        start_time, end_time = parsed_times
+
+        raw_weeks = str(row[-1]).split("|")
+        valid_weeks: list[int] = []
+        seen_weeks: set[int] = set()
+        for token in raw_weeks:
+            cleaned = token.strip()
+            if not cleaned.isdigit():
+                continue
+            week_num = int(cleaned)
+            if not 1 <= week_num <= 53 or week_num in seen_weeks:
+                continue
+            try:
+                iso_year = resolve_iso_year(semester, week_num)
+                iso_week_to_date(iso_year, week_num, iso_weekday)
+            except ValueError:
+                continue
+            seen_weeks.add(week_num)
+            valid_weeks.append(week_num)
+
+        if not valid_weeks:
+            continue
+
+        courses.append(
+            ParsedCourse(
+                semester=semester,
+                course_code=_clean_cell_text(row[1]),
+                subject_name=_clean_cell_text(row[2]),
+                credits=_parse_credits(row[3]),
+                group_section=_clean_cell_text(row[5]),
+                iso_weekday=iso_weekday,
+                period_range=_clean_cell_text(row[7]),
+                start_time=start_time,
+                end_time=end_time,
+                room=_clean_cell_text(row[9], collapse_hyphen_breaks=True),
+                campus=_clean_cell_text(row[10], collapse_hyphen_breaks=True),
+                specific_weeks=valid_weeks,
+                instructor="",
+            )
+        )
+
+    return courses

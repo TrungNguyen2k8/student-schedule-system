@@ -1,0 +1,187 @@
+import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+
+import 'package:student_schedule_app/core/theme/app_theme.dart';
+import 'package:student_schedule_app/data/local/local_db.dart';
+import 'package:student_schedule_app/data/models/user_session.dart';
+import 'package:student_schedule_app/l10n/app_localizations.dart';
+import 'package:student_schedule_app/presentation/providers/schedule_provider.dart';
+import 'package:student_schedule_app/presentation/screens/home_screen.dart';
+import 'package:student_schedule_app/presentation/screens/login_screen.dart';
+import 'package:student_schedule_app/services/alarm_service.dart';
+import 'package:student_schedule_app/services/auth_service.dart';
+import 'package:student_schedule_app/services/sync_service.dart';
+
+class StudentScheduleApp extends StatelessWidget {
+  final AuthService authService;
+  final SyncService syncService;
+  final AlarmService alarmService;
+  final LocalDb localDb;
+  final ScheduleProvider? scheduleProviderOverride;
+  final Locale? localeOverride;
+
+  const StudentScheduleApp({
+    super.key,
+    required this.authService,
+    required this.syncService,
+    required this.alarmService,
+    required this.localDb,
+    this.scheduleProviderOverride,
+    this.localeOverride,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final app = MaterialApp(
+      debugShowCheckedModeBanner: false,
+      onGenerateTitle: (ctx) => AppLocalizations.of(ctx)!.appTitle,
+      theme: AppTheme.lightTheme,
+      darkTheme: AppTheme.darkTheme,
+      themeMode: ThemeMode.system,
+      locale: localeOverride,
+      supportedLocales: AppLocalizations.supportedLocales,
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      localeResolutionCallback: (locale, supportedLocales) {
+        if (locale != null && locale.languageCode.toLowerCase() == 'vi') {
+          return const Locale('vi');
+        }
+        return const Locale('en');
+      },
+      home: AuthGate(authService: authService, alarmService: alarmService),
+    );
+
+    if (scheduleProviderOverride != null) {
+      return ChangeNotifierProvider<ScheduleProvider>.value(
+        value: scheduleProviderOverride!,
+        child: app,
+      );
+    }
+
+    return ChangeNotifierProvider<ScheduleProvider>(
+      create: (_) => ScheduleProvider(
+        localDb: localDb,
+        syncService: syncService,
+        alarmService: alarmService,
+        authService: authService,
+      ),
+      child: app,
+    );
+  }
+}
+
+enum _AuthGateStage { loading, login, home }
+
+class AuthGate extends StatefulWidget {
+  final AuthService authService;
+  final AlarmService alarmService;
+
+  const AuthGate({
+    super.key,
+    required this.authService,
+    required this.alarmService,
+  });
+
+  @override
+  State<AuthGate> createState() => _AuthGateState();
+}
+
+class _AuthGateState extends State<AuthGate> {
+  _AuthGateStage _stage = _AuthGateStage.loading;
+  bool _credentialsInvalidBanner = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _runAutoLogin();
+  }
+
+  Future<void> _runAutoLogin() async {
+    final provider = context.read<ScheduleProvider>();
+    final result = await widget.authService.tryAutoLogin();
+    if (!mounted) return;
+
+    switch (result.status) {
+      case AutoLoginStatus.authenticatedOnline:
+      case AutoLoginStatus.authenticatedOffline:
+        await provider.initializeForSession(
+          result.session!,
+          syncOnline: result.status == AutoLoginStatus.authenticatedOnline,
+        );
+        if (!mounted) return;
+        setState(() {
+          _credentialsInvalidBanner = false;
+          _stage = _AuthGateStage.home;
+        });
+        break;
+      case AutoLoginStatus.credentialsInvalid:
+        setState(() {
+          _credentialsInvalidBanner = true;
+          _stage = _AuthGateStage.login;
+        });
+        break;
+      case AutoLoginStatus.noCredentials:
+        setState(() {
+          _credentialsInvalidBanner = false;
+          _stage = _AuthGateStage.login;
+        });
+        break;
+    }
+  }
+
+  Future<void> _onAuthenticated(UserSession session) async {
+    final provider = context.read<ScheduleProvider>();
+    await provider.initializeForSession(session, syncOnline: true);
+    if (!mounted) return;
+    setState(() {
+      _credentialsInvalidBanner = false;
+      _stage = _AuthGateStage.home;
+    });
+  }
+
+  void _onLoggedOut() {
+    if (!mounted) return;
+    setState(() {
+      _credentialsInvalidBanner = false;
+      _stage = _AuthGateStage.login;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+
+    switch (_stage) {
+      case _AuthGateStage.loading:
+        return Scaffold(
+          body: Center(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  Icons.calendar_month_rounded,
+                  size: 64,
+                  color: Theme.of(context).colorScheme.primary,
+                ),
+                const SizedBox(height: 16),
+                const CircularProgressIndicator(),
+              ],
+            ),
+          ),
+        );
+      case _AuthGateStage.login:
+        return LoginScreen(
+          authService: widget.authService,
+          onAuthenticated: _onAuthenticated,
+          initialBannerMessage: _credentialsInvalidBanner
+              ? l10n.storedCredentialsInvalid
+              : null,
+        );
+      case _AuthGateStage.home:
+        return HomeScreen(
+          authService: widget.authService,
+          alarmService: widget.alarmService,
+          onLoggedOut: _onLoggedOut,
+        );
+    }
+  }
+}

@@ -1,0 +1,115 @@
+{
+  "@@locale": "en",
+  "appTitle": "Student Schedule",
+  "weekLabel": "Week",
+  "weekWeekday": "Week {week}, {weekday}",
+  "@weekWeekday": {
+    "placeholders": {
+      "week": { "type": "int" },
+      "weekday": { "type": "String" }
+    }
+  },
+  "weekdayMon": "Monday",
+  "weekdayTue": "Tuesday",
+  "weekdayWed": "Wednesday",
+  "weekdayThu": "Thursday",
+  "weekdayFri": "Friday",
+  "weekdaySat": "Saturday",
+  "weekdaySun": "Sunday",
+  "inMinutes": "in {minutes} minutes",
+  "@inMinutes": {
+    "placeholders": {
+      "minutes": { "type": "int" }
+    }
+  },
+  "inOneMinute": "in 1 minute",
+  "upcomingClassTitle": "Upcoming Class",
+  "viewDay": "Day",
+  "viewWeek": "Week",
+  "viewMonth": "Month",
+  "areYouSure": "Are you sure?",
+  "deleteSessionConfirm": "Do you want to remove this class session?",
+  "deleteCourseConfirm": "Do you want to delete this course?",
+  "cancel": "Cancel",
+  "no": "No",
+  "yes": "Yes",
+  "delete": "Delete",
+  "undo": "Undo",
+  "sessionDeleted": "Class session deleted",
+  "courseDeleted": "Course deleted",
+  "close": "Close",
+  "save": "Save",
+  "addCourse": "Add Course",
+  "courseDetails": "Course Details",
+  "subjectName": "Subject Name",
+  "courseCode": "Course Code",
+  "room": "Room",
+  "campus": "Campus",
+  "groupSection": "Group / Section",
+  "instructor": "Instructor",
+  "credits": "Credits",
+  "dayOfWeek": "Day of Week",
+  "startTime": "Start Time",
+  "endTime": "End Time",
+  "specificWeeks": "Specific Weeks (comma-separated)",
+  "color": "Color",
+  "alarmReminder": "Two-Tier Alarm Reminder",
+  "alarmLeadTime": "Reminder Lead Time",
+  "minutesBefore": "{minutes} min before",
+  "@minutesBefore": {
+    "placeholders": {
+      "minutes": { "type": "int" }
+    }
+  },
+  "loginTitle": "Sign In",
+  "registerTitle": "Create Account",
+  "emailOrUsername": "Email or Username",
+  "email": "Email",
+  "username": "Username",
+  "password": "Password",
+  "serverUrl": "Server URL",
+  "signIn": "Sign In",
+  "register": "Register",
+  "createAccountPrompt": "Don't have an account? Register",
+  "haveAccountPrompt": "Already have an account? Sign In",
+  "storedCredentialsInvalid": "Saved credentials failed or your password changed. Please sign in again.",
+  "loginFailed": "Invalid email/username or password.",
+  "networkError": "Unable to reach server. Check your Server URL or network connection.",
+  "accountTitle": "Account & Settings",
+  "onlineStatus": "Online",
+  "offlineStatus": "Offline Mode",
+  "hcmutIntegration": "Optional HCMUT Account Integration",
+  "hcmutUsername": "HCMUT Username",
+  "hcmutPassword": "HCMUT Password",
+  "hcmutSemester": "Semester (optional, e.g. 20261)",
+  "saveAndSyncHcmut": "Save & Sync HCMUT",
+  "unlinkHcmut": "Unlink HCMUT",
+  "hcmutLinkedAs": "Linked as: {username}",
+  "@hcmutLinkedAs": {
+    "placeholders": {
+      "username": { "type": "String" }
+    }
+  },
+  "hcmutNotLinked": "Not linked",
+  "alarmPermissions": "Alarm & Notification Permissions",
+  "permissionsGranted": "All two-tier alarm permissions granted.",
+  "permissionsMissing": "Exact alarm, notification, or full-screen intent permission is missing. Lock-screen alarms may not ring.",
+  "grantPermissions": "Grant Alarm Permissions",
+  "logout": "Log Out",
+  "noClassesDay": "No classes scheduled for this day",
+  "today": "Today",
+  "requiredField": "This field is required",
+  "invalidTimeRange": "End time must be after start time",
+  "invalidWeeks": "Enter valid ISO week numbers (1-53)",
+  "saveServerUrl": "Save Server URL",
+  "syncSuccess": "Schedule synchronized",
+  "syncFailed": "Sync failed: {error}",
+  "@syncFailed": {
+    "placeholders": {
+      "error": { "type": "String" }
+    }
+  },
+  "semester": "Semester",
+  "weeksLabel": "Weeks",
+  "timeLabel": "Time"
+}

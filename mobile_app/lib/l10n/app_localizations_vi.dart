@@ -1,0 +1,282 @@
+// ignore: unused_import
+import 'package:intl/intl.dart' as intl;
+
+import 'app_localizations.dart';
+
+// ignore_for_file: type=lint
+
+/// The translations for Vietnamese (`vi`).
+class AppLocalizationsVi extends AppLocalizations {
+  AppLocalizationsVi([String locale = 'vi']) : super(locale);
+
+  @override
+  String get appTitle => 'Lịch Học Sinh Viên';
+
+  @override
+  String get weekLabel => 'Tuần';
+
+  @override
+  String weekWeekday(int week, String weekday) {
+    return 'Tuần $week, $weekday';
+  }
+
+  @override
+  String get weekdayMon => 'Thứ Hai';
+
+  @override
+  String get weekdayTue => 'Thứ Ba';
+
+  @override
+  String get weekdayWed => 'Thứ Tư';
+
+  @override
+  String get weekdayThu => 'Thứ Năm';
+
+  @override
+  String get weekdayFri => 'Thứ Sáu';
+
+  @override
+  String get weekdaySat => 'Thứ Bảy';
+
+  @override
+  String get weekdaySun => 'Chủ Nhật';
+
+  @override
+  String inMinutes(int minutes) {
+    return 'trong $minutes phút';
+  }
+
+  @override
+  String get inOneMinute => 'trong 1 phút';
+
+  @override
+  String get upcomingClassTitle => 'Lớp Sắp Bắt Đầu';
+
+  @override
+  String get viewDay => 'Ngày';
+
+  @override
+  String get viewWeek => 'Tuần';
+
+  @override
+  String get viewMonth => 'Tháng';
+
+  @override
+  String get areYouSure => 'Bạn có chắc chắn không?';
+
+  @override
+  String get deleteSessionConfirm => 'Bạn có muốn xóa buổi học này không?';
+
+  @override
+  String get deleteCourseConfirm => 'Bạn có muốn xóa môn học này không?';
+
+  @override
+  String get cancel => 'Hủy';
+
+  @override
+  String get no => 'Không';
+
+  @override
+  String get yes => 'Có';
+
+  @override
+  String get delete => 'Xóa';
+
+  @override
+  String get undo => 'Hoàn tác';
+
+  @override
+  String get sessionDeleted => 'Đã xóa buổi học';
+
+  @override
+  String get courseDeleted => 'Đã xóa môn học';
+
+  @override
+  String get close => 'Đóng';
+
+  @override
+  String get save => 'Lưu';
+
+  @override
+  String get addCourse => 'Thêm Môn Học';
+
+  @override
+  String get courseDetails => 'Chi Tiết Môn Học';
+
+  @override
+  String get subjectName => 'Tên Môn Học';
+
+  @override
+  String get courseCode => 'Mã Môn Học';
+
+  @override
+  String get room => 'Phòng Học';
+
+  @override
+  String get campus => 'Cơ Sở';
+
+  @override
+  String get groupSection => 'Nhóm / Tổ';
+
+  @override
+  String get instructor => 'Giảng Viên';
+
+  @override
+  String get credits => 'Số Tín Chỉ';
+
+  @override
+  String get dayOfWeek => 'Thứ';
+
+  @override
+  String get startTime => 'Giờ Bắt Đầu';
+
+  @override
+  String get endTime => 'Giờ Kết Thúc';
+
+  @override
+  String get specificWeeks => 'Các Tuần Học (cách nhau bởi dấu phẩy)';
+
+  @override
+  String get color => 'Màu Sắc';
+
+  @override
+  String get alarmReminder => 'Báo Thức Nhắc Nhở 2 Cấp';
+
+  @override
+  String get alarmLeadTime => 'Thời Gian Báo Trước';
+
+  @override
+  String minutesBefore(int minutes) {
+    return 'Trước $minutes phút';
+  }
+
+  @override
+  String get loginTitle => 'Đăng Nhập';
+
+  @override
+  String get registerTitle => 'Tạo Tài Khoản';
+
+  @override
+  String get emailOrUsername => 'Email hoặc Tên Đăng Nhập';
+
+  @override
+  String get email => 'Email';
+
+  @override
+  String get username => 'Tên Đăng Nhập';
+
+  @override
+  String get password => 'Mật Khẩu';
+
+  @override
+  String get serverUrl => 'Địa Chỉ Máy Chủ';
+
+  @override
+  String get signIn => 'Đăng Nhập';
+
+  @override
+  String get register => 'Đăng Ký';
+
+  @override
+  String get createAccountPrompt => 'Chưa có tài khoản? Đăng ký';
+
+  @override
+  String get haveAccountPrompt => 'Đã có tài khoản? Đăng nhập';
+
+  @override
+  String get storedCredentialsInvalid =>
+      'Thông tin đăng nhập đã lưu không hợp lệ hoặc mật khẩu đã thay đổi. Vui lòng đăng nhập lại.';
+
+  @override
+  String get loginFailed => 'Email/tên đăng nhập hoặc mật khẩu không đúng.';
+
+  @override
+  String get networkError =>
+      'Không thể kết nối máy chủ. Kiểm tra Địa Chỉ Máy Chủ hoặc mạng.';
+
+  @override
+  String get accountTitle => 'Tài Khoản & Cài Đặt';
+
+  @override
+  String get onlineStatus => 'Trực Tuyến';
+
+  @override
+  String get offlineStatus => 'Chế Độ Ngoại Tuyến';
+
+  @override
+  String get hcmutIntegration => 'Liên Kết Tài Khoản HCMUT (Tùy Chọn)';
+
+  @override
+  String get hcmutUsername => 'Tên Đăng Nhập HCMUT';
+
+  @override
+  String get hcmutPassword => 'Mật Khẩu HCMUT';
+
+  @override
+  String get hcmutSemester => 'Học Kỳ (tùy chọn, VD: 20261)';
+
+  @override
+  String get saveAndSyncHcmut => 'Lưu & Đồng Bộ HCMUT';
+
+  @override
+  String get unlinkHcmut => 'Hủy Liên Kết HCMUT';
+
+  @override
+  String hcmutLinkedAs(String username) {
+    return 'Đã liên kết: $username';
+  }
+
+  @override
+  String get hcmutNotLinked => 'Chưa liên kết';
+
+  @override
+  String get alarmPermissions => 'Quyền Báo Thức & Thông Báo';
+
+  @override
+  String get permissionsGranted => 'Đã cấp đầy đủ quyền báo thức 2 cấp.';
+
+  @override
+  String get permissionsMissing =>
+      'Thiếu quyền báo thức chính xác, thông báo hoặc toàn màn hình. Báo thức có thể không kêu khi khóa màn hình.';
+
+  @override
+  String get grantPermissions => 'Cấp Quyền Báo Thức';
+
+  @override
+  String get logout => 'Đăng Xuất';
+
+  @override
+  String get noClassesDay => 'Không có lớp học nào trong ngày này';
+
+  @override
+  String get today => 'Hôm Nay';
+
+  @override
+  String get requiredField => 'Trường này là bắt buộc';
+
+  @override
+  String get invalidTimeRange => 'Giờ kết thúc phải sau giờ bắt đầu';
+
+  @override
+  String get invalidWeeks => 'Nhập số tuần ISO hợp lệ (1-53)';
+
+  @override
+  String get saveServerUrl => 'Lưu Địa Chỉ Máy Chủ';
+
+  @override
+  String get syncSuccess => 'Đã đồng bộ thời khóa biểu';
+
+  @override
+  String syncFailed(String error) {
+    return 'Đồng bộ thất bại: $error';
+  }
+
+  @override
+  String get semester => 'Học Kỳ';
+
+  @override
+  String get weeksLabel => 'Tuần học';
+
+  @override
+  String get timeLabel => 'Thời gian';
+}
