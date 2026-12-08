@@ -1,5 +1,9 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:provider/provider.dart';
 import 'package:student_schedule_app/app.dart';
 import 'package:student_schedule_app/core/theme/app_theme.dart';
@@ -15,6 +19,7 @@ import 'package:student_schedule_app/presentation/screens/home_screen.dart';
 import 'package:student_schedule_app/presentation/screens/permissions_screen.dart';
 import 'package:student_schedule_app/presentation/widgets/account_drawer.dart';
 import 'package:student_schedule_app/presentation/widgets/day_week_grid.dart';
+import 'package:student_schedule_app/presentation/widgets/update_dialog.dart';
 import 'package:student_schedule_app/services/alarm_service.dart';
 import 'package:student_schedule_app/services/auth_service.dart';
 import 'package:student_schedule_app/services/sync_service.dart';
@@ -592,7 +597,7 @@ void main() {
         expect(hcmutY < permY, isTrue);
         expect(permY < updateY, isTrue);
         expect(updateY < logoutY, isTrue);
-        expect(find.textContaining('v1.6.0'), findsOneWidget);
+        expect(find.textContaining('v1.6.2'), findsOneWidget);
 
         // Tap Day -> switches view mode & closes drawer
         await tester.tap(find.byKey(const Key('drawer_view_day')));
@@ -859,6 +864,96 @@ void main() {
           find.descendant(of: cardFinder, matching: find.text(longTitle)),
         );
         expect(titleTextWidget.maxLines, inInclusiveRange(1, 6));
+      },
+    );
+
+    testWidgets(
+      'Tapping Update in AccountDrawer keeps UpdateDialog open for fresh updates and after Later',
+      (tester) async {
+        var checkCalls = 0;
+        final mockClient = MockClient((request) async {
+          checkCalls += 1;
+          if (checkCalls == 1) {
+            return http.Response('not found', 404);
+          }
+          return http.Response(
+            jsonEncode({
+              'tag_name': 'v9.9.9',
+              'name': 'Student Schedule v9.9.9',
+              'body': 'Critical update test',
+              'html_url': 'https://github.com/TrungNguyen2k8/student-schedule-system/releases/tag/v9.9.9',
+              'published_at': '2026-12-08T18:00:00Z',
+              'draft': false,
+              'prerelease': false,
+              'assets': [
+                {
+                  'name': 'app-release.apk',
+                  'browser_download_url': 'https://github.com/TrungNguyen2k8/student-schedule-system/releases/download/v9.9.9/app-release.apk',
+                  'size': 58000000,
+                },
+              ],
+            }),
+            200,
+          );
+        });
+
+        final updateService = AppUpdateService(
+          client: mockClient,
+          initialVersion: '1.6.2',
+        );
+        final provider = ScheduleProvider(
+          session: _dummySession(),
+          initialSchedules: const [],
+          now: DateTime(2027, 1, 4, 8, 30, 0),
+          focusedDate: DateTime(2027, 1, 4),
+          enableClockTimer: false,
+        );
+
+        await tester.pumpWidget(
+          MultiProvider(
+            providers: [
+              ChangeNotifierProvider<ScheduleProvider>.value(value: provider),
+              ChangeNotifierProvider<AppUpdateService>.value(
+                value: updateService,
+              ),
+            ],
+            child: MaterialApp(
+              locale: const Locale('en'),
+              localizationsDelegates: AppLocalizations.localizationsDelegates,
+              supportedLocales: AppLocalizations.supportedLocales,
+              home: HomeScreen(
+                authService: _FakeAuthService(prompted: true),
+                alarmService: _FakeAlarmService(allGranted: true),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // Open drawer and tap Update -> finds v9.9.9, closes drawer, and keeps UpdateDialog open
+        await tester.tap(find.byKey(const Key('account_button')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('drawer_update')));
+        await tester.pumpAndSettle();
+
+        expect(find.byType(AccountDrawer), findsNothing);
+        expect(find.byType(UpdateDialog), findsOneWidget);
+        expect(find.text('Update Now'), findsOneWidget);
+
+        // Tap Later -> dismisses UpdateDialog
+        await tester.tap(find.text('Later'));
+        await tester.pumpAndSettle();
+        expect(find.byType(UpdateDialog), findsNothing);
+
+        // Re-open drawer and tap Update again -> re-opens UpdateDialog and keeps it open
+        await tester.tap(find.byKey(const Key('account_button')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('drawer_update')));
+        await tester.pumpAndSettle();
+
+        expect(find.byType(AccountDrawer), findsNothing);
+        expect(find.byType(UpdateDialog), findsOneWidget);
+        expect(find.text('Update Now'), findsOneWidget);
       },
     );
   });

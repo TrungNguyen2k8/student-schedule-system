@@ -71,6 +71,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     final service = _updateService;
     if (!mounted || service == null) return;
     if (service.state.dialogVisible && !_updateDialogOpen) {
+      if (_scaffoldKey.currentState?.isDrawerOpen == true) {
+        _scaffoldKey.currentState?.closeDrawer();
+      }
       _updateDialogOpen = true;
       UpdateDialog.show(context, updateService: service).whenComplete(() {
         _updateDialogOpen = false;

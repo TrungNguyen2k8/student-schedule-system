@@ -105,16 +105,18 @@ class _AccountDrawerState extends State<AccountDrawer> {
     if (service == null) return;
     if (service.state.status == UpdateStatus.checking) return;
 
-    final navigator = Navigator.of(context);
+    if (service.state.availableRelease != null) {
+      Scaffold.maybeOf(context)?.closeDrawer();
+      service.showAvailableDialog();
+      return;
+    }
+
     await service.checkForUpdate(silent: false);
     if (!mounted) return;
-    if (service.state.availableRelease != null) {
-      if (navigator.canPop()) {
-        navigator.pop();
-      }
-      if (!service.state.dialogVisible) {
-        service.showAvailableDialog();
-      }
+    if (service.state.availableRelease != null &&
+        !service.state.dialogVisible) {
+      Scaffold.maybeOf(context)?.closeDrawer();
+      service.showAvailableDialog();
     }
   }
 
@@ -176,7 +178,7 @@ class _AccountDrawerState extends State<AccountDrawer> {
     }
 
     final updateState = updateService?.state;
-    final currentVersion = updateState?.currentVersion ?? '1.6.0';
+    final currentVersion = updateState?.currentVersion ?? '1.6.2';
     final isCheckingUpdate = updateState?.status == UpdateStatus.checking;
 
     String updateSubtitle = 'v$currentVersion';
