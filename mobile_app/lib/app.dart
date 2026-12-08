@@ -101,11 +101,66 @@ class AuthGate extends StatefulWidget {
 class _AuthGateState extends State<AuthGate> {
   _AuthGateStage _stage = _AuthGateStage.loading;
   bool _credentialsInvalidBanner = false;
+  bool _permissionPromptChecked = false;
 
   @override
   void initState() {
     super.initState();
     _runAutoLogin();
+  }
+
+  Future<void> _maybePromptFirstLaunchPermissions() async {
+    if (!mounted || _permissionPromptChecked) return;
+    _permissionPromptChecked = true;
+
+    try {
+      final alreadyPrompted = await widget.authService.hasPromptedPermissions();
+      if (alreadyPrompted || !mounted) return;
+
+      final perms = await widget.alarmService.checkPermissions();
+      if (!mounted) return;
+      if (perms['allGranted'] == true) {
+        await widget.authService.markPermissionsPrompted();
+        return;
+      }
+
+      await widget.authService.markPermissionsPrompted();
+      if (!mounted) return;
+
+      final l10n = AppLocalizations.of(context)!;
+      final shouldRequest = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          key: const Key('first_launch_permissions_dialog'),
+          icon: const Icon(Icons.notifications_active_outlined, size: 32),
+          title: Text(l10n.firstLaunchPermTitle),
+          content: Text(l10n.firstLaunchPermMessage),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(false),
+              child: Text(l10n.later),
+            ),
+            FilledButton(
+              key: const Key('first_launch_grant_permissions_button'),
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+              child: Text(l10n.grantPermissions),
+            ),
+          ],
+        ),
+      );
+
+      if (shouldRequest == true && mounted) {
+        await widget.alarmService.requestPermissions();
+      }
+    } catch (_) {
+      // Ignore permission prompt failures so startup never blocks.
+    }
+  }
+
+  void _scheduleFirstLaunchPermissionPrompt() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _maybePromptFirstLaunchPermissions();
+    });
   }
 
   Future<void> _runAutoLogin() async {
@@ -125,18 +180,21 @@ class _AuthGateState extends State<AuthGate> {
           _credentialsInvalidBanner = false;
           _stage = _AuthGateStage.home;
         });
+        _scheduleFirstLaunchPermissionPrompt();
         break;
       case AutoLoginStatus.credentialsInvalid:
         setState(() {
           _credentialsInvalidBanner = true;
           _stage = _AuthGateStage.login;
         });
+        _scheduleFirstLaunchPermissionPrompt();
         break;
       case AutoLoginStatus.noCredentials:
         setState(() {
           _credentialsInvalidBanner = false;
           _stage = _AuthGateStage.login;
         });
+        _scheduleFirstLaunchPermissionPrompt();
         break;
     }
   }

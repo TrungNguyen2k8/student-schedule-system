@@ -1,8 +1,10 @@
 export 'providers/schedule_provider.dart';
-export 'screens/account_sheet.dart';
+export 'screens/hcmut_account_screen.dart';
 export 'screens/home_screen.dart';
 export 'screens/login_screen.dart';
+export 'screens/permissions_screen.dart';
 export 'screens/register_screen.dart';
+export 'widgets/account_drawer.dart';
 export 'widgets/add_course_modal.dart';
 export 'widgets/course_detail_modal.dart';
 export 'widgets/day_week_grid.dart';

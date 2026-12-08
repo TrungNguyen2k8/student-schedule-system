@@ -113,5 +113,16 @@
   "developerServerSettings": "Cài đặt Server (Nhà phát triển)",
   "resetToAuto": "Dùng Server tự động",
   "autoServerModeActive": "Đang dùng cấu hình server tự động",
-  "customServerModeActive": "Đang dùng địa chỉ server thủ công"
+  "customServerModeActive": "Đang dùng địa chỉ server thủ công",
+  "hcmutAccountMenu": "Tài khoản HCMUT",
+  "permissionsMenu": "Quyền ứng dụng",
+  "updateMenu": "Cập nhật",
+  "permNotificationsTitle": "Thông báo",
+  "permExactAlarmTitle": "Báo thức chính xác",
+  "permFullScreenTitle": "Báo thức toàn màn hình khi khóa máy",
+  "permStatusGranted": "Đã cấp",
+  "permStatusMissing": "Chưa cấp",
+  "firstLaunchPermTitle": "Cấp quyền Báo thức & Thông báo",
+  "firstLaunchPermMessage": "Vui lòng cấp quyền thông báo và báo thức chính xác để ứng dụng nhắc lịch học và lịch thi đúng giờ, ngay cả khi ngoại tuyến hoặc khóa màn hình.",
+  "refreshStatus": "Kiểm tra lại trạng thái"
 }

@@ -1,0 +1,305 @@
+import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+
+import 'package:student_schedule_app/data/remote/api_client.dart';
+import 'package:student_schedule_app/l10n/app_localizations.dart';
+import 'package:student_schedule_app/presentation/providers/schedule_provider.dart';
+import 'package:student_schedule_app/services/auth_service.dart';
+
+class HcmutAccountScreen extends StatefulWidget {
+  final AuthService? authService;
+
+  const HcmutAccountScreen({super.key, this.authService});
+
+  @override
+  State<HcmutAccountScreen> createState() => _HcmutAccountScreenState();
+}
+
+class _HcmutAccountScreenState extends State<HcmutAccountScreen> {
+  final _hcmutUserController = TextEditingController();
+  final _hcmutPassController = TextEditingController();
+  final _hcmutSemesterController = TextEditingController();
+
+  bool _obscureHcmutPass = true;
+  bool _syncingHcmut = false;
+  bool _unlinkingHcmut = false;
+  String? _statusMessage;
+  bool _isError = false;
+
+  @override
+  void initState() {
+    super.initState();
+    final session = context.read<ScheduleProvider>().session;
+    if (session != null) {
+      if (session.hcmutUsername != null) {
+        _hcmutUserController.text = session.hcmutUsername!;
+      }
+      if (session.hcmutSemester != null) {
+        _hcmutSemesterController.text = session.hcmutSemester!;
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    _hcmutUserController.dispose();
+    _hcmutPassController.dispose();
+    _hcmutSemesterController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _linkAndSyncHcmut() async {
+    final auth = widget.authService;
+    if (auth == null) return;
+    final l10n = AppLocalizations.of(context)!;
+    final user = _hcmutUserController.text.trim();
+    final pass = _hcmutPassController.text;
+    if (user.isEmpty || pass.isEmpty) {
+      setState(() {
+        _isError = true;
+        _statusMessage = l10n.requiredField;
+      });
+      return;
+    }
+
+    setState(() {
+      _syncingHcmut = true;
+      _statusMessage = null;
+      _isError = false;
+    });
+
+    try {
+      final provider = context.read<ScheduleProvider>();
+      final res = await auth.linkHcmut(
+        hcmutUsername: user,
+        hcmutPassword: pass,
+        hcmutSemester: _hcmutSemesterController.text.trim(),
+        syncNow: true,
+      );
+      await provider.updateSession(res.user);
+      await provider.syncWithServer(runMybkScrape: false);
+      if (!mounted) return;
+      final syncErr = res.syncResult?['error']?.toString();
+      setState(() {
+        if (syncErr != null && syncErr.isNotEmpty) {
+          _isError = true;
+          _statusMessage = l10n.syncFailed(syncErr);
+        } else {
+          _isError = false;
+          _statusMessage = l10n.syncSuccess;
+          _hcmutPassController.clear();
+        }
+      });
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _isError = true;
+        _statusMessage = e.isNetworkError ? l10n.networkError : e.message;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _isError = true;
+        _statusMessage = l10n.syncFailed(e.toString());
+      });
+    } finally {
+      if (mounted) {
+        setState(() => _syncingHcmut = false);
+      }
+    }
+  }
+
+  Future<void> _unlinkHcmut() async {
+    final auth = widget.authService;
+    if (auth == null) return;
+    final l10n = AppLocalizations.of(context)!;
+    setState(() {
+      _unlinkingHcmut = true;
+      _statusMessage = null;
+    });
+
+    try {
+      final provider = context.read<ScheduleProvider>();
+      final updated = await auth.unlinkHcmut();
+      await provider.updateSession(updated);
+      if (!mounted) return;
+      setState(() {
+        _isError = false;
+        _statusMessage = l10n.hcmutNotLinked;
+        _hcmutPassController.clear();
+      });
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _isError = true;
+        _statusMessage = e.isNetworkError ? l10n.networkError : e.message;
+      });
+    } finally {
+      if (mounted) {
+        setState(() => _unlinkingHcmut = false);
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final session = context.watch<ScheduleProvider>().session;
+    final hasLinked = session?.hasHcmutLinked == true;
+
+    return Scaffold(
+      appBar: AppBar(title: Text(l10n.hcmutAccountMenu)),
+      body: SafeArea(
+        child: ListView(
+          padding: const EdgeInsets.all(20),
+          children: [
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Row(
+                  children: [
+                    CircleAvatar(
+                      backgroundColor: hasLinked
+                          ? Colors.green.shade100
+                          : scheme.surfaceContainerHighest,
+                      child: Icon(
+                        Icons.school_outlined,
+                        color: hasLinked
+                            ? Colors.green.shade800
+                            : scheme.onSurfaceVariant,
+                      ),
+                    ),
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            l10n.hcmutIntegration,
+                            style: theme.textTheme.titleSmall?.copyWith(
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            hasLinked
+                                ? l10n.hcmutLinkedAs(
+                                    session?.hcmutUsername ?? '',
+                                  )
+                                : l10n.hcmutNotLinked,
+                            style: theme.textTheme.bodyMedium?.copyWith(
+                              color: hasLinked
+                                  ? Colors.green.shade700
+                                  : scheme.onSurfaceVariant,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            if (_statusMessage != null) ...[
+              const SizedBox(height: 16),
+              Container(
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: _isError
+                      ? scheme.errorContainer
+                      : scheme.primaryContainer,
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Text(
+                  _statusMessage!,
+                  style: TextStyle(
+                    color: _isError
+                        ? scheme.onErrorContainer
+                        : scheme.onPrimaryContainer,
+                  ),
+                ),
+              ),
+            ],
+            const SizedBox(height: 20),
+            TextField(
+              key: const Key('hcmut_username_field'),
+              controller: _hcmutUserController,
+              decoration: InputDecoration(
+                labelText: l10n.hcmutUsername,
+                prefixIcon: const Icon(Icons.person_outline),
+              ),
+            ),
+            const SizedBox(height: 14),
+            TextField(
+              key: const Key('hcmut_password_field'),
+              controller: _hcmutPassController,
+              obscureText: _obscureHcmutPass,
+              decoration: InputDecoration(
+                labelText: l10n.hcmutPassword,
+                prefixIcon: const Icon(Icons.lock_outline),
+                suffixIcon: IconButton(
+                  icon: Icon(
+                    _obscureHcmutPass
+                        ? Icons.visibility_outlined
+                        : Icons.visibility_off_outlined,
+                  ),
+                  onPressed: () {
+                    setState(() {
+                      _obscureHcmutPass = !_obscureHcmutPass;
+                    });
+                  },
+                ),
+              ),
+            ),
+            const SizedBox(height: 14),
+            TextField(
+              key: const Key('hcmut_semester_field'),
+              controller: _hcmutSemesterController,
+              decoration: InputDecoration(
+                labelText: l10n.hcmutSemester,
+                prefixIcon: const Icon(Icons.date_range_outlined),
+              ),
+            ),
+            const SizedBox(height: 22),
+            FilledButton.icon(
+              key: const Key('hcmut_save_sync_button'),
+              onPressed: widget.authService == null || _syncingHcmut
+                  ? null
+                  : _linkAndSyncHcmut,
+              style: FilledButton.styleFrom(
+                padding: const EdgeInsets.symmetric(vertical: 14),
+              ),
+              icon: _syncingHcmut
+                  ? const SizedBox(
+                      height: 18,
+                      width: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.sync_rounded),
+              label: Text(l10n.saveAndSyncHcmut),
+            ),
+            if (hasLinked) ...[
+              const SizedBox(height: 12),
+              OutlinedButton.icon(
+                key: const Key('hcmut_unlink_button'),
+                onPressed: widget.authService == null || _unlinkingHcmut
+                    ? null
+                    : _unlinkHcmut,
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: scheme.error,
+                  side: BorderSide(color: scheme.error),
+                  padding: const EdgeInsets.symmetric(vertical: 14),
+                ),
+                icon: const Icon(Icons.link_off_rounded),
+                label: Text(l10n.unlinkHcmut),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}

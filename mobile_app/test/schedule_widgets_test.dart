@@ -1,13 +1,72 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
+import 'package:student_schedule_app/app.dart';
 import 'package:student_schedule_app/core/theme/app_theme.dart';
+import 'package:student_schedule_app/data/local/local_db.dart';
+import 'package:student_schedule_app/data/local/secure_auth_store.dart';
 import 'package:student_schedule_app/data/models/schedule_item.dart';
 import 'package:student_schedule_app/data/models/user_session.dart';
+import 'package:student_schedule_app/data/remote/api_client.dart';
 import 'package:student_schedule_app/l10n/app_localizations.dart';
 import 'package:student_schedule_app/presentation/providers/schedule_provider.dart';
+import 'package:student_schedule_app/presentation/screens/hcmut_account_screen.dart';
 import 'package:student_schedule_app/presentation/screens/home_screen.dart';
+import 'package:student_schedule_app/presentation/screens/permissions_screen.dart';
+import 'package:student_schedule_app/presentation/widgets/account_drawer.dart';
 import 'package:student_schedule_app/presentation/widgets/day_week_grid.dart';
+import 'package:student_schedule_app/services/alarm_service.dart';
+import 'package:student_schedule_app/services/auth_service.dart';
+import 'package:student_schedule_app/services/sync_service.dart';
+import 'package:student_schedule_app/services/update_service.dart';
+
+class _TestAuthStore extends SecureAuthStore {
+  @override
+  Future<String> getServerUrl() async => 'https://example.trycloudflare.com';
+}
+
+class _FakeAuthService extends AuthService {
+  bool prompted;
+  bool markedCalled = false;
+
+  _FakeAuthService({this.prompted = false})
+    : super(authStore: _TestAuthStore(), apiClient: ApiClient());
+
+  @override
+  Future<AutoLoginResult> tryAutoLogin() async =>
+      const AutoLoginResult(status: AutoLoginStatus.noCredentials);
+
+  @override
+  Future<bool> hasPromptedPermissions() async => prompted;
+
+  @override
+  Future<void> markPermissionsPrompted() async {
+    prompted = true;
+    markedCalled = true;
+  }
+}
+
+class _FakeAlarmService extends AlarmService {
+  bool allGranted;
+  bool requestCalled = false;
+
+  _FakeAlarmService({this.allGranted = false});
+
+  @override
+  Future<Map<String, bool>> checkPermissions() async => {
+    'notifications': allGranted,
+    'exactAlarm': allGranted,
+    'fullScreenIntent': allGranted,
+    'allGranted': allGranted,
+  };
+
+  @override
+  Future<Map<String, bool>> requestPermissions() async {
+    requestCalled = true;
+    allGranted = true;
+    return checkPermissions();
+  }
+}
 
 Widget _buildTestHarness({
   required ScheduleProvider provider,
@@ -459,6 +518,157 @@ void main() {
         expect(find.byKey(const ValueKey('session_card_m1_1')), findsOneWidget);
         expect(find.byKey(const ValueKey('session_card_m2_1')), findsOneWidget);
         expect(find.byKey(const ValueKey('session_card_m3_1')), findsOneWidget);
+      },
+    );
+  });
+
+  group('AccountDrawer, Header & First-Launch Permissions', () {
+    testWidgets(
+      'Header hides segmented buttons, Drawer orders items top-to-bottom and opens full-screen pages',
+      (tester) async {
+        final now = DateTime(2027, 1, 4, 8, 30, 0);
+        final provider = ScheduleProvider(
+          session: _dummySession(),
+          initialSchedules: const [],
+          now: now,
+          focusedDate: DateTime(2027, 1, 4),
+          enableClockTimer: false,
+        );
+        final fakeAuth = _FakeAuthService(prompted: true);
+        final fakeAlarm = _FakeAlarmService(allGranted: false);
+
+        await tester.pumpWidget(
+          ChangeNotifierProvider<ScheduleProvider>.value(
+            value: provider,
+            child: MaterialApp(
+              locale: const Locale('en'),
+              localizationsDelegates: AppLocalizations.localizationsDelegates,
+              supportedLocales: AppLocalizations.supportedLocales,
+              home: HomeScreen(authService: fakeAuth, alarmService: fakeAlarm),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // View mode switcher removed from TopClockHeader
+        expect(find.byKey(const Key('view_mode_switcher')), findsNothing);
+        expect(find.byKey(const Key('live_clock_text')), findsOneWidget);
+
+        // Open drawer from top-left account button
+        await tester.tap(find.byKey(const Key('account_button')));
+        await tester.pumpAndSettle();
+        expect(find.byType(AccountDrawer), findsOneWidget);
+
+        // Verify strict top-to-bottom order of drawer sections
+        final headerY = tester
+            .getTopLeft(find.byKey(const Key('drawer_account_header')))
+            .dy;
+        final dayY = tester
+            .getTopLeft(find.byKey(const Key('drawer_view_day')))
+            .dy;
+        final weekY = tester
+            .getTopLeft(find.byKey(const Key('drawer_view_week')))
+            .dy;
+        final monthY = tester
+            .getTopLeft(find.byKey(const Key('drawer_view_month')))
+            .dy;
+        final hcmutY = tester
+            .getTopLeft(find.byKey(const Key('drawer_hcmut_account')))
+            .dy;
+        final permY = tester
+            .getTopLeft(find.byKey(const Key('drawer_permissions')))
+            .dy;
+        final updateY = tester
+            .getTopLeft(find.byKey(const Key('drawer_update')))
+            .dy;
+        final logoutY = tester
+            .getTopLeft(find.byKey(const Key('drawer_logout')))
+            .dy;
+
+        expect(headerY < dayY, isTrue);
+        expect(dayY < weekY, isTrue);
+        expect(weekY < monthY, isTrue);
+        expect(monthY < hcmutY, isTrue);
+        expect(hcmutY < permY, isTrue);
+        expect(permY < updateY, isTrue);
+        expect(updateY < logoutY, isTrue);
+        expect(find.textContaining('v1.5.0'), findsOneWidget);
+
+        // Tap Day -> switches view mode & closes drawer
+        await tester.tap(find.byKey(const Key('drawer_view_day')));
+        await tester.pumpAndSettle();
+        expect(provider.viewMode, CalendarViewMode.day);
+        expect(find.byType(AccountDrawer), findsNothing);
+
+        // Open drawer -> tap HCMUT Account -> pushes full-screen HcmutAccountScreen
+        await tester.tap(find.byKey(const Key('account_button')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('drawer_hcmut_account')));
+        await tester.pumpAndSettle();
+        expect(find.byType(HcmutAccountScreen), findsOneWidget);
+
+        // Navigate back -> open drawer -> tap Permission -> pushes full-screen PermissionsScreen
+        await tester.pageBack();
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('account_button')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('drawer_permissions')));
+        await tester.pumpAndSettle();
+        expect(find.byType(PermissionsScreen), findsOneWidget);
+        expect(
+          find.byKey(const Key('permissions_grant_button')),
+          findsOneWidget,
+        );
+      },
+    );
+
+    testWidgets(
+      'First launch prompts user for alarm & notification permissions once',
+      (tester) async {
+        final fakeAuth = _FakeAuthService(prompted: false);
+        final fakeAlarm = _FakeAlarmService(allGranted: false);
+        final authStore = _TestAuthStore();
+        final apiClient = ApiClient();
+        final localDb = LocalDb();
+        final syncService = SyncService(
+          localDb: localDb,
+          apiClient: apiClient,
+          authStore: authStore,
+        );
+        final provider = ScheduleProvider(
+          now: DateTime(2027, 1, 4, 8, 30, 0),
+          enableClockTimer: false,
+        );
+
+        await tester.pumpWidget(
+          StudentScheduleApp(
+            authService: fakeAuth,
+            syncService: syncService,
+            alarmService: fakeAlarm,
+            localDb: localDb,
+            scheduleProviderOverride: provider,
+            updateServiceOverride: AppUpdateService(),
+            localeOverride: const Locale('en'),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(
+          find.byKey(const Key('first_launch_permissions_dialog')),
+          findsOneWidget,
+        );
+        expect(fakeAuth.markedCalled, isTrue);
+
+        await tester.tap(
+          find.byKey(const Key('first_launch_grant_permissions_button')),
+        );
+        await tester.pumpAndSettle();
+
+        expect(fakeAlarm.requestCalled, isTrue);
+        expect(
+          find.byKey(const Key('first_launch_permissions_dialog')),
+          findsNothing,
+        );
       },
     );
   });

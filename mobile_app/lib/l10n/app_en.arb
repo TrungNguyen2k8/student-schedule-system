@@ -149,5 +149,16 @@
   "developerServerSettings": "Developer Server Settings",
   "resetToAuto": "Use Automatic Server",
   "autoServerModeActive": "Automatic server discovery active",
-  "customServerModeActive": "Manual server override active"
+  "customServerModeActive": "Manual server override active",
+  "hcmutAccountMenu": "HCMUT Account",
+  "permissionsMenu": "Permission",
+  "updateMenu": "Update",
+  "permNotificationsTitle": "Notifications",
+  "permExactAlarmTitle": "Exact Alarms",
+  "permFullScreenTitle": "Full-Screen Lock-Screen Alerts",
+  "permStatusGranted": "Granted",
+  "permStatusMissing": "Not granted",
+  "firstLaunchPermTitle": "Enable Alarm & Notification Permissions",
+  "firstLaunchPermMessage": "Allow notifications and exact alarms so Student Schedule can remind you before classes and exams, even when offline or locked.",
+  "refreshStatus": "Refresh Status"
 }

@@ -3,7 +3,7 @@ import 'package:provider/provider.dart';
 
 import 'package:student_schedule_app/data/models/schedule_item.dart';
 import 'package:student_schedule_app/presentation/providers/schedule_provider.dart';
-import 'package:student_schedule_app/presentation/screens/account_sheet.dart';
+import 'package:student_schedule_app/presentation/widgets/account_drawer.dart';
 import 'package:student_schedule_app/presentation/widgets/add_course_modal.dart';
 import 'package:student_schedule_app/presentation/widgets/course_detail_modal.dart';
 import 'package:student_schedule_app/presentation/widgets/day_week_grid.dart';
@@ -32,6 +32,7 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
+  final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
   AppUpdateService? _updateService;
   bool _updateDialogOpen = false;
   bool _initialUpdateChecked = false;
@@ -100,16 +101,17 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     final provider = context.watch<ScheduleProvider>();
 
     return Scaffold(
+      key: _scaffoldKey,
+      drawer: AccountDrawer(
+        authService: widget.authService,
+        alarmService: widget.alarmService,
+        onLoggedOut: widget.onLoggedOut ?? () {},
+      ),
       body: SafeArea(
         child: Column(
           children: [
             TopClockHeader(
-              onAccountPressed: () => AccountSheet.show(
-                context,
-                authService: widget.authService,
-                alarmService: widget.alarmService,
-                onLoggedOut: widget.onLoggedOut ?? () {},
-              ),
+              onAccountPressed: () => _scaffoldKey.currentState?.openDrawer(),
               onAddPressed: () => AddCourseModal.show(context),
             ),
             if (provider.isSyncing) const LinearProgressIndicator(minHeight: 2),

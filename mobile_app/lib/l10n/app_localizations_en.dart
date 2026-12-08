@@ -370,4 +370,38 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get customServerModeActive => 'Manual server override active';
+
+  @override
+  String get hcmutAccountMenu => 'HCMUT Account';
+
+  @override
+  String get permissionsMenu => 'Permission';
+
+  @override
+  String get updateMenu => 'Update';
+
+  @override
+  String get permNotificationsTitle => 'Notifications';
+
+  @override
+  String get permExactAlarmTitle => 'Exact Alarms';
+
+  @override
+  String get permFullScreenTitle => 'Full-Screen Lock-Screen Alerts';
+
+  @override
+  String get permStatusGranted => 'Granted';
+
+  @override
+  String get permStatusMissing => 'Not granted';
+
+  @override
+  String get firstLaunchPermTitle => 'Enable Alarm & Notification Permissions';
+
+  @override
+  String get firstLaunchPermMessage =>
+      'Allow notifications and exact alarms so Student Schedule can remind you before classes and exams, even when offline or locked.';
+
+  @override
+  String get refreshStatus => 'Refresh Status';
 }

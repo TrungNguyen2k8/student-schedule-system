@@ -369,4 +369,38 @@ class AppLocalizationsVi extends AppLocalizations {
 
   @override
   String get customServerModeActive => 'Đang dùng địa chỉ server thủ công';
+
+  @override
+  String get hcmutAccountMenu => 'Tài khoản HCMUT';
+
+  @override
+  String get permissionsMenu => 'Quyền ứng dụng';
+
+  @override
+  String get updateMenu => 'Cập nhật';
+
+  @override
+  String get permNotificationsTitle => 'Thông báo';
+
+  @override
+  String get permExactAlarmTitle => 'Báo thức chính xác';
+
+  @override
+  String get permFullScreenTitle => 'Báo thức toàn màn hình khi khóa máy';
+
+  @override
+  String get permStatusGranted => 'Đã cấp';
+
+  @override
+  String get permStatusMissing => 'Chưa cấp';
+
+  @override
+  String get firstLaunchPermTitle => 'Cấp quyền Báo thức & Thông báo';
+
+  @override
+  String get firstLaunchPermMessage =>
+      'Vui lòng cấp quyền thông báo và báo thức chính xác để ứng dụng nhắc lịch học và lịch thi đúng giờ, ngay cả khi ngoại tuyến hoặc khóa màn hình.';
+
+  @override
+  String get refreshStatus => 'Kiểm tra lại trạng thái';
 }

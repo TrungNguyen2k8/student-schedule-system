@@ -781,6 +781,72 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Manual server override active'**
   String get customServerModeActive;
+
+  /// No description provided for @hcmutAccountMenu.
+  ///
+  /// In en, this message translates to:
+  /// **'HCMUT Account'**
+  String get hcmutAccountMenu;
+
+  /// No description provided for @permissionsMenu.
+  ///
+  /// In en, this message translates to:
+  /// **'Permission'**
+  String get permissionsMenu;
+
+  /// No description provided for @updateMenu.
+  ///
+  /// In en, this message translates to:
+  /// **'Update'**
+  String get updateMenu;
+
+  /// No description provided for @permNotificationsTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Notifications'**
+  String get permNotificationsTitle;
+
+  /// No description provided for @permExactAlarmTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Exact Alarms'**
+  String get permExactAlarmTitle;
+
+  /// No description provided for @permFullScreenTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Full-Screen Lock-Screen Alerts'**
+  String get permFullScreenTitle;
+
+  /// No description provided for @permStatusGranted.
+  ///
+  /// In en, this message translates to:
+  /// **'Granted'**
+  String get permStatusGranted;
+
+  /// No description provided for @permStatusMissing.
+  ///
+  /// In en, this message translates to:
+  /// **'Not granted'**
+  String get permStatusMissing;
+
+  /// No description provided for @firstLaunchPermTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Enable Alarm & Notification Permissions'**
+  String get firstLaunchPermTitle;
+
+  /// No description provided for @firstLaunchPermMessage.
+  ///
+  /// In en, this message translates to:
+  /// **'Allow notifications and exact alarms so Student Schedule can remind you before classes and exams, even when offline or locked.'**
+  String get firstLaunchPermMessage;
+
+  /// No description provided for @refreshStatus.
+  ///
+  /// In en, this message translates to:
+  /// **'Refresh Status'**
+  String get refreshStatus;
 }
 
 class _AppLocalizationsDelegate

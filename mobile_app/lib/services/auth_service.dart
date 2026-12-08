@@ -264,4 +264,9 @@ class AuthService {
   Future<void> logout() async {
     await _authStore.clearCredentialsAndSession();
   }
+
+  Future<bool> hasPromptedPermissions() => _authStore.hasPromptedPermissions();
+
+  Future<void> markPermissionsPrompted() =>
+      _authStore.markPermissionsPrompted();
 }

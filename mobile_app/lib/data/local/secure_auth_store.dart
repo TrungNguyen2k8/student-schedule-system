@@ -26,6 +26,7 @@ class SecureAuthStore {
   static const String _keyCachedUser = 'cached_user_json';
   static const String _keyServerUrl = 'server_url';
   static const String _keyCustomServerOverride = 'custom_server_override';
+  static const String _keyPermissionsPrompted = 'permissions_prompted_v1';
 
   final FlutterSecureStorage _storage;
   final Uuid _uuid;
@@ -118,6 +119,14 @@ class SecureAuthStore {
   Future<void> clearCustomServerOverride() async {
     await _storage.delete(key: _keyCustomServerOverride);
     await _storage.delete(key: _keyServerUrl);
+  }
+
+  Future<bool> hasPromptedPermissions() async {
+    return (await _storage.read(key: _keyPermissionsPrompted)) == 'true';
+  }
+
+  Future<void> markPermissionsPrompted() async {
+    await _storage.write(key: _keyPermissionsPrompted, value: 'true');
   }
 
   Future<void> clearCredentialsAndSession() async {
