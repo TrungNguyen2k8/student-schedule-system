@@ -343,17 +343,4 @@ class _DetailRow extends StatelessWidget {
       ),
     );
   }
-
-  static String _formatExamType(AppLocalizations l10n, String? rawType) {
-    final code = (rawType ?? '').trim().toUpperCase();
-    if (code == 'GK') return l10n.examMidterm;
-    if (code == 'CK') return l10n.examFinal;
-    return code.isEmpty ? '-' : code;
-  }
-
-  static String _formatExamDate(String rawDate) {
-    final parsed = DateTime.tryParse(rawDate.trim());
-    if (parsed == null) return rawDate;
-    return IsoCalendar.formatDateDdMmYyyy(parsed);
-  }
 }
