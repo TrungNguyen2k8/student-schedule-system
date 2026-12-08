@@ -264,7 +264,9 @@ class DayWeekGrid extends StatelessWidget {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final y = topPad + (hour * 60 - displayStartMinutes) * pixelsPerMinute;
-    final labelTop = (y - 9).clamp(0.0, math.max(0.0, availableHeight - 18.0));
+    final labelTop = (y - 9)
+        .clamp(0.0, math.max(0.0, availableHeight - 18.0))
+        .toDouble();
     final timeStr = '${hour.toString().padLeft(2, '0')}:00';
     final period = IsoCalendar.periodLabelForHour(hour);
 
@@ -312,7 +314,7 @@ class DayWeekGrid extends StatelessWidget {
       Positioned(
         left: _gutterWidth,
         right: 0,
-        top: y.clamp(0.0, math.max(0.0, availableHeight - 1.0)),
+        top: y.clamp(0.0, math.max(0.0, availableHeight - 1.0)).toDouble(),
         height: 1,
         child: ColoredBox(color: scheme.outlineVariant.withValues(alpha: 0.6)),
       ),
