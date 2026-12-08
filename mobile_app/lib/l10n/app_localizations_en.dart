@@ -280,4 +280,16 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get timeLabel => 'Time';
+
+  @override
+  String get examTypeLabel => 'Exam Type';
+
+  @override
+  String get examDateLabel => 'Exam Date';
+
+  @override
+  String get examMidterm => 'Midterm (GK)';
+
+  @override
+  String get examFinal => 'Final (CK)';
 }

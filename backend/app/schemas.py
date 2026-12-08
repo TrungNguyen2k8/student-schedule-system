@@ -85,6 +85,9 @@ class ScheduleOut(BaseModel):
 
     id: str
     source: str
+    event_type: str = "class"
+    exam_type: str | None = None
+    exact_date: str | None = None
     semester: str
     course_code: str
     subject_name: str
@@ -110,6 +113,9 @@ class ScheduleCreate(BaseModel):
 
     id: str | None = Field(default=None, max_length=36)
     source: str = "manual"
+    event_type: Literal["class", "exam"] = "class"
+    exam_type: str | None = Field(default=None, max_length=20)
+    exact_date: str | None = Field(default=None, max_length=10)
     semester: str = ""
     course_code: str = ""
     subject_name: str = Field(..., min_length=1, max_length=255)
@@ -142,6 +148,9 @@ class ScheduleUpdate(BaseModel):
     """Partial update payload for an existing schedule entry."""
 
     source: str | None = None
+    event_type: Literal["class", "exam"] | None = None
+    exam_type: str | None = Field(default=None, max_length=20)
+    exact_date: str | None = Field(default=None, max_length=10)
     semester: str | None = None
     course_code: str | None = None
     subject_name: str | None = Field(default=None, min_length=1, max_length=255)

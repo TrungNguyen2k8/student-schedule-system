@@ -14,11 +14,7 @@ class AutoLoginResult {
   final UserSession? session;
   final String? error;
 
-  const AutoLoginResult({
-    required this.status,
-    this.session,
-    this.error,
-  });
+  const AutoLoginResult({required this.status, this.session, this.error});
 }
 
 class AuthService {
@@ -28,8 +24,8 @@ class AuthService {
   AuthService({
     required SecureAuthStore authStore,
     required ApiClient apiClient,
-  })  : _authStore = authStore,
-        _apiClient = apiClient;
+  }) : _authStore = authStore,
+       _apiClient = apiClient;
 
   Future<String> getServerUrl() => _authStore.getServerUrl();
 

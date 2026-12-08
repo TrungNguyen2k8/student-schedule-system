@@ -30,7 +30,8 @@ class SubjectReminderPref {
       subjectKey: (row['subject_key'] ?? '').toString(),
       enabled: ((row['enabled'] as int?) ?? 1) == 1,
       leadMinutes: (row['lead_minutes'] as int?) ?? 60,
-      updatedAt: DateTime.tryParse((row['updated_at'] ?? '').toString()) ??
+      updatedAt:
+          DateTime.tryParse((row['updated_at'] ?? '').toString()) ??
           DateTime.now(),
     );
   }

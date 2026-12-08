@@ -154,7 +154,9 @@ class MonthGrid extends StatelessWidget {
                               margin: const EdgeInsets.symmetric(horizontal: 1),
                               decoration: BoxDecoration(
                                 shape: BoxShape.circle,
-                                color: AppTheme.parseHexColor(s.colorHex),
+                                color: AppTheme.parseHexColor(
+                                  s.effectiveColorHex,
+                                ),
                               ),
                             );
                           }).toList(),
@@ -182,7 +184,9 @@ class MonthGrid extends StatelessWidget {
                   itemCount: selectedDaySessions.length,
                   itemBuilder: (context, index) {
                     final s = selectedDaySessions[index];
-                    final baseColor = AppTheme.parseHexColor(s.colorHex);
+                    final baseColor = AppTheme.parseHexColor(
+                      s.effectiveColorHex,
+                    );
                     final isUpcoming = s.isStartingWithinHour(now);
                     return Card(
                       margin: const EdgeInsets.only(bottom: 8),
@@ -191,8 +195,8 @@ class MonthGrid extends StatelessWidget {
                         side: BorderSide(
                           color: isUpcoming
                               ? highlightColor
-                              : scheme.outlineVariant,
-                          width: isUpcoming ? 2.0 : 1.0,
+                              : (s.isExam ? baseColor : scheme.outlineVariant),
+                          width: isUpcoming ? 2.0 : (s.isExam ? 1.5 : 1.0),
                         ),
                       ),
                       child: ListTile(
@@ -208,7 +212,7 @@ class MonthGrid extends StatelessWidget {
                           ),
                         ),
                         title: Text(
-                          s.subjectName,
+                          s.displayTitle,
                           style: const TextStyle(fontWeight: FontWeight.bold),
                         ),
                         subtitle: Text(

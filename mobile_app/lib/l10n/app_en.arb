@@ -111,5 +111,9 @@
   },
   "semester": "Semester",
   "weeksLabel": "Weeks",
-  "timeLabel": "Time"
+  "timeLabel": "Time",
+  "examTypeLabel": "Exam Type",
+  "examDateLabel": "Exam Date",
+  "examMidterm": "Midterm (GK)",
+  "examFinal": "Final (CK)"
 }

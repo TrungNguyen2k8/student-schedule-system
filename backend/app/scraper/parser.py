@@ -5,22 +5,26 @@ import re
 from dataclasses import dataclass
 
 _TIME_RANGE_RE = re.compile(r"^\s*(\d{1,2}):(\d{2})\s*-\s*(\d{1,2}):(\d{2})\s*$")
+_EXAM_TIME_RE = re.compile(r"^\s*(\d{1,2})\s*[gG:]\s*(\d{2})\s*$")
 _WHITESPACE_RE = re.compile(r"\s+")
 _HYPHEN_BREAK_RE = re.compile(r"-\s+")
 
+EXAM_COLOR_HEX = "#D32F2F"
+
+# Strictly non-red colors so red (#D32F2F) remains unmistakably reserved for exams.
 SUBJECT_COLOR_PALETTE: tuple[str, ...] = (
-    "#3B82F6",
-    "#10B981",
-    "#F59E0B",
-    "#EF4444",
-    "#8B5CF6",
-    "#06B6D4",
-    "#EC4899",
-    "#6366F1",
-    "#14B8A6",
-    "#F97316",
-    "#84CC16",
-    "#0EA5E9",
+    "#3B82F6",  # Blue
+    "#10B981",  # Emerald
+    "#F59E0B",  # Amber
+    "#8B5CF6",  # Violet
+    "#06B6D4",  # Cyan
+    "#6366F1",  # Indigo
+    "#14B8A6",  # Teal
+    "#84CC16",  # Lime
+    "#0EA5E9",  # Sky
+    "#22C55E",  # Green
+    "#A855F7",  # Purple
+    "#EAB308",  # Yellow/Gold
 )
 
 
@@ -38,6 +42,25 @@ class ParsedCourse:
     room: str
     campus: str
     specific_weeks: list[int]
+    instructor: str = ""
+
+
+@dataclass
+class ParsedExam:
+    semester: str
+    course_code: str
+    subject_name: str
+    group_section: str
+    exact_date: str  # YYYY-MM-DD
+    exam_type: str  # GK | CK
+    campus: str
+    room: str
+    iso_weekday: int
+    iso_week: int
+    start_time: str  # HH:MM
+    end_time: str  # HH:MM
+    duration_minutes: int
+    last_updated: str = ""
     instructor: str = ""
 
 
@@ -181,3 +204,91 @@ def parse_mybk_rows(rows: list[list]) -> list[ParsedCourse]:
         )
 
     return courses
+
+
+def parse_exam_start_time(value: str) -> tuple[int, int] | None:
+    """Parse MyBK exam start time (e.g. '09g00', '15g30', '09:00') into (hour, minute)."""
+    normalized = _clean_cell_text(value)
+    match = _EXAM_TIME_RE.match(normalized)
+    if not match:
+        return None
+    hour, minute = int(match.group(1)), int(match.group(2))
+    if not (0 <= hour <= 23 and 0 <= minute <= 59):
+        return None
+    return hour, minute
+
+
+def _split_exam_subject(raw_subject: str) -> tuple[str, str]:
+    cleaned = _clean_cell_text(raw_subject)
+    if " - " in cleaned:
+        code, name = cleaned.split(" - ", 1)
+        return code.strip(), name.strip()
+    return "", cleaned
+
+
+def parse_mybk_exam_rows(rows: list[list]) -> list[ParsedExam]:
+    """Parse 11-column MyBK exam rows (`lich-thi`) into validated ParsedExam objects."""
+    exams: list[ParsedExam] = []
+
+    for row in rows:
+        if not row or len(row) < 10:
+            continue
+
+        semester = _clean_cell_text(row[0])
+        if not semester or semester == "--" or not semester[:4].isdigit():
+            continue
+
+        date_str = _clean_cell_text(row[3])
+        if not date_str or date_str == "--":
+            continue
+        try:
+            exam_date = datetime.date.fromisoformat(date_str)
+        except ValueError:
+            continue
+
+        start_hm = parse_exam_start_time(str(row[8]))
+        if start_hm is None:
+            continue
+        start_hour, start_minute = start_hm
+
+        duration_raw = _clean_cell_text(row[9])
+        if not duration_raw.isdigit():
+            continue
+        duration_minutes = int(duration_raw)
+        if duration_minutes <= 0:
+            continue
+
+        start_dt = datetime.datetime.combine(
+            exam_date, datetime.time(start_hour, start_minute)
+        )
+        end_dt = start_dt + datetime.timedelta(minutes=duration_minutes)
+
+        course_code, subject_name = _split_exam_subject(str(row[1]))
+        if not subject_name:
+            continue
+
+        exam_type = _clean_cell_text(row[4]).upper()
+        iso_cal = exam_date.isocalendar()
+        last_updated = _clean_cell_text(row[10]) if len(row) > 10 else ""
+
+        exams.append(
+            ParsedExam(
+                semester=semester,
+                course_code=course_code,
+                subject_name=subject_name,
+                group_section=_clean_cell_text(row[2]),
+                exact_date=exam_date.isoformat(),
+                exam_type=exam_type,
+                campus=_clean_cell_text(row[5], collapse_hyphen_breaks=True),
+                room=_clean_cell_text(row[6], collapse_hyphen_breaks=True),
+                iso_weekday=exam_date.isoweekday(),
+                iso_week=iso_cal.week,
+                start_time=f"{start_hour:02d}:{start_minute:02d}",
+                end_time=f"{end_dt.hour:02d}:{end_dt.minute:02d}",
+                duration_minutes=duration_minutes,
+                last_updated=last_updated,
+                instructor="",
+            )
+        )
+
+    return exams

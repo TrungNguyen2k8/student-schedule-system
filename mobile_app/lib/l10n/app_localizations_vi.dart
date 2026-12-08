@@ -279,4 +279,16 @@ class AppLocalizationsVi extends AppLocalizations {
 
   @override
   String get timeLabel => 'Thời gian';
+
+  @override
+  String get examTypeLabel => 'Loại Thi';
+
+  @override
+  String get examDateLabel => 'Ngày Thi';
+
+  @override
+  String get examMidterm => 'Giữa kỳ (GK)';
+
+  @override
+  String get examFinal => 'Cuối kỳ (CK)';
 }

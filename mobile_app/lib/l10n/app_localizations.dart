@@ -613,6 +613,30 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Time'**
   String get timeLabel;
+
+  /// No description provided for @examTypeLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Exam Type'**
+  String get examTypeLabel;
+
+  /// No description provided for @examDateLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Exam Date'**
+  String get examDateLabel;
+
+  /// No description provided for @examMidterm.
+  ///
+  /// In en, this message translates to:
+  /// **'Midterm (GK)'**
+  String get examMidterm;
+
+  /// No description provided for @examFinal.
+  ///
+  /// In en, this message translates to:
+  /// **'Final (CK)'**
+  String get examFinal;
 }
 
 class _AppLocalizationsDelegate

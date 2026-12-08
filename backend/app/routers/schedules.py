@@ -52,20 +52,29 @@ def _list_active_schedules(db: Session, user_id: int) -> list[ScheduleOut]:
     return [ScheduleOut.model_validate(row) for row in rows]
 
 
+EXAM_COLOR_HEX = "#D32F2F"
+
+
 def _apply_schedule_updates(schedule: Schedule, updates: dict) -> None:
     if "specific_weeks" in updates:
         weeks = updates.pop("specific_weeks")
         schedule.specific_weeks = weeks if weeks is not None else []
     for field, value in updates.items():
         setattr(schedule, field, value)
+    if schedule.event_type == "exam":
+        schedule.color_hex = EXAM_COLOR_HEX
 
 
 def _create_schedule_from_schema(user_id: int, payload: ScheduleCreate) -> Schedule:
     schedule_id = payload.id or str(uuid.uuid4())
+    color_hex = EXAM_COLOR_HEX if payload.event_type == "exam" else payload.color_hex
     return Schedule(
         id=schedule_id,
         user_id=user_id,
         source=payload.source,
+        event_type=payload.event_type,
+        exam_type=payload.exam_type,
+        exact_date=payload.exact_date,
         semester=payload.semester,
         course_code=payload.course_code,
         subject_name=payload.subject_name,
@@ -79,7 +88,7 @@ def _create_schedule_from_schema(user_id: int, payload: ScheduleCreate) -> Sched
         start_time=payload.start_time,
         end_time=payload.end_time,
         specific_weeks_json=json.dumps(payload.specific_weeks),
-        color_hex=payload.color_hex,
+        color_hex=color_hex,
         reminder_enabled=payload.reminder_enabled,
         reminder_lead_minutes=payload.reminder_lead_minutes,
         is_deleted=False,

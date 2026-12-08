@@ -105,7 +105,7 @@ class CourseDetailModal extends StatelessWidget {
       orElse: () => session.schedule,
     )!;
     final pref = provider.prefForSchedule(liveItem);
-    final baseColor = AppTheme.parseHexColor(liveItem.colorHex);
+    final baseColor = AppTheme.parseHexColor(liveItem.effectiveColorHex);
     final sortedWeeks = List<int>.from(liveItem.specificWeeks)..sort();
 
     final leadOptions = leadTimeOptions.contains(pref.leadMinutes)
@@ -158,7 +158,7 @@ class CourseDetailModal extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      liveItem.subjectName,
+                      liveItem.displayTitle,
                       style: theme.textTheme.titleLarge?.copyWith(
                         fontWeight: FontWeight.bold,
                       ),
@@ -177,6 +177,20 @@ class CourseDetailModal extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 16),
+          if (liveItem.isExam) ...[
+            _DetailRow(
+              icon: Icons.assignment_outlined,
+              label: l10n.examTypeLabel,
+              value: _formatExamType(l10n, liveItem.examType),
+            ),
+            if (liveItem.exactDate != null &&
+                liveItem.exactDate!.trim().isNotEmpty)
+              _DetailRow(
+                icon: Icons.event_outlined,
+                label: l10n.examDateLabel,
+                value: _formatExamDate(liveItem.exactDate!),
+              ),
+          ],
           _DetailRow(
             icon: Icons.access_time,
             label: l10n.timeLabel,
@@ -271,6 +285,19 @@ class CourseDetailModal extends StatelessWidget {
       ),
     );
   }
+
+  static String _formatExamType(AppLocalizations l10n, String? rawType) {
+    final code = (rawType ?? '').trim().toUpperCase();
+    if (code == 'GK') return l10n.examMidterm;
+    if (code == 'CK') return l10n.examFinal;
+    return code.isEmpty ? '-' : code;
+  }
+
+  static String _formatExamDate(String rawDate) {
+    final parsed = DateTime.tryParse(rawDate.trim());
+    if (parsed == null) return rawDate;
+    return IsoCalendar.formatDateDdMmYyyy(parsed);
+  }
 }
 
 class _DetailRow extends StatelessWidget {
@@ -315,5 +342,18 @@ class _DetailRow extends StatelessWidget {
         ],
       ),
     );
+  }
+
+  static String _formatExamType(AppLocalizations l10n, String? rawType) {
+    final code = (rawType ?? '').trim().toUpperCase();
+    if (code == 'GK') return l10n.examMidterm;
+    if (code == 'CK') return l10n.examFinal;
+    return code.isEmpty ? '-' : code;
+  }
+
+  static String _formatExamDate(String rawDate) {
+    final parsed = DateTime.tryParse(rawDate.trim());
+    if (parsed == null) return rawDate;
+    return IsoCalendar.formatDateDdMmYyyy(parsed);
   }
 }

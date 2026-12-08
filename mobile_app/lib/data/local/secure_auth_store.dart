@@ -9,10 +9,7 @@ class StoredCredentials {
   final String email;
   final String password;
 
-  const StoredCredentials({
-    required this.email,
-    required this.password,
-  });
+  const StoredCredentials({required this.email, required this.password});
 }
 
 class SecureAuthStore {
@@ -28,14 +25,13 @@ class SecureAuthStore {
   final FlutterSecureStorage _storage;
   final Uuid _uuid;
 
-  SecureAuthStore({
-    FlutterSecureStorage? storage,
-    Uuid? uuid,
-  })  : _storage = storage ??
-            const FlutterSecureStorage(
-              aOptions: AndroidOptions(encryptedSharedPreferences: true),
-            ),
-        _uuid = uuid ?? const Uuid();
+  SecureAuthStore({FlutterSecureStorage? storage, Uuid? uuid})
+    : _storage =
+          storage ??
+          const FlutterSecureStorage(
+            aOptions: AndroidOptions(encryptedSharedPreferences: true),
+          ),
+      _uuid = uuid ?? const Uuid();
 
   Future<void> saveAuthBundle({
     required String email,
@@ -50,10 +46,7 @@ class SecureAuthStore {
   }
 
   Future<void> saveCachedUser(UserSession user) async {
-    await _storage.write(
-      key: _keyCachedUser,
-      value: jsonEncode(user.toJson()),
-    );
+    await _storage.write(key: _keyCachedUser, value: jsonEncode(user.toJson()));
   }
 
   Future<StoredCredentials?> getCredentials() async {

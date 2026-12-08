@@ -6,8 +6,13 @@ from pathlib import Path
 import pytest
 
 from app.scraper.parser import (
+    EXAM_COLOR_HEX,
+    SUBJECT_COLOR_PALETTE,
     ParsedCourse,
+    ParsedExam,
     iso_week_to_date,
+    parse_exam_start_time,
+    parse_mybk_exam_rows,
     parse_mybk_rows,
     parse_weekday_to_iso,
     resolve_iso_year,
@@ -169,3 +174,95 @@ def test_parse_multiline_mybk_table_cells():
     assert c.room == "B4-305"
     assert c.campus == "BK-CS1"
     assert c.specific_weeks == [35, 37, 43, 44]
+
+
+def test_parse_exam_start_time_and_rows():
+    assert parse_exam_start_time("09g00") == (9, 0)
+    assert parse_exam_start_time("15g30") == (15, 30)
+    assert parse_exam_start_time("9g05") == (9, 5)
+    assert parse_exam_start_time("--") is None
+
+    exam_rows = [
+        [
+            "20261",
+            "EE2407 - Nguyên lý Tự luận",
+            "CC01_A_Ktr",
+            "2026-10-12",
+            "GK",
+            "BK-CS1",
+            "C5-401",
+            "2",
+            "09g00",
+            "50",
+            "2026-09-25 10:00",
+        ],
+        [
+            "20261",
+            "MT1019 - Giải tích 1 (CT Tiên tiến)",
+            "CC02_B",
+            "2027-01-04",
+            "CK",
+            "BK-\nCS1",
+            "B4-\n305",
+            "2",
+            "15g30",
+            "100",
+            "2026-11-20 08:30",
+        ],
+        [
+            "20261",
+            "SA0001 - Placeholder",
+            "TT01",
+            "--",
+            "CK",
+            "BK-CS1",
+            "--",
+            "--",
+            "--",
+            "0",
+            "",
+        ],
+    ]
+
+    exams = parse_mybk_exam_rows(exam_rows)
+    assert len(exams) == 2
+    assert all(isinstance(e, ParsedExam) for e in exams)
+
+    gk = exams[0]
+    assert gk.course_code == "EE2407"
+    assert gk.subject_name == "Nguyên lý Tự luận"
+    assert gk.group_section == "CC01_A_Ktr"
+    assert gk.exact_date == "2026-10-12"
+    assert gk.exam_type == "GK"
+    assert gk.campus == "BK-CS1"
+    assert gk.room == "C5-401"
+    assert gk.iso_weekday == 1
+    assert gk.iso_week == 42
+    assert gk.start_time == "09:00"
+    assert gk.end_time == "09:50"
+    assert gk.duration_minutes == 50
+
+    ck = exams[1]
+    assert ck.course_code == "MT1019"
+    assert ck.subject_name == "Giải tích 1 (CT Tiên tiến)"
+    assert ck.exact_date == "2027-01-04"
+    assert ck.exam_type == "CK"
+    assert ck.campus == "BK-CS1"
+    assert ck.room == "B4-305"
+    assert ck.iso_weekday == 1
+    assert ck.iso_week == 1
+    assert ck.start_time == "15:30"
+    assert ck.end_time == "17:10"
+
+
+def test_class_color_palette_excludes_red():
+    assert EXAM_COLOR_HEX == "#D32F2F"
+    for hex_color in SUBJECT_COLOR_PALETTE:
+        cleaned = hex_color.lstrip("#")
+        r = int(cleaned[0:2], 16)
+        g = int(cleaned[2:4], 16)
+        b = int(cleaned[4:6], 16)
+        # No red or rose/pink-red tones (where red dominates green & blue)
+        assert not (r > 180 and r > g * 1.6 and r > b * 1.4), (
+            f"Unexpected red shade in class palette: {hex_color}"
+        )

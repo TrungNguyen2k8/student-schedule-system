@@ -6,17 +6,24 @@ import os
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Callable
+from typing import Any, Callable
 
 from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.models import Schedule, SyncLog, User, utc_now
-from app.scraper.mybk_scraper import fetch_mybk_schedule_rows
-from app.scraper.parser import ParsedCourse, parse_mybk_rows, subject_color_hex
+from app.scraper.mybk_scraper import fetch_mybk_schedules_and_exams
+from app.scraper.parser import (
+    EXAM_COLOR_HEX,
+    ParsedCourse,
+    ParsedExam,
+    parse_mybk_exam_rows,
+    parse_mybk_rows,
+    subject_color_hex,
+)
 from app.security import decrypt_secret
 
-ScraperCallable = Callable[[str, str, str | None], tuple[str, list[list]]]
+ScraperCallable = Callable[..., tuple[Any, ...]]
 
 
 @dataclass
@@ -29,8 +36,12 @@ class SnapshotSyncResult:
     error: str | None = None
 
 
-def build_canonical_snapshot(semester: str, courses: list[ParsedCourse]) -> dict:
-    """Build a deterministically sorted canonical dict for snapshot hashing and diffing."""
+def build_canonical_snapshot(
+    semester: str,
+    courses: list[ParsedCourse],
+    exams: list[ParsedExam] | None = None,
+) -> dict:
+    """Build a deterministically sorted canonical dict covering classes and exams for diffing."""
     normalized_courses = [
         {
             "semester": c.semester,
@@ -64,9 +75,42 @@ def build_canonical_snapshot(semester: str, courses: list[ParsedCourse]) -> dict
         )
     )
 
+    normalized_exams = [
+        {
+            "semester": e.semester,
+            "course_code": e.course_code,
+            "subject_name": e.subject_name,
+            "group_section": e.group_section,
+            "exact_date": e.exact_date,
+            "exam_type": e.exam_type,
+            "campus": e.campus,
+            "room": e.room,
+            "iso_weekday": int(e.iso_weekday),
+            "iso_week": int(e.iso_week),
+            "start_time": e.start_time,
+            "end_time": e.end_time,
+            "duration_minutes": int(e.duration_minutes),
+            "last_updated": e.last_updated,
+        }
+        for e in (exams or [])
+    ]
+
+    normalized_exams.sort(
+        key=lambda item: (
+            item["semester"],
+            item["exact_date"],
+            item["start_time"],
+            item["course_code"],
+            item["exam_type"],
+            item["group_section"],
+            item["room"],
+        )
+    )
+
     return {
         "semester": semester,
         "courses": normalized_courses,
+        "exams": normalized_exams,
     }
 
 
@@ -95,7 +139,7 @@ def sync_user_from_mybk(
     snapshots_dir: Path | None = None,
     scraper_fn: ScraperCallable | None = None,
 ) -> SnapshotSyncResult:
-    """Scrape MyBK, compare canonical JSON snapshot, and update mybk schedules on diff."""
+    """Scrape MyBK classes + exams, diff canonical JSON snapshot, and update DB on changes."""
     target_dir = Path(snapshots_dir) if snapshots_dir is not None else Path(settings.SNAPSHOTS_DIR)
     target_dir.mkdir(parents=True, exist_ok=True)
     snapshot_path = target_dir / f"schedules_{user.id}.json"
@@ -105,20 +149,29 @@ def sync_user_from_mybk(
             if not user.hcmut_username or not user.hcmut_password_enc:
                 raise ValueError("HCMUT credentials are not linked for this user.")
             decrypted_password = decrypt_secret(user.hcmut_password_enc)
-            fn = fetch_mybk_schedule_rows
+            fn = fetch_mybk_schedules_and_exams
         else:
             decrypted_password = (
                 decrypt_secret(user.hcmut_password_enc) if user.hcmut_password_enc else ""
             )
             fn = scraper_fn
 
-        resolved_semester, raw_rows = fn(
+        scraped = fn(
             user.hcmut_username or "",
             decrypted_password,
             user.hcmut_semester,
         )
-        courses = parse_mybk_rows(raw_rows)
-        canonical = build_canonical_snapshot(resolved_semester or "", courses)
+        if len(scraped) == 3:
+            resolved_semester, raw_class_rows, raw_exam_rows = scraped
+        elif len(scraped) == 2:
+            resolved_semester, raw_class_rows = scraped
+            raw_exam_rows = []
+        else:
+            raise ValueError("Scraper returned unexpected tuple shape.")
+
+        courses = parse_mybk_rows(raw_class_rows)
+        exams = parse_mybk_exam_rows(raw_exam_rows)
+        canonical = build_canonical_snapshot(resolved_semester or "", courses, exams)
         canonical_json = json.dumps(canonical, sort_keys=True, ensure_ascii=False, indent=2)
         snapshot_hash = hashlib.sha256(canonical_json.encode("utf-8")).hexdigest()
 
@@ -142,9 +195,9 @@ def sync_user_from_mybk(
                 .filter(Schedule.user_id == user.id, Schedule.source == "mybk")
                 .all()
             )
-            reminder_prefs: dict[tuple[str, str], tuple[bool, int]] = {}
+            reminder_prefs: dict[tuple[str, str, str], tuple[bool, int]] = {}
             for row in existing_mybk:
-                key = (row.course_code, row.subject_name)
+                key = (row.event_type or "class", row.course_code, row.subject_name)
                 if key not in reminder_prefs or not row.is_deleted:
                     reminder_prefs[key] = (row.reminder_enabled, row.reminder_lead_minutes)
 
@@ -156,7 +209,7 @@ def sync_user_from_mybk(
             color_by_subject: dict[str, str] = {}
             for course in courses:
                 pref_enabled, pref_lead = reminder_prefs.get(
-                    (course.course_code, course.subject_name),
+                    ("class", course.course_code, course.subject_name),
                     (True, 60),
                 )
                 color_hex = subject_color_hex(
@@ -166,6 +219,9 @@ def sync_user_from_mybk(
                     Schedule(
                         user_id=user.id,
                         source="mybk",
+                        event_type="class",
+                        exam_type=None,
+                        exact_date=None,
                         semester=course.semester,
                         course_code=course.course_code,
                         subject_name=course.subject_name,
@@ -186,8 +242,41 @@ def sync_user_from_mybk(
                     )
                 )
 
+            for exam in exams:
+                pref_enabled, pref_lead = reminder_prefs.get(
+                    ("exam", exam.course_code, exam.subject_name),
+                    (True, 60),
+                )
+                db.add(
+                    Schedule(
+                        user_id=user.id,
+                        source="mybk",
+                        event_type="exam",
+                        exam_type=exam.exam_type or None,
+                        exact_date=exam.exact_date,
+                        semester=exam.semester,
+                        course_code=exam.course_code,
+                        subject_name=exam.subject_name,
+                        room=exam.room,
+                        campus=exam.campus,
+                        group_section=exam.group_section,
+                        instructor=exam.instructor,
+                        credits=0.0,
+                        iso_weekday=exam.iso_weekday,
+                        period_range=f"{exam.duration_minutes} min",
+                        start_time=exam.start_time,
+                        end_time=exam.end_time,
+                        specific_weeks_json=json.dumps([exam.iso_week]),
+                        color_hex=EXAM_COLOR_HEX,
+                        reminder_enabled=pref_enabled,
+                        reminder_lead_minutes=pref_lead,
+                        is_deleted=False,
+                    )
+                )
+
             user.schedule_version += 1
 
+        total_events = len(courses) + len(exams)
         user.last_sync_at = utc_now()
         if resolved_semester and not user.hcmut_semester:
             user.hcmut_semester = resolved_semester
@@ -197,7 +286,7 @@ def sync_user_from_mybk(
                 user_id=user.id,
                 snapshot_hash=snapshot_hash,
                 changed=changed,
-                courses_count=len(courses),
+                courses_count=total_events,
                 status="updated" if changed else "unchanged",
                 message=None,
             )
@@ -207,7 +296,7 @@ def sync_user_from_mybk(
 
         return SnapshotSyncResult(
             changed=changed,
-            courses_count=len(courses),
+            courses_count=total_events,
             snapshot_hash=snapshot_hash,
             snapshot_path=str(snapshot_path),
             semester=resolved_semester or None,

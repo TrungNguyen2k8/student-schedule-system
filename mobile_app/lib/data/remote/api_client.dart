@@ -29,20 +29,14 @@ class AuthApiResult {
   final String accessToken;
   final UserSession user;
 
-  const AuthApiResult({
-    required this.accessToken,
-    required this.user,
-  });
+  const AuthApiResult({required this.accessToken, required this.user});
 }
 
 class HcmutLinkApiResult {
   final UserSession user;
   final Map<String, dynamic>? syncResult;
 
-  const HcmutLinkApiResult({
-    required this.user,
-    this.syncResult,
-  });
+  const HcmutLinkApiResult({required this.user, this.syncResult});
 }
 
 class ServerSyncResponse {
@@ -70,11 +64,9 @@ class ApiClient {
   final http.Client _client;
   String _baseUrl;
 
-  ApiClient({
-    http.Client? client,
-    String baseUrl = 'http://10.0.2.2:8000',
-  })  : _client = client ?? http.Client(),
-        _baseUrl = _stripTrailingSlash(baseUrl);
+  ApiClient({http.Client? client, String baseUrl = 'http://10.0.2.2:8000'})
+    : _client = client ?? http.Client(),
+      _baseUrl = _stripTrailingSlash(baseUrl);
 
   String get baseUrl => _baseUrl;
 
@@ -128,8 +120,9 @@ class ApiClient {
   }
 
   dynamic _decodeOrThrow(http.Response response) {
-    final dynamic body =
-        response.body.isNotEmpty ? jsonDecode(response.body) : null;
+    final dynamic body = response.body.isNotEmpty
+        ? jsonDecode(response.body)
+        : null;
     if (response.statusCode >= 200 && response.statusCode < 300) {
       return body;
     }
@@ -220,8 +213,9 @@ class ApiClient {
         body: jsonEncode({
           'hcmut_username': hcmutUsername.trim(),
           'hcmut_password': hcmutPassword,
-          'hcmut_semester':
-              hcmutSemester?.trim().isEmpty == true ? null : hcmutSemester?.trim(),
+          'hcmut_semester': hcmutSemester?.trim().isEmpty == true
+              ? null
+              : hcmutSemester?.trim(),
           'sync_now': syncNow,
         }),
       ),
@@ -254,7 +248,8 @@ class ApiClient {
     String token,
   ) async {
     final res = await _send(
-      () => _client.get(_uri('/api/schedules'), headers: _headers(token: token)),
+      () =>
+          _client.get(_uri('/api/schedules'), headers: _headers(token: token)),
     );
     final data = _decodeOrThrow(res) as Map<String, dynamic>;
     final version = (data['schedule_version'] as int?) ?? 1;

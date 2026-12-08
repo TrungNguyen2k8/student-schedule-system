@@ -10,7 +10,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
 from app.config import settings
-from app.database import Base, SessionLocal, engine
+from app.database import Base, SessionLocal, engine, migrate_sqlite_schema
 from app.models import User
 from app.routers.admin import router as admin_router
 from app.routers.auth import router as auth_router
@@ -44,6 +44,7 @@ def seed_initial_admin() -> None:
 async def lifespan(_app: FastAPI):
     """Initialize SQLite schema and seed the default admin account on startup."""
     Base.metadata.create_all(bind=engine)
+    migrate_sqlite_schema(engine)
     seed_initial_admin()
     yield
 

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Generator
 from pathlib import Path
-from sqlalchemy import create_engine, event
+from sqlalchemy import create_engine, event, text
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
@@ -26,6 +26,34 @@ def configure_sqlite_pragmas(db_engine: Engine) -> None:
         cursor.execute("PRAGMA foreign_keys=ON;")
         cursor.execute("PRAGMA busy_timeout=5000;")
         cursor.close()
+
+
+def migrate_sqlite_schema(db_engine: Engine) -> None:
+    """Ensure newly added columns exist on pre-existing SQLite schedule tables."""
+    if db_engine.dialect.name != "sqlite":
+        return
+
+    with db_engine.begin() as conn:
+        cols = {
+            row[1]
+            for row in conn.execute(text("PRAGMA table_info(schedules)")).fetchall()
+        }
+        if not cols:
+            return
+        if "event_type" not in cols:
+            conn.execute(
+                text(
+                    "ALTER TABLE schedules ADD COLUMN event_type VARCHAR(20) NOT NULL DEFAULT 'class'"
+                )
+            )
+        if "exam_type" not in cols:
+            conn.execute(
+                text("ALTER TABLE schedules ADD COLUMN exam_type VARCHAR(20)")
+            )
+        if "exact_date" not in cols:
+            conn.execute(
+                text("ALTER TABLE schedules ADD COLUMN exact_date VARCHAR(10)")
+            )
 
 
 def create_db_engine(database_url: str) -> Engine:

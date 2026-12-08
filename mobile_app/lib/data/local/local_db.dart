@@ -9,25 +9,25 @@ class LocalDb {
   final String? _dbPathOverride;
   Database? _db;
 
-  LocalDb({
-    DatabaseFactory? databaseFactoryOverride,
-    String? dbPathOverride,
-  })  : _databaseFactoryOverride = databaseFactoryOverride,
-        _dbPathOverride = dbPathOverride;
+  LocalDb({DatabaseFactory? databaseFactoryOverride, String? dbPathOverride})
+    : _databaseFactoryOverride = databaseFactoryOverride,
+      _dbPathOverride = dbPathOverride;
 
   Future<Database> get database async {
     if (_db != null && _db!.isOpen) {
       return _db!;
     }
     final factory = _databaseFactoryOverride ?? databaseFactory;
-    final path = _dbPathOverride ??
+    final path =
+        _dbPathOverride ??
         p.join(await getDatabasesPath(), 'student_schedule_v1.db');
 
     _db = await factory.openDatabase(
       path,
       options: OpenDatabaseOptions(
-        version: 1,
+        version: 2,
         onCreate: _onCreate,
+        onUpgrade: _onUpgrade,
       ),
     );
     return _db!;
@@ -39,6 +39,9 @@ class LocalDb {
         id TEXT NOT NULL,
         user_email TEXT NOT NULL,
         source TEXT NOT NULL,
+        event_type TEXT NOT NULL DEFAULT 'class',
+        exam_type TEXT,
+        exact_date TEXT,
         semester TEXT NOT NULL,
         course_code TEXT NOT NULL,
         subject_name TEXT NOT NULL,
@@ -85,6 +88,28 @@ class LocalDb {
         last_sync_at TEXT
       )
     ''');
+  }
+
+  Future<void> _onUpgrade(Database db, int oldVersion, int newVersion) async {
+    if (oldVersion < 2) {
+      final colsInfo = await db.rawQuery('PRAGMA table_info(local_schedules)');
+      final cols = colsInfo.map((r) => (r['name'] ?? '').toString()).toSet();
+      if (!cols.contains('event_type')) {
+        await db.execute(
+          "ALTER TABLE local_schedules ADD COLUMN event_type TEXT NOT NULL DEFAULT 'class'",
+        );
+      }
+      if (!cols.contains('exam_type')) {
+        await db.execute(
+          'ALTER TABLE local_schedules ADD COLUMN exam_type TEXT',
+        );
+      }
+      if (!cols.contains('exact_date')) {
+        await db.execute(
+          'ALTER TABLE local_schedules ADD COLUMN exact_date TEXT',
+        );
+      }
+    }
   }
 
   String _normEmail(String email) => email.trim().toLowerCase();
@@ -291,15 +316,11 @@ class LocalDb {
   }) async {
     final db = await database;
     final norm = _normEmail(userEmail);
-    await db.insert(
-      'sync_meta',
-      {
-        'user_email': norm,
-        'schedule_version': version,
-        'last_sync_at': lastSyncAt?.toIso8601String(),
-      },
-      conflictAlgorithm: ConflictAlgorithm.replace,
-    );
+    await db.insert('sync_meta', {
+      'user_email': norm,
+      'schedule_version': version,
+      'last_sync_at': lastSyncAt?.toIso8601String(),
+    }, conflictAlgorithm: ConflictAlgorithm.replace);
   }
 
   Future<void> close() async {

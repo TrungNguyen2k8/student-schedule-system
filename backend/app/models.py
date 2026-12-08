@@ -77,6 +77,9 @@ class Schedule(Base):
         Integer, ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False
     )
     source: Mapped[str] = mapped_column(String(30), default="manual", nullable=False)
+    event_type: Mapped[str] = mapped_column(String(20), default="class", nullable=False)
+    exam_type: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    exact_date: Mapped[str | None] = mapped_column(String(10), nullable=True)
     semester: Mapped[str] = mapped_column(String(20), default="", nullable=False)
     course_code: Mapped[str] = mapped_column(String(50), default="", nullable=False)
     subject_name: Mapped[str] = mapped_column(String(255), nullable=False)

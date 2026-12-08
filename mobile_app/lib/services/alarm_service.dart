@@ -51,7 +51,7 @@ class AlarmService {
   final MethodChannel _channel;
 
   AlarmService({MethodChannel? channel})
-      : _channel = channel ?? const MethodChannel(channelName);
+    : _channel = channel ?? const MethodChannel(channelName);
 
   /// Generates a deterministic positive integer ID in [1, 100_000_000]
   /// from (scheduleId, week) so Tier 1/Tier 2/Ack request codes never overflow.
@@ -79,7 +79,8 @@ class AlarmService {
     for (final item in schedules) {
       if (item.isDeleted) continue;
 
-      final pref = prefs[item.subjectKey] ??
+      final pref =
+          prefs[item.subjectKey] ??
           prefs[item.courseCode] ??
           prefs[item.subjectName];
       final enabled = pref?.enabled ?? item.reminderEnabled;
@@ -108,7 +109,7 @@ class AlarmService {
             alarmId: deterministicAlarmId(item.id, session.week),
             scheduleId: item.id,
             week: session.week,
-            subjectName: item.subjectName,
+            subjectName: session.displayTitle,
             courseCode: item.courseCode,
             room: item.room,
             classTimeText: '${item.startTime} - ${item.endTime}',

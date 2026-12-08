@@ -85,5 +85,9 @@
   "syncFailed": "Đồng bộ thất bại: {error}",
   "semester": "Học Kỳ",
   "weeksLabel": "Tuần học",
-  "timeLabel": "Thời gian"
+  "timeLabel": "Thời gian",
+  "examTypeLabel": "Loại Thi",
+  "examDateLabel": "Ngày Thi",
+  "examMidterm": "Giữa kỳ (GK)",
+  "examFinal": "Cuối kỳ (CK)"
 }

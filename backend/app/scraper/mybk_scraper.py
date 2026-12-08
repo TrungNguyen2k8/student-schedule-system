@@ -8,6 +8,7 @@ from playwright.sync_api import TimeoutError as PlaywrightTimeoutError, sync_pla
 
 URL_LOGIN = "https://sso.hcmut.edu.vn/cas/login?service=https%3A%2F%2Fmybk.hcmut.edu.vn%2Fapp%2Flogin%2Fcas"
 URL_TARGET = "https://mybk.hcmut.edu.vn/app/he-thong-quan-ly/sinh-vien/tkb"
+URL_EXAM_TARGET = "https://mybk.hcmut.edu.vn/app/he-thong-quan-ly/sinh-vien/lich-thi"
 
 SELECTOR_USER_INPUT = "#username"
 SELECTOR_PASS_INPUT = "#password"
@@ -17,10 +18,17 @@ TABLE_ID = "tblStudentSchedule"
 NEXT_BTN_ID = "#tblStudentSchedule_next"
 
 
-def extract_raw_table_html(page_content: str, table_id: str = TABLE_ID) -> str:
-    """Extract the exact <table>...</table> HTML block matching table_id."""
+def extract_raw_table_html(page_content: str, table_id: str | None = TABLE_ID) -> str:
+    """Extract the exact <table>...</table> HTML block matching table_id or first DataTable."""
     soup = BeautifulSoup(page_content, "html.parser")
-    table = soup.find("table", id=table_id)
+    if table_id:
+        table = soup.find("table", id=table_id)
+        if table:
+            return str(table)
+    table = soup.find("table", class_=re.compile(r"\bdataTable\b"))
+    if table:
+        return str(table)
+    table = soup.find("table")
     return str(table) if table else ""
 
 
@@ -70,33 +78,54 @@ def normalize_semester_label(label: str) -> str:
     return ""
 
 
-def scrape_schedule_pages(page) -> list[str]:
-    """Iterate DataTables pagination and collect all schedule table HTML pages."""
+def _find_next_button(page, active_table_id: str | None):
+    """Locate the DataTables Next button element (<li> or <a>)."""
+    candidates = []
+    if active_table_id:
+        candidates.append(f"#{active_table_id}_next")
+    candidates.extend([
+        NEXT_BTN_ID,
+        ".dataTables_paginate li.next",
+        ".dataTables_paginate a.paginate_button.next",
+    ])
+    for selector in candidates:
+        el = page.query_selector(selector)
+        if el:
+            return el
+    return None
+
+
+def scrape_schedule_pages(page, preferred_table_id: str | None = TABLE_ID) -> list[str]:
+    """Iterate DataTables pagination and collect all table HTML pages."""
     all_tables_html: list[str] = []
+    table_selector = f"#{preferred_table_id}" if preferred_table_id else "table.dataTable, table"
 
     while True:
         try:
-            page.wait_for_selector(f"#{TABLE_ID}", timeout=10000)
+            page.wait_for_selector(table_selector, timeout=10000)
         except PlaywrightTimeoutError:
             break
 
+        active_table_id = preferred_table_id
+        if not active_table_id:
+            table_el = page.query_selector("table.dataTable") or page.query_selector("table")
+            if table_el:
+                active_table_id = table_el.get_attribute("id") or None
+
         page_html = page.content()
-        table_html = extract_raw_table_html(page_html, TABLE_ID)
+        table_html = extract_raw_table_html(page_html, active_table_id)
         if table_html:
             all_tables_html.append(table_html)
 
-        next_li = page.query_selector(NEXT_BTN_ID)
-        if not next_li:
+        next_el = _find_next_button(page, active_table_id)
+        if not next_el:
             break
 
-        classes_str = next_li.get_attribute("class") or ""
+        classes_str = next_el.get_attribute("class") or ""
         if "disabled" in classes_str.split():
             break
 
-        next_anchor = next_li.query_selector("a")
-        if not next_anchor:
-            break
-
+        next_anchor = next_el.query_selector("a") or next_el
         next_anchor.click()
         time.sleep(1)
         page.wait_for_load_state("networkidle")
@@ -104,12 +133,70 @@ def scrape_schedule_pages(page) -> list[str]:
     return all_tables_html
 
 
-def fetch_mybk_schedule_rows(
+def _select_semester_on_page(page, semester: str | None) -> str | None:
+    """Open the Select2 semester dropdown on the current page and pick the target semester."""
+    page.wait_for_selector(".select2-selection", timeout=15000)
+    page.click(".select2-selection")
+    page.wait_for_selector("ul.select2-results__options", timeout=10000)
+
+    options = [
+        opt.strip()
+        for opt in page.locator("li.select2-results__option").all_inner_texts()
+        if opt.strip()
+    ]
+    if not options:
+        return None
+
+    requested = semester.strip() if semester else ""
+    matching_index: int | None = None
+    if requested:
+        matching_index = next(
+            (
+                idx
+                for idx, label in enumerate(options)
+                if normalize_semester_label(label) == requested or requested in label
+            ),
+            None,
+        )
+    else:
+        matching_index = next(
+            (
+                idx
+                for idx, label in enumerate(options)
+                if "hiện hành" in label.casefold()
+            ),
+            None,
+        )
+        if matching_index is None:
+            matching_index = next(
+                (
+                    idx
+                    for idx, label in enumerate(options)
+                    if re.match(r"^\d{5}\s*-", label)
+                ),
+                None,
+            )
+
+    if matching_index is None:
+        # Close dropdown cleanly if no match
+        page.keyboard.press("Escape")
+        return None
+
+    selected_label = options[matching_index]
+    resolved_semester = (
+        normalize_semester_label(selected_label) or requested or selected_label
+    )
+    page.locator("li.select2-results__option").nth(matching_index).click()
+    page.wait_for_load_state("networkidle")
+    return resolved_semester
+
+
+def fetch_mybk_schedules_and_exams(
     username: str,
     password: str,
     semester: str | None = None,
-) -> tuple[str, list[list]]:
-    """Log in to HCMUT CAS/MyBK via Playwright headless Chromium and scrape schedule rows."""
+) -> tuple[str, list[list], list[list]]:
+    """Log in once via Playwright Chromium and scrape both class (`tkb`) and exam (`lich-thi`) tables."""
     if not username or not password:
         raise ValueError("HCMUT username and password are required.")
 
@@ -127,65 +214,47 @@ def fetch_mybk_schedule_rows(
             if "sso.hcmut.edu.vn/cas/login" in page.url:
                 raise RuntimeError("HCMUT CAS login failed. Check username or password.")
 
+            # 1. Scrape class timetable (tkb)
             page.goto(URL_TARGET, wait_until="networkidle")
-            page.wait_for_selector(".select2-selection", timeout=15000)
-            page.click(".select2-selection")
-            page.wait_for_selector("ul.select2-results__options", timeout=10000)
-
-            options = [
-                opt.strip()
-                for opt in page.locator("li.select2-results__option").all_inner_texts()
-                if opt.strip()
-            ]
-            if not options:
-                raise RuntimeError("Could not retrieve semester list from MyBK.")
-
-            requested = semester.strip() if semester else ""
-            matching_index: int | None = None
-            if requested:
-                matching_index = next(
-                    (
-                        idx
-                        for idx, label in enumerate(options)
-                        if normalize_semester_label(label) == requested or requested in label
-                    ),
-                    None,
-                )
-            else:
-                matching_index = next(
-                    (
-                        idx
-                        for idx, label in enumerate(options)
-                        if "hiện hành" in label.casefold()
-                    ),
-                    None,
-                )
-                if matching_index is None:
-                    matching_index = next(
-                        (
-                            idx
-                            for idx, label in enumerate(options)
-                            if re.match(r"^\d{5}\s*-", label)
-                        ),
-                        None,
-                    )
-
-            if matching_index is None:
+            resolved_semester = _select_semester_on_page(page, semester)
+            if resolved_semester is None:
                 raise RuntimeError(
-                    f"Requested semester '{requested or 'current'}' not found in MyBK options."
+                    f"Requested semester '{semester or 'current'}' not found in MyBK options."
                 )
 
-            selected_label = options[matching_index]
-            resolved_semester = normalize_semester_label(selected_label) or requested or selected_label
-
-            page.locator("li.select2-results__option").nth(matching_index).click()
-            page.wait_for_load_state("networkidle")
-
-            all_tables_html = scrape_schedule_pages(page)
-            if not all_tables_html:
+            all_class_tables = scrape_schedule_pages(page, preferred_table_id=TABLE_ID)
+            if not all_class_tables:
                 raise RuntimeError("No schedule table data found on MyBK.")
+            class_rows = parse_table_to_clean_data(all_class_tables)
 
-            rows = parse_table_to_clean_data(all_tables_html)
-            return resolved_semester, rows
+            # 2. Reuse authenticated session to scrape exam schedule (lich-thi)
+            exam_rows: list[list] = []
+            try:
+                page.goto(URL_EXAM_TARGET, wait_until="networkidle")
+                try:
+                    _select_semester_on_page(page, resolved_semester)
+                except PlaywrightTimeoutError:
+                    # Some pages pre-load the active semester without Select2
+                    pass
+                all_exam_tables = scrape_schedule_pages(page, preferred_table_id=None)
+                if all_exam_tables:
+                    exam_rows = parse_table_to_clean_data(all_exam_tables)
+            except Exception:
+                # Exam schedule page may be empty/unavailable early in a semester; keep class sync working
+                exam_rows = []
+
+            return resolved_semester, class_rows, exam_rows
         finally:
             browser.close()
+
+
+def fetch_mybk_schedule_rows(
+    username: str,
+    password: str,
+    semester: str | None = None,
+) -> tuple[str, list[list]]:
+    """Backwards-compatible wrapper returning (resolved_semester, class_rows)."""
+    resolved_semester, class_rows, _ = fetch_mybk_schedules_and_exams(
+        username, password, semester
+    )
+    return resolved_semester, class_rows

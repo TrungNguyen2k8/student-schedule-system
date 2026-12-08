@@ -1,10 +1,14 @@
 import 'dart:convert';
 
+import 'package:student_schedule_app/core/theme/app_theme.dart';
 import 'package:student_schedule_app/core/utils/iso_calendar.dart';
 
 class ScheduleItem {
   final String id;
   final String source; // 'mybk' | 'manual' | 'admin_import'
+  final String eventType; // 'class' | 'exam'
+  final String? examType; // 'GK' | 'CK' | null
+  final String? exactDate; // 'YYYY-MM-DD' | null
   final String semester;
   final String courseCode;
   final String subjectName;
@@ -28,6 +32,9 @@ class ScheduleItem {
   const ScheduleItem({
     required this.id,
     this.source = 'manual',
+    this.eventType = 'class',
+    this.examType,
+    this.exactDate,
     this.semester = '',
     this.courseCode = '',
     required this.subjectName,
@@ -49,6 +56,18 @@ class ScheduleItem {
     required this.updatedAt,
   });
 
+  bool get isExam => eventType == 'exam';
+
+  String get displayTitle {
+    final badge = examType?.trim().toUpperCase();
+    if (isExam && badge != null && badge.isNotEmpty) {
+      return '[$badge] $subjectName';
+    }
+    return subjectName;
+  }
+
+  String get effectiveColorHex => isExam ? AppTheme.examColorHex : colorHex;
+
   static String buildSubjectKey(String courseCode, String subjectName) {
     final code = courseCode.trim().toUpperCase();
     final name = subjectName.trim();
@@ -58,11 +77,19 @@ class ScheduleItem {
     return name;
   }
 
-  String get subjectKey => buildSubjectKey(courseCode, subjectName);
+  String get subjectKey {
+    final base = buildSubjectKey(courseCode, subjectName);
+    return isExam ? 'EXAM::$base' : base;
+  }
 
   ScheduleItem copyWith({
     String? id,
     String? source,
+    String? eventType,
+    String? examType,
+    bool clearExamType = false,
+    String? exactDate,
+    bool clearExactDate = false,
     String? semester,
     String? courseCode,
     String? subjectName,
@@ -86,6 +113,9 @@ class ScheduleItem {
     return ScheduleItem(
       id: id ?? this.id,
       source: source ?? this.source,
+      eventType: eventType ?? this.eventType,
+      examType: clearExamType ? null : (examType ?? this.examType),
+      exactDate: clearExactDate ? null : (exactDate ?? this.exactDate),
       semester: semester ?? this.semester,
       courseCode: courseCode ?? this.courseCode,
       subjectName: subjectName ?? this.subjectName,
@@ -116,6 +146,41 @@ class ScheduleItem {
     final startMinute = startMin % 60;
     final endHour = endMin ~/ 60;
     final endMinute = endMin % 60;
+
+    final rawExact = exactDate?.trim();
+    if (rawExact != null && rawExact.isNotEmpty) {
+      final parsedExact = DateTime.tryParse(rawExact);
+      if (parsedExact != null) {
+        final date = DateTime(
+          parsedExact.year,
+          parsedExact.month,
+          parsedExact.day,
+        );
+        final isoDate = IsoCalendar.toIsoWeekDate(date);
+        return [
+          SessionInstance(
+            schedule: this,
+            week: specificWeeks.first,
+            isoYear: isoDate.isoYear,
+            date: date,
+            startDateTime: DateTime(
+              date.year,
+              date.month,
+              date.day,
+              startHour,
+              startMinute,
+            ),
+            endDateTime: DateTime(
+              date.year,
+              date.month,
+              date.day,
+              endHour,
+              endMinute,
+            ),
+          ),
+        ];
+      }
+    }
 
     final instances = <SessionInstance>[];
     for (final week in specificWeeks) {
@@ -161,10 +226,17 @@ class ScheduleItem {
         }
       }
     }
+    final eventType = (json['event_type'] ?? 'class').toString() == 'exam'
+        ? 'exam'
+        : 'class';
+    final rawColor = (json['color_hex'] ?? '#3B82F6').toString();
 
     return ScheduleItem(
       id: (json['id'] ?? '').toString(),
       source: (json['source'] ?? 'manual').toString(),
+      eventType: eventType,
+      examType: json['exam_type']?.toString(),
+      exactDate: json['exact_date']?.toString(),
       semester: (json['semester'] ?? '').toString(),
       courseCode: (json['course_code'] ?? '').toString(),
       subjectName: (json['subject_name'] ?? '').toString(),
@@ -182,14 +254,14 @@ class ScheduleItem {
       startTime: (json['start_time'] ?? '07:00').toString(),
       endTime: (json['end_time'] ?? '08:00').toString(),
       specificWeeks: weeks,
-      colorHex: (json['color_hex'] ?? '#3B82F6').toString(),
+      colorHex: eventType == 'exam' ? AppTheme.examColorHex : rawColor,
       reminderEnabled: json['reminder_enabled'] == null
           ? true
           : (json['reminder_enabled'] == true || json['reminder_enabled'] == 1),
       reminderLeadMinutes: (json['reminder_lead_minutes'] is int)
           ? json['reminder_lead_minutes'] as int
           : int.tryParse((json['reminder_lead_minutes'] ?? '60').toString()) ??
-              60,
+                60,
       isDeleted: json['is_deleted'] == true || json['is_deleted'] == 1,
       dirty: json['dirty'] == true || json['dirty'] == 1,
       updatedAt: json['updated_at'] != null
@@ -202,6 +274,9 @@ class ScheduleItem {
     return {
       'id': id,
       'source': source,
+      'event_type': eventType,
+      'exam_type': examType,
+      'exact_date': exactDate,
       'semester': semester,
       'course_code': courseCode,
       'subject_name': subjectName,
@@ -215,7 +290,7 @@ class ScheduleItem {
       'start_time': startTime,
       'end_time': endTime,
       'specific_weeks': specificWeeks,
-      'color_hex': colorHex,
+      'color_hex': effectiveColorHex,
       'reminder_enabled': reminderEnabled,
       'reminder_lead_minutes': reminderLeadMinutes,
       'is_deleted': isDeleted,
@@ -229,10 +304,17 @@ class ScheduleItem {
         .map((e) => e is int ? e : int.tryParse(e.toString()) ?? 0)
         .where((w) => w >= 1 && w <= 53)
         .toList();
+    final eventType = (row['event_type'] ?? 'class').toString() == 'exam'
+        ? 'exam'
+        : 'class';
+    final rawColor = (row['color_hex'] ?? '#3B82F6').toString();
 
     return ScheduleItem(
       id: (row['id'] ?? '').toString(),
       source: (row['source'] ?? 'manual').toString(),
+      eventType: eventType,
+      examType: row['exam_type']?.toString(),
+      exactDate: row['exact_date']?.toString(),
       semester: (row['semester'] ?? '').toString(),
       courseCode: (row['course_code'] ?? '').toString(),
       subjectName: (row['subject_name'] ?? '').toString(),
@@ -248,12 +330,13 @@ class ScheduleItem {
       startTime: (row['start_time'] ?? '07:00').toString(),
       endTime: (row['end_time'] ?? '08:00').toString(),
       specificWeeks: weeks,
-      colorHex: (row['color_hex'] ?? '#3B82F6').toString(),
+      colorHex: eventType == 'exam' ? AppTheme.examColorHex : rawColor,
       reminderEnabled: ((row['reminder_enabled'] as int?) ?? 1) == 1,
       reminderLeadMinutes: (row['reminder_lead_minutes'] as int?) ?? 60,
       isDeleted: ((row['is_deleted'] as int?) ?? 0) == 1,
       dirty: ((row['dirty'] as int?) ?? 0) == 1,
-      updatedAt: DateTime.tryParse((row['updated_at'] ?? '').toString()) ??
+      updatedAt:
+          DateTime.tryParse((row['updated_at'] ?? '').toString()) ??
           DateTime.now(),
     );
   }
@@ -263,6 +346,9 @@ class ScheduleItem {
       'id': id,
       'user_email': userEmail.trim().toLowerCase(),
       'source': source,
+      'event_type': eventType,
+      'exam_type': examType,
+      'exact_date': exactDate,
       'semester': semester,
       'course_code': courseCode,
       'subject_name': subjectName,
@@ -276,7 +362,7 @@ class ScheduleItem {
       'start_time': startTime,
       'end_time': endTime,
       'specific_weeks_json': jsonEncode(specificWeeks),
-      'color_hex': colorHex,
+      'color_hex': effectiveColorHex,
       'reminder_enabled': reminderEnabled ? 1 : 0,
       'reminder_lead_minutes': reminderLeadMinutes,
       'is_deleted': isDeleted ? 1 : 0,
@@ -304,7 +390,12 @@ class SessionInstance {
   });
 
   String get id => schedule.id;
+  String get eventType => schedule.eventType;
+  String? get examType => schedule.examType;
+  String? get exactDate => schedule.exactDate;
+  bool get isExam => schedule.isExam;
   String get subjectName => schedule.subjectName;
+  String get displayTitle => schedule.displayTitle;
   String get courseCode => schedule.courseCode;
   String get room => schedule.room;
   String get campus => schedule.campus;
@@ -314,7 +405,8 @@ class SessionInstance {
   int get isoWeekday => schedule.isoWeekday;
   String get startTime => schedule.startTime;
   String get endTime => schedule.endTime;
-  String get colorHex => schedule.colorHex;
+  String get colorHex => schedule.effectiveColorHex;
+  String get effectiveColorHex => schedule.effectiveColorHex;
   String get subjectKey => schedule.subjectKey;
 
   int get startMinutes => IsoCalendar.parseMinutes(schedule.startTime);

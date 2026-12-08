@@ -324,7 +324,7 @@ class DayWeekGrid extends StatelessWidget {
           _gutterWidth + dayIndex * colWidth + p.column * subColWidth + 1.5;
       final cardWidth = math.max(16.0, subColWidth - 3.0);
 
-      final baseColor = AppTheme.parseHexColor(p.session.colorHex);
+      final baseColor = AppTheme.parseHexColor(p.session.effectiveColorHex);
       final isUpcoming = p.session.isStartingWithinHour(now);
 
       widgets.add(
@@ -452,18 +452,23 @@ class _SessionGridCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
-    final bgColor = baseColor.withValues(alpha: isDark ? 0.30 : 0.18);
+    final bgColor = baseColor.withValues(
+      alpha: session.isExam ? (isDark ? 0.42 : 0.24) : (isDark ? 0.30 : 0.18),
+    );
     final borderColor = isUpcoming ? highlightColor : baseColor;
 
     return Semantics(
       label: isUpcoming
-          ? 'upcoming_${session.subjectName}'
-          : session.subjectName,
+          ? 'upcoming_${session.displayTitle}'
+          : session.displayTitle,
       child: Material(
         color: bgColor,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(8),
-          side: BorderSide(color: borderColor, width: isUpcoming ? 2.5 : 1.0),
+          side: BorderSide(
+            color: borderColor,
+            width: isUpcoming ? 2.5 : (session.isExam ? 1.5 : 1.0),
+          ),
         ),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
@@ -489,7 +494,7 @@ class _SessionGridCard extends StatelessWidget {
               children: [
                 Flexible(
                   child: Text(
-                    session.subjectName,
+                    session.displayTitle,
                     maxLines: isCompactWeek ? 2 : 3,
                     overflow: TextOverflow.ellipsis,
                     style:

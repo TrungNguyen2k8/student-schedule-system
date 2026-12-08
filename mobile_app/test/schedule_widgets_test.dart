@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
+import 'package:student_schedule_app/core/theme/app_theme.dart';
 import 'package:student_schedule_app/data/models/schedule_item.dart';
 import 'package:student_schedule_app/data/models/user_session.dart';
 import 'package:student_schedule_app/l10n/app_localizations.dart';
@@ -188,6 +189,87 @@ void main() {
         expect(find.text(', 04/01/2027'), findsOneWidget);
         expect(find.byKey(const Key('upcoming_banner')), findsOneWidget);
         expect(find.text('trong 20 phút'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'Exam events: red #D32F2F color, [GK] prefix, non-red class palette, detail modal, delete & 5s Undo',
+      (tester) async {
+        expect(AppTheme.examColorHex, '#D32F2F');
+        for (final color in AppTheme.coursePalette) {
+          final argb = color.toARGB32();
+          final r = (argb >> 16) & 0xFF;
+          final g = (argb >> 8) & 0xFF;
+          final b = argb & 0xFF;
+          expect(r > 180 && r > g * 1.6 && r > b * 1.4, isFalse);
+        }
+
+        final now = DateTime(2027, 1, 4, 8, 30, 0);
+        final exam = ScheduleItem(
+          id: 'exam-1',
+          source: 'mybk',
+          eventType: 'exam',
+          examType: 'GK',
+          exactDate: '2027-01-04',
+          semester: '20261',
+          courseCode: 'EE2407',
+          subjectName: 'Nguyên lý Tự luận',
+          room: 'C5-401',
+          campus: 'BK-CS1',
+          groupSection: 'CC01_A_Ktr',
+          isoWeekday: 1,
+          periodRange: '50 min',
+          startTime: '09:00',
+          endTime: '09:50',
+          specificWeeks: const [1],
+          colorHex: '#D32F2F',
+          updatedAt: now,
+        );
+
+        final provider = ScheduleProvider(
+          session: _dummySession(),
+          initialSchedules: [exam],
+          now: now,
+          focusedDate: DateTime(2027, 1, 4),
+          enableClockTimer: false,
+        );
+
+        await tester.pumpWidget(
+          _buildTestHarness(provider: provider, locale: const Locale('en')),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.byKey(const Key('upcoming_banner')), findsOneWidget);
+        expect(find.text('[GK] Nguyên lý Tự luận'), findsNWidgets(2));
+        expect(find.text('C5-401'), findsNWidgets(2));
+        expect(find.text('in 30 minutes'), findsOneWidget);
+
+        final cardFinder = find.byKey(const ValueKey('session_card_exam-1_1'));
+        expect(cardFinder, findsOneWidget);
+        await tester.ensureVisible(cardFinder);
+        await tester.tap(cardFinder);
+        await tester.pumpAndSettle();
+
+        expect(find.text('Midterm (GK)'), findsOneWidget);
+        expect(find.text('04/01/2027'), findsOneWidget);
+
+        await tester.tap(find.byKey(const Key('course_detail_delete')));
+        await tester.pumpAndSettle();
+        expect(find.text('Are you sure?'), findsOneWidget);
+        await tester.tap(find.byKey(const Key('delete_confirm_yes')));
+        await tester.pumpAndSettle();
+
+        expect(
+          find.byKey(const ValueKey('session_card_exam-1_1')),
+          findsNothing,
+        );
+        expect(find.text('Undo'), findsOneWidget);
+        await tester.tap(find.text('Undo'));
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('session_card_exam-1_1')),
+          findsOneWidget,
+        );
       },
     );
   });

@@ -30,9 +30,9 @@ class SyncService {
     required LocalDb localDb,
     required ApiClient apiClient,
     required SecureAuthStore authStore,
-  })  : _localDb = localDb,
-        _apiClient = apiClient,
-        _authStore = authStore;
+  }) : _localDb = localDb,
+       _apiClient = apiClient,
+       _authStore = authStore;
 
   Future<SyncOutcome> syncWithServer(
     String userEmail, {
@@ -58,10 +58,7 @@ class SyncService {
       final dirtyItems = await _localDb.getDirtySchedules(userEmail);
       final dirtyChanges = dirtyItems.map((item) {
         if (item.isDeleted) {
-          return <String, dynamic>{
-            'id': item.id,
-            'action': 'delete',
-          };
+          return <String, dynamic>{'id': item.id, 'action': 'delete'};
         }
         return <String, dynamic>{
           'id': item.id,

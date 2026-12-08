@@ -116,5 +116,42 @@ void main() {
       expect(planned[0].triggerAt.isBefore(planned[1].triggerAt), isTrue);
       expect(planned[1].triggerAt.isBefore(planned[2].triggerAt), isTrue);
     });
+
+    test(
+      'schedules two-tier exam alarm using exactDate and [GK] title prefix',
+      () {
+        final examItem = ScheduleItem(
+          id: 'exam-1',
+          source: 'mybk',
+          eventType: 'exam',
+          examType: 'GK',
+          exactDate: '2027-01-05',
+          semester: '20261',
+          courseCode: 'EE2407',
+          subjectName: 'Nguyên lý Tự luận',
+          room: 'C5-401',
+          isoWeekday: 2,
+          startTime: '09:00',
+          endTime: '09:50',
+          specificWeeks: const [1],
+          colorHex: '#D32F2F',
+          updatedAt: now,
+        );
+
+        final planned = AlarmService.computePlannedAlarms(
+          [examItem],
+          const {},
+          now: now,
+          horizonDays: 14,
+        );
+
+        expect(planned.length, 1);
+        expect(planned.first.subjectName, '[GK] Nguyên lý Tự luận');
+        expect(planned.first.room, 'C5-401');
+        expect(planned.first.classStart, DateTime(2027, 1, 5, 9, 0));
+        expect(planned.first.triggerAt, DateTime(2027, 1, 5, 8, 0));
+        expect(planned.first.leadMinutes, 60);
+      },
+    );
   });
 }
