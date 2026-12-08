@@ -292,4 +292,70 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get examFinal => 'Final (CK)';
+
+  @override
+  String get appUpdates => 'App Updates';
+
+  @override
+  String currentVersionLabel(String version) {
+    return 'Current version: v$version';
+  }
+
+  @override
+  String get checkForUpdates => 'Check for Updates';
+
+  @override
+  String get checkingUpdates => 'Checking for updates...';
+
+  @override
+  String get upToDateMessage => 'You are on the latest version.';
+
+  @override
+  String get noReleasePublished => 'No release APK is published yet.';
+
+  @override
+  String updateAvailableSummary(String version) {
+    return 'Update available: v$version';
+  }
+
+  @override
+  String get updateAvailableTitle => 'New Update Available';
+
+  @override
+  String get downloadingUpdateTitle => 'Downloading Update...';
+
+  @override
+  String get permissionRequiredTitle => 'Permission Required';
+
+  @override
+  String get updateReadyTitle => 'Update Ready to Install';
+
+  @override
+  String get updateErrorTitle => 'Update Error';
+
+  @override
+  String get defaultReleaseNotes =>
+      'Includes the latest improvements and bug fixes.';
+
+  @override
+  String get allowUnknownSourcesHint =>
+      'Enable \"Allow from this source\" in Android Settings, then return to Student Schedule to complete the update.';
+
+  @override
+  String get cancelDownload => 'Cancel Download';
+
+  @override
+  String get later => 'Later';
+
+  @override
+  String get updateNow => 'Update Now';
+
+  @override
+  String get installNow => 'Install Now';
+
+  @override
+  String get allowAndInstall => 'Allow & Install';
+
+  @override
+  String get retry => 'Retry';
 }

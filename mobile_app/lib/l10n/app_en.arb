@@ -115,5 +115,35 @@
   "examTypeLabel": "Exam Type",
   "examDateLabel": "Exam Date",
   "examMidterm": "Midterm (GK)",
-  "examFinal": "Final (CK)"
+  "examFinal": "Final (CK)",
+  "appUpdates": "App Updates",
+  "currentVersionLabel": "Current version: v{version}",
+  "@currentVersionLabel": {
+    "placeholders": {
+      "version": { "type": "String" }
+    }
+  },
+  "checkForUpdates": "Check for Updates",
+  "checkingUpdates": "Checking for updates...",
+  "upToDateMessage": "You are on the latest version.",
+  "noReleasePublished": "No release APK is published yet.",
+  "updateAvailableSummary": "Update available: v{version}",
+  "@updateAvailableSummary": {
+    "placeholders": {
+      "version": { "type": "String" }
+    }
+  },
+  "updateAvailableTitle": "New Update Available",
+  "downloadingUpdateTitle": "Downloading Update...",
+  "permissionRequiredTitle": "Permission Required",
+  "updateReadyTitle": "Update Ready to Install",
+  "updateErrorTitle": "Update Error",
+  "defaultReleaseNotes": "Includes the latest improvements and bug fixes.",
+  "allowUnknownSourcesHint": "Enable \"Allow from this source\" in Android Settings, then return to Student Schedule to complete the update.",
+  "cancelDownload": "Cancel Download",
+  "later": "Later",
+  "updateNow": "Update Now",
+  "installNow": "Install Now",
+  "allowAndInstall": "Allow & Install",
+  "retry": "Retry"
 }

@@ -8,20 +8,34 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
+import java.util.concurrent.CancellationException
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 
 class MainActivity : FlutterActivity() {
 
     companion object {
         private const val CHANNEL_NAME = "com.student.schedule/alarms"
+        private const val UPDATER_CHANNEL_NAME = "com.student.schedule/updater"
+        private const val UPDATER_PROGRESS_CHANNEL_NAME = "com.student.schedule/updater_progress"
         private const val REQ_POST_NOTIFICATIONS = 4101
     }
+
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val updateExecutor = Executors.newSingleThreadExecutor()
+    private val downloadCancelled = AtomicBoolean(false)
+    @Volatile
+    private var progressSink: EventChannel.EventSink? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -100,6 +114,130 @@ class MainActivity : FlutterActivity() {
                     else -> result.notImplemented()
                 }
             }
+
+        EventChannel(flutterEngine.dartExecutor.binaryMessenger, UPDATER_PROGRESS_CHANNEL_NAME)
+            .setStreamHandler(object : EventChannel.StreamHandler {
+                override fun onListen(arguments: Any?, events: EventChannel.EventSink?) {
+                    progressSink = events
+                }
+
+                override fun onCancel(arguments: Any?) {
+                    progressSink = null
+                }
+            })
+
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, UPDATER_CHANNEL_NAME)
+            .setMethodCallHandler { call: MethodCall, result: MethodChannel.Result ->
+                when (call.method) {
+                    "getAppVersion" -> {
+                        result.success(AppUpdateHelper.getVersionName(this))
+                    }
+
+                    "canRequestPackageInstalls" -> {
+                        result.success(AppUpdateHelper.canRequestPackageInstalls(this))
+                    }
+
+                    "openUnknownSourcesSettings" -> {
+                        AppUpdateHelper.openUnknownSourcesSettings(this)
+                        result.success(true)
+                    }
+
+                    "cancelDownload" -> {
+                        downloadCancelled.set(true)
+                        result.success(true)
+                    }
+
+                    "downloadApk" -> {
+                        val url = call.argument<String>("url") ?: ""
+                        val versionName = call.argument<String>("versionName") ?: "latest"
+                        val expectedBytes =
+                            (call.argument<Number>("expectedBytes"))?.toLong() ?: 0L
+                        val currentVersion =
+                            call.argument<String>("currentVersion")
+                                ?: AppUpdateHelper.getVersionName(this)
+
+                        if (url.isBlank()) {
+                            result.error("INVALID_ARGS", "url is required", null)
+                            return@setMethodCallHandler
+                        }
+
+                        downloadCancelled.set(false)
+                        val appCtx = applicationContext
+                        updateExecutor.execute {
+                            try {
+                                val file = AppUpdateHelper.downloadApk(
+                                    context = appCtx,
+                                    urlString = url,
+                                    versionName = versionName,
+                                    expectedBytes = expectedBytes,
+                                    currentVersion = currentVersion,
+                                    cancelled = downloadCancelled,
+                                ) { downloaded, total, percent ->
+                                    mainHandler.post {
+                                        progressSink?.success(
+                                            mapOf(
+                                                "downloadedBytes" to downloaded,
+                                                "totalBytes" to total,
+                                                "percent" to percent,
+                                            )
+                                        )
+                                    }
+                                }
+                                mainHandler.post {
+                                    result.success(file.absolutePath)
+                                }
+                            } catch (e: CancellationException) {
+                                mainHandler.post {
+                                    result.error("CANCELLED", "Download cancelled", null)
+                                }
+                            } catch (e: Exception) {
+                                mainHandler.post {
+                                    result.error(
+                                        "DOWNLOAD_ERROR",
+                                        e.message ?: "Download failed",
+                                        null
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    "installApk" -> {
+                        val filePath = call.argument<String>("filePath") ?: ""
+                        if (filePath.isBlank()) {
+                            result.error("INVALID_ARGS", "filePath is required", null)
+                            return@setMethodCallHandler
+                        }
+                        if (!AppUpdateHelper.canRequestPackageInstalls(this)) {
+                            result.success(
+                                mapOf(
+                                    "started" to false,
+                                    "needsPermission" to true,
+                                )
+                            )
+                            return@setMethodCallHandler
+                        }
+                        try {
+                            AppUpdateHelper.installApk(this, filePath)
+                            result.success(
+                                mapOf(
+                                    "started" to true,
+                                    "needsPermission" to false,
+                                )
+                            )
+                        } catch (e: Exception) {
+                            result.error("INSTALL_ERROR", e.message ?: "Install failed", null)
+                        }
+                    }
+
+                    else -> result.notImplemented()
+                }
+            }
+    }
+
+    override fun onDestroy() {
+        updateExecutor.shutdownNow()
+        super.onDestroy()
     }
 
     private fun getPermissionStatusMap(): Map<String, Boolean> {

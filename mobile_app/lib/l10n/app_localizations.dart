@@ -637,6 +637,126 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Final (CK)'**
   String get examFinal;
+
+  /// No description provided for @appUpdates.
+  ///
+  /// In en, this message translates to:
+  /// **'App Updates'**
+  String get appUpdates;
+
+  /// No description provided for @currentVersionLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Current version: v{version}'**
+  String currentVersionLabel(String version);
+
+  /// No description provided for @checkForUpdates.
+  ///
+  /// In en, this message translates to:
+  /// **'Check for Updates'**
+  String get checkForUpdates;
+
+  /// No description provided for @checkingUpdates.
+  ///
+  /// In en, this message translates to:
+  /// **'Checking for updates...'**
+  String get checkingUpdates;
+
+  /// No description provided for @upToDateMessage.
+  ///
+  /// In en, this message translates to:
+  /// **'You are on the latest version.'**
+  String get upToDateMessage;
+
+  /// No description provided for @noReleasePublished.
+  ///
+  /// In en, this message translates to:
+  /// **'No release APK is published yet.'**
+  String get noReleasePublished;
+
+  /// No description provided for @updateAvailableSummary.
+  ///
+  /// In en, this message translates to:
+  /// **'Update available: v{version}'**
+  String updateAvailableSummary(String version);
+
+  /// No description provided for @updateAvailableTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'New Update Available'**
+  String get updateAvailableTitle;
+
+  /// No description provided for @downloadingUpdateTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Downloading Update...'**
+  String get downloadingUpdateTitle;
+
+  /// No description provided for @permissionRequiredTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Permission Required'**
+  String get permissionRequiredTitle;
+
+  /// No description provided for @updateReadyTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Update Ready to Install'**
+  String get updateReadyTitle;
+
+  /// No description provided for @updateErrorTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Update Error'**
+  String get updateErrorTitle;
+
+  /// No description provided for @defaultReleaseNotes.
+  ///
+  /// In en, this message translates to:
+  /// **'Includes the latest improvements and bug fixes.'**
+  String get defaultReleaseNotes;
+
+  /// No description provided for @allowUnknownSourcesHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Enable \"Allow from this source\" in Android Settings, then return to Student Schedule to complete the update.'**
+  String get allowUnknownSourcesHint;
+
+  /// No description provided for @cancelDownload.
+  ///
+  /// In en, this message translates to:
+  /// **'Cancel Download'**
+  String get cancelDownload;
+
+  /// No description provided for @later.
+  ///
+  /// In en, this message translates to:
+  /// **'Later'**
+  String get later;
+
+  /// No description provided for @updateNow.
+  ///
+  /// In en, this message translates to:
+  /// **'Update Now'**
+  String get updateNow;
+
+  /// No description provided for @installNow.
+  ///
+  /// In en, this message translates to:
+  /// **'Install Now'**
+  String get installNow;
+
+  /// No description provided for @allowAndInstall.
+  ///
+  /// In en, this message translates to:
+  /// **'Allow & Install'**
+  String get allowAndInstall;
+
+  /// No description provided for @retry.
+  ///
+  /// In en, this message translates to:
+  /// **'Retry'**
+  String get retry;
 }
 
 class _AppLocalizationsDelegate

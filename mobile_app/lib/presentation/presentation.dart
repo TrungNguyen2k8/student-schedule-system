@@ -9,3 +9,4 @@ export 'widgets/day_week_grid.dart';
 export 'widgets/month_grid.dart';
 export 'widgets/top_clock_header.dart';
 export 'widgets/upcoming_banner.dart';
+export 'widgets/update_dialog.dart';

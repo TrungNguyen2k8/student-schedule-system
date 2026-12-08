@@ -4,8 +4,10 @@ import 'package:provider/provider.dart';
 import 'package:student_schedule_app/data/remote/api_client.dart';
 import 'package:student_schedule_app/l10n/app_localizations.dart';
 import 'package:student_schedule_app/presentation/providers/schedule_provider.dart';
+import 'package:student_schedule_app/presentation/widgets/update_dialog.dart';
 import 'package:student_schedule_app/services/alarm_service.dart';
 import 'package:student_schedule_app/services/auth_service.dart';
+import 'package:student_schedule_app/services/update_service.dart';
 
 class AccountSheet extends StatefulWidget {
   final AuthService? authService;
@@ -511,6 +513,7 @@ class _AccountSheetState extends State<AccountSheet> {
                 ),
               ),
             ),
+            _buildUpdateSection(context, l10n, theme, scheme),
             const SizedBox(height: 20),
             OutlinedButton.icon(
               key: const Key('logout_button'),
@@ -526,6 +529,110 @@ class _AccountSheetState extends State<AccountSheet> {
           ],
         );
       },
+    );
+  }
+
+  Widget _buildUpdateSection(
+    BuildContext context,
+    AppLocalizations l10n,
+    ThemeData theme,
+    ColorScheme scheme,
+  ) {
+    AppUpdateService? updateService;
+    try {
+      updateService = Provider.of<AppUpdateService>(context);
+    } on ProviderNotFoundException {
+      updateService = null;
+    }
+    if (updateService == null) {
+      return const SizedBox.shrink();
+    }
+
+    final st = updateService.state;
+    final isChecking = st.status == UpdateStatus.checking;
+    String statusText;
+    Color statusColor = scheme.onSurfaceVariant;
+
+    if (isChecking) {
+      statusText = l10n.checkingUpdates;
+    } else if (st.status == UpdateStatus.error && st.errorMessage != null) {
+      statusText = st.errorMessage!;
+      statusColor = scheme.error;
+    } else if (st.availableRelease != null) {
+      statusText = l10n.updateAvailableSummary(
+        st.availableRelease!.versionName,
+      );
+      statusColor = Colors.green.shade700;
+    } else if (st.noReleasePublished) {
+      statusText = l10n.noReleasePublished;
+    } else if (st.status == UpdateStatus.upToDate) {
+      statusText = l10n.upToDateMessage;
+      statusColor = Colors.green.shade700;
+    } else {
+      statusText = l10n.currentVersionLabel(st.currentVersion);
+    }
+
+    return Padding(
+      padding: const EdgeInsets.only(top: 16),
+      child: Card(
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Icon(Icons.system_update_outlined, color: scheme.primary),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      l10n.appUpdates,
+                      style: theme.textTheme.titleSmall?.copyWith(
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ),
+                  Text(
+                    'v${st.currentVersion}',
+                    style: theme.textTheme.labelMedium?.copyWith(
+                      color: scheme.onSurfaceVariant,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              Text(
+                statusText,
+                style: theme.textTheme.bodySmall?.copyWith(color: statusColor),
+              ),
+              const SizedBox(height: 10),
+              FilledButton.tonalIcon(
+                key: const Key('check_updates_button'),
+                onPressed: isChecking
+                    ? null
+                    : () async {
+                        await updateService!.checkForUpdate(silent: false);
+                        if (!context.mounted) return;
+                        if (updateService.state.availableRelease != null &&
+                            !updateService.state.dialogVisible) {
+                          updateService.showAvailableDialog();
+                        }
+                      },
+                icon: isChecking
+                    ? const SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.refresh_rounded),
+                label: Text(
+                  isChecking ? l10n.checkingUpdates : l10n.checkForUpdates,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

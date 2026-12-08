@@ -95,7 +95,13 @@ jobs:
 
       - name: Build release APK
         working-directory: mobile_app
-        run: flutter build apk --release
+        run: |
+          if [[ "${{ github.ref }}" == refs/tags/v* ]]; then
+            BUILD_NAME="${GITHUB_REF_NAME#v}"
+            flutter build apk --release --build-name="$BUILD_NAME" --build-number="${GITHUB_RUN_NUMBER}"
+          else
+            flutter build apk --release
+          fi
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
@@ -108,4 +114,6 @@ jobs:
         if: ${{ startsWith(github.ref, 'refs/tags/v') }}
         uses: softprops/action-gh-release@v2
         with:
+          name: Student Schedule ${{ github.ref_name }}
+          generate_release_notes: true
           files: mobile_app/build/app/outputs/flutter-apk/app-release.apk

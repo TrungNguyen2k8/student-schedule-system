@@ -291,4 +291,70 @@ class AppLocalizationsVi extends AppLocalizations {
 
   @override
   String get examFinal => 'Cuối kỳ (CK)';
+
+  @override
+  String get appUpdates => 'Cập Nhật Ứng Dụng';
+
+  @override
+  String currentVersionLabel(String version) {
+    return 'Phiên bản hiện tại: v$version';
+  }
+
+  @override
+  String get checkForUpdates => 'Kiểm Tra Cập Nhật';
+
+  @override
+  String get checkingUpdates => 'Đang kiểm tra cập nhật...';
+
+  @override
+  String get upToDateMessage => 'Bạn đang dùng phiên bản mới nhất.';
+
+  @override
+  String get noReleasePublished => 'Chưa có bản phát hành nào trên GitHub.';
+
+  @override
+  String updateAvailableSummary(String version) {
+    return 'Có bản cập nhật mới: v$version';
+  }
+
+  @override
+  String get updateAvailableTitle => 'Có Bản Cập Nhật Mới';
+
+  @override
+  String get downloadingUpdateTitle => 'Đang Tải Bản Cập Nhật...';
+
+  @override
+  String get permissionRequiredTitle => 'Cần Cấp Quyền Cài Đặt';
+
+  @override
+  String get updateReadyTitle => 'Sẵn Sàng Cài Đặt';
+
+  @override
+  String get updateErrorTitle => 'Lỗi Cập Nhật';
+
+  @override
+  String get defaultReleaseNotes =>
+      'Bao gồm các cải tiến và bản sửa lỗi mới nhất.';
+
+  @override
+  String get allowUnknownSourcesHint =>
+      'Hãy bật \"Cho phép từ nguồn này\" trong Cài đặt Android, sau đó quay lại ứng dụng để hoàn tất cập nhật.';
+
+  @override
+  String get cancelDownload => 'Hủy Tải Xuống';
+
+  @override
+  String get later => 'Để Sau';
+
+  @override
+  String get updateNow => 'Cập Nhật Ngay';
+
+  @override
+  String get installNow => 'Cài Đặt Ngay';
+
+  @override
+  String get allowAndInstall => 'Cấp Quyền & Cài Đặt';
+
+  @override
+  String get retry => 'Thử Lại';
 }

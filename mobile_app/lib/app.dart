@@ -11,6 +11,7 @@ import 'package:student_schedule_app/presentation/screens/login_screen.dart';
 import 'package:student_schedule_app/services/alarm_service.dart';
 import 'package:student_schedule_app/services/auth_service.dart';
 import 'package:student_schedule_app/services/sync_service.dart';
+import 'package:student_schedule_app/services/update_service.dart';
 
 class StudentScheduleApp extends StatelessWidget {
   final AuthService authService;
@@ -18,6 +19,7 @@ class StudentScheduleApp extends StatelessWidget {
   final AlarmService alarmService;
   final LocalDb localDb;
   final ScheduleProvider? scheduleProviderOverride;
+  final AppUpdateService? updateServiceOverride;
   final Locale? localeOverride;
 
   const StudentScheduleApp({
@@ -27,6 +29,7 @@ class StudentScheduleApp extends StatelessWidget {
     required this.alarmService,
     required this.localDb,
     this.scheduleProviderOverride,
+    this.updateServiceOverride,
     this.localeOverride,
   });
 
@@ -50,20 +53,30 @@ class StudentScheduleApp extends StatelessWidget {
       home: AuthGate(authService: authService, alarmService: alarmService),
     );
 
-    if (scheduleProviderOverride != null) {
-      return ChangeNotifierProvider<ScheduleProvider>.value(
-        value: scheduleProviderOverride!,
-        child: app,
-      );
-    }
-
-    return ChangeNotifierProvider<ScheduleProvider>(
-      create: (_) => ScheduleProvider(
-        localDb: localDb,
-        syncService: syncService,
-        alarmService: alarmService,
-        authService: authService,
-      ),
+    return MultiProvider(
+      providers: [
+        if (scheduleProviderOverride != null)
+          ChangeNotifierProvider<ScheduleProvider>.value(
+            value: scheduleProviderOverride!,
+          )
+        else
+          ChangeNotifierProvider<ScheduleProvider>(
+            create: (_) => ScheduleProvider(
+              localDb: localDb,
+              syncService: syncService,
+              alarmService: alarmService,
+              authService: authService,
+            ),
+          ),
+        if (updateServiceOverride != null)
+          ChangeNotifierProvider<AppUpdateService>.value(
+            value: updateServiceOverride!,
+          )
+        else
+          ChangeNotifierProvider<AppUpdateService>(
+            create: (_) => AppUpdateService(),
+          ),
+      ],
       child: app,
     );
   }

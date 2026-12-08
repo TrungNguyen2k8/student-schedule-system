@@ -7,6 +7,7 @@ import 'package:student_schedule_app/data/remote/api_client.dart';
 import 'package:student_schedule_app/services/alarm_service.dart';
 import 'package:student_schedule_app/services/auth_service.dart';
 import 'package:student_schedule_app/services/sync_service.dart';
+import 'package:student_schedule_app/services/update_service.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -21,6 +22,7 @@ void main() {
     authStore: authStore,
   );
   final alarmService = AlarmService();
+  final updateService = AppUpdateService();
 
   runApp(
     StudentScheduleApp(
@@ -28,6 +30,7 @@ void main() {
       syncService: syncService,
       alarmService: alarmService,
       localDb: localDb,
+      updateServiceOverride: updateService,
     ),
   );
 }
