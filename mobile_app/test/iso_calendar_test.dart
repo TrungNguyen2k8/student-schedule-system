@@ -39,12 +39,12 @@ void main() {
     });
 
     test(
-      'periodLabelForHour maps 06:00..22:00 to T1..T17 and 05:00 to null',
+      'periodLabelForHour maps 06:00..22:00 to (1)..(17) and 05:00 to null',
       () {
         expect(IsoCalendar.periodLabelForHour(5), isNull);
-        expect(IsoCalendar.periodLabelForHour(6), 'T1');
-        expect(IsoCalendar.periodLabelForHour(7), 'T2');
-        expect(IsoCalendar.periodLabelForHour(22), 'T17');
+        expect(IsoCalendar.periodLabelForHour(6), '(1)');
+        expect(IsoCalendar.periodLabelForHour(7), '(2)');
+        expect(IsoCalendar.periodLabelForHour(22), '(17)');
         expect(IsoCalendar.periodLabelForHour(23), isNull);
       },
     );

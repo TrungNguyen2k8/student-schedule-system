@@ -8,10 +8,117 @@ import 'package:student_schedule_app/data/models/schedule_item.dart';
 import 'package:student_schedule_app/l10n/app_localizations.dart';
 import 'package:student_schedule_app/presentation/providers/schedule_provider.dart';
 
-class MonthGrid extends StatelessWidget {
+class MonthGrid extends StatefulWidget {
   final ValueChanged<SessionInstance>? onSessionTap;
 
   const MonthGrid({super.key, this.onSessionTap});
+
+  @override
+  State<MonthGrid> createState() => _MonthGridState();
+}
+
+class _MonthGridState extends State<MonthGrid> {
+  static const int _initialPage = 10000;
+
+  late PageController _pageController;
+  late DateTime _anchorMonth;
+  int _currentPage = _initialPage;
+  bool _initialized = false;
+  bool _suppressPageChanged = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final provider = Provider.of<ScheduleProvider>(context);
+    final focused = provider.focusedDate;
+
+    if (!_initialized) {
+      _initialized = true;
+      _anchorMonth = DateTime(focused.year, focused.month, 1);
+      _currentPage = _initialPage;
+      _pageController = PageController(initialPage: _initialPage);
+      return;
+    }
+
+    final expectedPage = _pageForMonth(focused);
+    if (expectedPage != _currentPage) {
+      if ((expectedPage - _currentPage).abs() == 1 &&
+          _pageController.hasClients) {
+        _currentPage = expectedPage;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted || !_pageController.hasClients) return;
+          _suppressPageChanged = true;
+          _pageController
+              .animateToPage(
+                expectedPage,
+                duration: const Duration(milliseconds: 260),
+                curve: Curves.easeOutCubic,
+              )
+              .whenComplete(() {
+                _suppressPageChanged = false;
+              });
+        });
+      } else {
+        _anchorMonth = DateTime(focused.year, focused.month, 1);
+        _currentPage = _initialPage;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted || !_pageController.hasClients) return;
+          _suppressPageChanged = true;
+          _pageController.jumpToPage(_initialPage);
+          _suppressPageChanged = false;
+        });
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    _pageController.dispose();
+    super.dispose();
+  }
+
+  DateTime _monthForPage(int page) {
+    final offset = page - _initialPage;
+    return DateTime(_anchorMonth.year, _anchorMonth.month + offset, 1);
+  }
+
+  int _pageForMonth(DateTime date) {
+    final diffMonths =
+        (date.year - _anchorMonth.year) * 12 +
+        (date.month - _anchorMonth.month);
+    return _initialPage + diffMonths;
+  }
+
+  void _animateBy(int delta) {
+    if (!_pageController.hasClients) {
+      context.read<ScheduleProvider>().stepPeriod(delta);
+      return;
+    }
+    _pageController.animateToPage(
+      _currentPage + delta,
+      duration: const Duration(milliseconds: 260),
+      curve: Curves.easeOutCubic,
+    );
+  }
+
+  void _onPageChanged(int page) {
+    if (_suppressPageChanged) return;
+    _currentPage = page;
+    final provider = context.read<ScheduleProvider>();
+    final targetMonth = _monthForPage(page);
+    if (provider.focusedDate.year != targetMonth.year ||
+        provider.focusedDate.month != targetMonth.month) {
+      final lastDayOfMonth = DateTime(
+        targetMonth.year,
+        targetMonth.month + 1,
+        0,
+      ).day;
+      final clampedDay = provider.focusedDate.day.clamp(1, lastDayOfMonth);
+      provider.setFocusedDate(
+        DateTime(targetMonth.year, targetMonth.month, clampedDay),
+      );
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -19,25 +126,10 @@ class MonthGrid extends StatelessWidget {
     final l10n = AppLocalizations.of(context)!;
     final lang = Localizations.localeOf(context).languageCode;
     final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
 
     final focused = provider.focusedDate;
-    final now = provider.now;
     final firstOfMonth = DateTime(focused.year, focused.month, 1);
-    final gridStart = firstOfMonth.subtract(
-      Duration(days: firstOfMonth.weekday - 1),
-    );
-    final days = List<DateTime>.generate(
-      42,
-      (i) => gridStart.add(Duration(days: i)),
-    );
-
     final monthTitle = DateFormat.yMMMM(lang).format(firstOfMonth);
-    final selectedDaySessions = provider.sessionsForDate(focused);
-    final isDark = theme.brightness == Brightness.dark;
-    final highlightColor = isDark
-        ? AppTheme.upcomingHighlightDark
-        : AppTheme.upcomingHighlightLight;
 
     return Column(
       children: [
@@ -46,7 +138,7 @@ class MonthGrid extends StatelessWidget {
           child: Row(
             children: [
               IconButton(
-                onPressed: () => provider.stepPeriod(-1),
+                onPressed: () => _animateBy(-1),
                 icon: const Icon(Icons.chevron_left),
                 visualDensity: VisualDensity.compact,
               ),
@@ -68,13 +160,59 @@ class MonthGrid extends StatelessWidget {
                 child: Text(l10n.today),
               ),
               IconButton(
-                onPressed: () => provider.stepPeriod(1),
+                onPressed: () => _animateBy(1),
                 icon: const Icon(Icons.chevron_right),
                 visualDensity: VisualDensity.compact,
               ),
             ],
           ),
         ),
+        Expanded(
+          child: PageView.builder(
+            key: const Key('month_page_view'),
+            controller: _pageController,
+            onPageChanged: _onPageChanged,
+            itemBuilder: (context, page) {
+              return _buildMonthPage(
+                context,
+                provider: provider,
+                firstOfMonth: _monthForPage(page),
+              );
+            },
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildMonthPage(
+    BuildContext context, {
+    required ScheduleProvider provider,
+    required DateTime firstOfMonth,
+  }) {
+    final l10n = AppLocalizations.of(context)!;
+    final lang = Localizations.localeOf(context).languageCode;
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+
+    final focused = provider.focusedDate;
+    final now = provider.now;
+    final gridStart = firstOfMonth.subtract(
+      Duration(days: firstOfMonth.weekday - 1),
+    );
+    final days = List<DateTime>.generate(
+      42,
+      (i) => gridStart.add(Duration(days: i)),
+    );
+
+    final selectedDaySessions = provider.sessionsForDate(focused);
+    final isDark = theme.brightness == Brightness.dark;
+    final highlightColor = isDark
+        ? AppTheme.upcomingHighlightDark
+        : AppTheme.upcomingHighlightLight;
+
+    return Column(
+      children: [
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 8),
           child: Row(
@@ -106,7 +244,7 @@ class MonthGrid extends StatelessWidget {
             itemCount: days.length,
             itemBuilder: (context, index) {
               final day = days[index];
-              final isInMonth = day.month == focused.month;
+              final isInMonth = day.month == firstOfMonth.month;
               final isToday = _isSameDay(day, now);
               final isSelected = _isSameDay(day, focused);
               final daySessions = provider.sessionsForDate(day);
@@ -200,9 +338,9 @@ class MonthGrid extends StatelessWidget {
                         ),
                       ),
                       child: ListTile(
-                        onTap: onSessionTap == null
+                        onTap: widget.onSessionTap == null
                             ? null
-                            : () => onSessionTap!(s),
+                            : () => widget.onSessionTap!(s),
                         leading: Container(
                           width: 6,
                           height: 36,

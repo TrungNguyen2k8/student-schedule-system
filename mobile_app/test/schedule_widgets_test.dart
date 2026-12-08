@@ -227,15 +227,15 @@ void main() {
           findsNothing,
         );
 
-        // Dynamic bounds for 09:00..10:50 -> 07:40..11:20 (shows 08:00/T3..11:00/T6, hides 06:00 & 22:00)
+        // Dynamic bounds for 09:00..10:50 -> 07:40..11:20 (shows 08:00/(3)..11:00/(6), hides 06:00 & 22:00)
         expect(find.text('08:00'), findsOneWidget);
-        expect(find.text('T3'), findsOneWidget);
+        expect(find.text('(3)'), findsOneWidget);
         expect(find.text('09:00'), findsOneWidget);
-        expect(find.text('T4'), findsOneWidget);
+        expect(find.text('(4)'), findsOneWidget);
         expect(find.text('10:00'), findsOneWidget);
-        expect(find.text('T5'), findsOneWidget);
+        expect(find.text('(5)'), findsOneWidget);
         expect(find.text('11:00'), findsOneWidget);
-        expect(find.text('T6'), findsOneWidget);
+        expect(find.text('(6)'), findsOneWidget);
         expect(find.text('06:00'), findsNothing);
         expect(find.text('22:00'), findsNothing);
 
@@ -431,9 +431,9 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('06:00'), findsOneWidget);
-      expect(find.text('T1'), findsOneWidget);
+      expect(find.text('(1)'), findsOneWidget);
       expect(find.text('18:00'), findsOneWidget);
-      expect(find.text('T13'), findsOneWidget);
+      expect(find.text('(13)'), findsOneWidget);
       expect(find.text('05:00'), findsNothing);
       expect(find.text('19:00'), findsNothing);
     });
@@ -592,7 +592,7 @@ void main() {
         expect(hcmutY < permY, isTrue);
         expect(permY < updateY, isTrue);
         expect(updateY < logoutY, isTrue);
-        expect(find.textContaining('v1.5.0'), findsOneWidget);
+        expect(find.textContaining('v1.6.0'), findsOneWidget);
 
         // Tap Day -> switches view mode & closes drawer
         await tester.tap(find.byKey(const Key('drawer_view_day')));
@@ -600,12 +600,17 @@ void main() {
         expect(provider.viewMode, CalendarViewMode.day);
         expect(find.byType(AccountDrawer), findsNothing);
 
-        // Open drawer -> tap HCMUT Account -> pushes full-screen HcmutAccountScreen
+        // Open drawer -> tap HCMUT Account -> pushes full-screen HcmutAccountScreen with generic labels
         await tester.tap(find.byKey(const Key('account_button')));
         await tester.pumpAndSettle();
         await tester.tap(find.byKey(const Key('drawer_hcmut_account')));
         await tester.pumpAndSettle();
         expect(find.byType(HcmutAccountScreen), findsOneWidget);
+        expect(find.text('Username'), findsOneWidget);
+        expect(find.text('Password'), findsOneWidget);
+        expect(find.text('Save & Sync'), findsOneWidget);
+        expect(find.text('HCMUT Username'), findsNothing);
+        expect(find.text('Save & Sync HCMUT'), findsNothing);
 
         // Navigate back -> open drawer -> tap Permission -> pushes full-screen PermissionsScreen
         await tester.pageBack();
@@ -669,6 +674,183 @@ void main() {
           find.byKey(const Key('first_launch_permissions_dialog')),
           findsNothing,
         );
+      },
+    );
+
+    testWidgets('Logout requires Yes/No confirmation before logging out', (
+      tester,
+    ) async {
+      final now = DateTime(2027, 1, 4, 8, 30, 0);
+      final provider = ScheduleProvider(
+        session: _dummySession(),
+        initialSchedules: const [],
+        now: now,
+        focusedDate: DateTime(2027, 1, 4),
+        enableClockTimer: false,
+      );
+      var loggedOutCalls = 0;
+
+      await tester.pumpWidget(
+        ChangeNotifierProvider<ScheduleProvider>.value(
+          value: provider,
+          child: MaterialApp(
+            locale: const Locale('en'),
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: HomeScreen(
+              authService: _FakeAuthService(prompted: true),
+              alarmService: _FakeAlarmService(allGranted: true),
+              onLoggedOut: () => loggedOutCalls += 1,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Tap Log Out -> No cancels
+      await tester.tap(find.byKey(const Key('account_button')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('drawer_logout')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('logout_confirm_dialog')), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('logout_confirm_no')));
+      await tester.pumpAndSettle();
+      expect(loggedOutCalls, 0);
+      expect(find.byType(AccountDrawer), findsOneWidget);
+
+      // Tap Log Out -> Yes confirms logout
+      await tester.tap(find.byKey(const Key('drawer_logout')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('logout_confirm_yes')));
+      await tester.pumpAndSettle();
+      expect(loggedOutCalls, 1);
+    });
+  });
+
+  group('Conditional Sunday, Horizontal Swipe & Full Card Wrapping', () {
+    testWidgets(
+      'Hides Sunday column when empty in Week view, shows Sunday when scheduled, and supports smooth horizontal swipe across Day/Week/Month',
+      (tester) async {
+        final monday = DateTime(2027, 1, 4, 8, 0, 0);
+        final monCourse = _sampleMondayCourse(monday);
+        final sunCourse = ScheduleItem(
+          id: 'sun-1',
+          source: 'manual',
+          semester: '20261',
+          courseCode: 'PH1003',
+          subjectName: 'General Physics',
+          room: 'B1-202',
+          isoWeekday: 7,
+          startTime: '09:00',
+          endTime: '10:50',
+          specificWeeks: const [2], // Only in Week 2
+          colorHex: '#10B981',
+          updatedAt: monday,
+        );
+
+        final provider = ScheduleProvider(
+          session: _dummySession(),
+          initialSchedules: [monCourse, sunCourse],
+          now: monday,
+          focusedDate: DateTime(2027, 1, 4), // Week 1
+          enableClockTimer: false,
+        );
+
+        await tester.pumpWidget(
+          _buildTestHarness(provider: provider, locale: const Locale('en')),
+        );
+        await tester.pumpAndSettle();
+
+        // Week 1 has no Sunday events -> Mon..Sat visible, Sun hidden
+        expect(find.text('Mon'), findsOneWidget);
+        expect(find.text('Sat'), findsOneWidget);
+        expect(find.text('Sun'), findsNothing);
+
+        // Smooth swipe left on Week PageView -> Week 2 (2027-01-11)
+        await tester.fling(
+          find.byKey(const Key('day_week_page_view')),
+          const Offset(-400, 0),
+          1000,
+        );
+        await tester.pumpAndSettle();
+        expect(provider.focusedDate, DateTime(2027, 1, 11));
+        expect(find.text('Sun'), findsOneWidget);
+
+        // Switch to Day mode -> swipe left advances +1 day
+        provider.setViewMode(CalendarViewMode.day);
+        await tester.pumpAndSettle();
+        await tester.fling(
+          find.byKey(const Key('day_week_page_view')),
+          const Offset(-400, 0),
+          1000,
+        );
+        await tester.pumpAndSettle();
+        expect(provider.focusedDate, DateTime(2027, 1, 12));
+
+        // Switch to Month mode -> swipe left advances +1 month (February 2027)
+        provider.setViewMode(CalendarViewMode.month);
+        await tester.pumpAndSettle();
+        await tester.fling(
+          find.byKey(const Key('month_page_view')),
+          const Offset(-400, 0),
+          1000,
+        );
+        await tester.pumpAndSettle();
+        expect(provider.focusedDate.month, 2);
+      },
+    );
+
+    testWidgets(
+      'Renders full wrapped room name without ellipsis and up to 1-6 title lines on compact screen without overflow',
+      (tester) async {
+        tester.view.physicalSize = const Size(360, 640);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+
+        final now = DateTime(2027, 1, 4, 8, 0, 0);
+        final longRoom = 'BK-CS2 H6-304 Amphitheater';
+        final longTitle =
+            'Advanced Embedded Systems & Real-Time Signal Processing Architecture';
+        final course = ScheduleItem(
+          id: 'wrap-1',
+          source: 'manual',
+          semester: '20261',
+          courseCode: 'EE3001',
+          subjectName: longTitle,
+          room: longRoom,
+          isoWeekday: 1,
+          startTime: '09:00',
+          endTime: '12:50',
+          specificWeeks: const [1],
+          colorHex: '#3B82F6',
+          updatedAt: now,
+        );
+
+        final provider = ScheduleProvider(
+          session: _dummySession(),
+          initialSchedules: [course],
+          now: now,
+          focusedDate: DateTime(2027, 1, 4),
+          enableClockTimer: false,
+        );
+
+        await tester.pumpWidget(
+          _buildTestHarness(provider: provider, locale: const Locale('en')),
+        );
+        await tester.pumpAndSettle();
+
+        final roomFinder = find.text(longRoom);
+        expect(roomFinder, findsOneWidget);
+        final roomTextWidget = tester.widget<Text>(roomFinder);
+        expect(roomTextWidget.maxLines, isNull);
+        expect(roomTextWidget.overflow, isNull);
+
+        final titleTextWidget = tester.widget<Text>(find.text(longTitle));
+        expect(titleTextWidget.maxLines, inInclusiveRange(1, 6));
       },
     );
   });

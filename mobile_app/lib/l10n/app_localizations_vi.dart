@@ -207,19 +207,19 @@ class AppLocalizationsVi extends AppLocalizations {
   String get hcmutIntegration => 'Liên Kết Tài Khoản HCMUT (Tùy Chọn)';
 
   @override
-  String get hcmutUsername => 'Tên Đăng Nhập HCMUT';
+  String get hcmutUsername => 'Tên Đăng Nhập';
 
   @override
-  String get hcmutPassword => 'Mật Khẩu HCMUT';
+  String get hcmutPassword => 'Mật Khẩu';
 
   @override
   String get hcmutSemester => 'Học Kỳ (tùy chọn, VD: 20261)';
 
   @override
-  String get saveAndSyncHcmut => 'Lưu & Đồng Bộ HCMUT';
+  String get saveAndSyncHcmut => 'Lưu & Đồng Bộ';
 
   @override
-  String get unlinkHcmut => 'Hủy Liên Kết HCMUT';
+  String get unlinkHcmut => 'Hủy Liên Kết';
 
   @override
   String hcmutLinkedAs(String username) {
@@ -403,4 +403,7 @@ class AppLocalizationsVi extends AppLocalizations {
 
   @override
   String get refreshStatus => 'Kiểm tra lại trạng thái';
+
+  @override
+  String get logoutConfirmMessage => 'Bạn có chắc chắn muốn đăng xuất không?';
 }

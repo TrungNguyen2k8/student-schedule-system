@@ -119,6 +119,36 @@ class _AccountDrawerState extends State<AccountDrawer> {
   }
 
   Future<void> _handleLogout() async {
+    final l10n = AppLocalizations.of(context)!;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) {
+        final dialogScheme = Theme.of(dialogContext).colorScheme;
+        return AlertDialog(
+          key: const Key('logout_confirm_dialog'),
+          title: Text(l10n.areYouSure),
+          content: Text(l10n.logoutConfirmMessage),
+          actions: [
+            TextButton(
+              key: const Key('logout_confirm_no'),
+              onPressed: () => Navigator.of(dialogContext).pop(false),
+              child: Text(l10n.no),
+            ),
+            FilledButton(
+              key: const Key('logout_confirm_yes'),
+              style: FilledButton.styleFrom(
+                backgroundColor: dialogScheme.error,
+                foregroundColor: dialogScheme.onError,
+              ),
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+              child: Text(l10n.yes),
+            ),
+          ],
+        );
+      },
+    );
+    if (confirmed != true || !mounted) return;
+
     final navigator = Navigator.of(context);
     final provider = context.read<ScheduleProvider>();
     await provider.logout();
@@ -146,7 +176,7 @@ class _AccountDrawerState extends State<AccountDrawer> {
     }
 
     final updateState = updateService?.state;
-    final currentVersion = updateState?.currentVersion ?? '1.5.0';
+    final currentVersion = updateState?.currentVersion ?? '1.6.0';
     final isCheckingUpdate = updateState?.status == UpdateStatus.checking;
 
     String updateSubtitle = 'v$currentVersion';

@@ -479,13 +479,13 @@ abstract class AppLocalizations {
   /// No description provided for @hcmutUsername.
   ///
   /// In en, this message translates to:
-  /// **'HCMUT Username'**
+  /// **'Username'**
   String get hcmutUsername;
 
   /// No description provided for @hcmutPassword.
   ///
   /// In en, this message translates to:
-  /// **'HCMUT Password'**
+  /// **'Password'**
   String get hcmutPassword;
 
   /// No description provided for @hcmutSemester.
@@ -497,13 +497,13 @@ abstract class AppLocalizations {
   /// No description provided for @saveAndSyncHcmut.
   ///
   /// In en, this message translates to:
-  /// **'Save & Sync HCMUT'**
+  /// **'Save & Sync'**
   String get saveAndSyncHcmut;
 
   /// No description provided for @unlinkHcmut.
   ///
   /// In en, this message translates to:
-  /// **'Unlink HCMUT'**
+  /// **'Unlink'**
   String get unlinkHcmut;
 
   /// No description provided for @hcmutLinkedAs.
@@ -847,6 +847,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Refresh Status'**
   String get refreshStatus;
+
+  /// No description provided for @logoutConfirmMessage.
+  ///
+  /// In en, this message translates to:
+  /// **'Are you sure you want to log out?'**
+  String get logoutConfirmMessage;
 }
 
 class _AppLocalizationsDelegate

@@ -63,11 +63,11 @@
   "onlineStatus": "Trực Tuyến",
   "offlineStatus": "Chế Độ Ngoại Tuyến",
   "hcmutIntegration": "Liên Kết Tài Khoản HCMUT (Tùy Chọn)",
-  "hcmutUsername": "Tên Đăng Nhập HCMUT",
-  "hcmutPassword": "Mật Khẩu HCMUT",
+  "hcmutUsername": "Tên Đăng Nhập",
+  "hcmutPassword": "Mật Khẩu",
   "hcmutSemester": "Học Kỳ (tùy chọn, VD: 20261)",
-  "saveAndSyncHcmut": "Lưu & Đồng Bộ HCMUT",
-  "unlinkHcmut": "Hủy Liên Kết HCMUT",
+  "saveAndSyncHcmut": "Lưu & Đồng Bộ",
+  "unlinkHcmut": "Hủy Liên Kết",
   "hcmutLinkedAs": "Đã liên kết: {username}",
   "hcmutNotLinked": "Chưa liên kết",
   "alarmPermissions": "Quyền Báo Thức & Thông Báo",
@@ -124,5 +124,6 @@
   "permStatusMissing": "Chưa cấp",
   "firstLaunchPermTitle": "Cấp quyền Báo thức & Thông báo",
   "firstLaunchPermMessage": "Vui lòng cấp quyền thông báo và báo thức chính xác để ứng dụng nhắc lịch học và lịch thi đúng giờ, ngay cả khi ngoại tuyến hoặc khóa màn hình.",
-  "refreshStatus": "Kiểm tra lại trạng thái"
+  "refreshStatus": "Kiểm tra lại trạng thái",
+  "logoutConfirmMessage": "Bạn có chắc chắn muốn đăng xuất không?"
 }

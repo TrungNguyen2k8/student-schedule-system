@@ -208,19 +208,19 @@ class AppLocalizationsEn extends AppLocalizations {
   String get hcmutIntegration => 'Optional HCMUT Account Integration';
 
   @override
-  String get hcmutUsername => 'HCMUT Username';
+  String get hcmutUsername => 'Username';
 
   @override
-  String get hcmutPassword => 'HCMUT Password';
+  String get hcmutPassword => 'Password';
 
   @override
   String get hcmutSemester => 'Semester (optional, e.g. 20261)';
 
   @override
-  String get saveAndSyncHcmut => 'Save & Sync HCMUT';
+  String get saveAndSyncHcmut => 'Save & Sync';
 
   @override
-  String get unlinkHcmut => 'Unlink HCMUT';
+  String get unlinkHcmut => 'Unlink';
 
   @override
   String hcmutLinkedAs(String username) {
@@ -404,4 +404,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get refreshStatus => 'Refresh Status';
+
+  @override
+  String get logoutConfirmMessage => 'Are you sure you want to log out?';
 }

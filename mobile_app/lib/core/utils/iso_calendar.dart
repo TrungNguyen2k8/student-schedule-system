@@ -161,11 +161,11 @@ class IsoCalendar {
     return '$h:$m:$s';
   }
 
-  /// Period label starting at 06:00 (`'T1'`) up to 22:00 (`'T17'`).
+  /// Period label starting at 06:00 (`'(1)'`) up to 22:00 (`'(17)'`).
   /// Returns `null` for hours outside 6..22 (such as 5).
   static String? periodLabelForHour(int hour) {
     if (hour >= 6 && hour <= 22) {
-      return 'T${hour - 5}';
+      return '(${hour - 5})';
     }
     return null;
   }

@@ -79,11 +79,11 @@
   "onlineStatus": "Online",
   "offlineStatus": "Offline Mode",
   "hcmutIntegration": "Optional HCMUT Account Integration",
-  "hcmutUsername": "HCMUT Username",
-  "hcmutPassword": "HCMUT Password",
+  "hcmutUsername": "Username",
+  "hcmutPassword": "Password",
   "hcmutSemester": "Semester (optional, e.g. 20261)",
-  "saveAndSyncHcmut": "Save & Sync HCMUT",
-  "unlinkHcmut": "Unlink HCMUT",
+  "saveAndSyncHcmut": "Save & Sync",
+  "unlinkHcmut": "Unlink",
   "hcmutLinkedAs": "Linked as: {username}",
   "@hcmutLinkedAs": {
     "placeholders": {
@@ -160,5 +160,6 @@
   "permStatusMissing": "Not granted",
   "firstLaunchPermTitle": "Enable Alarm & Notification Permissions",
   "firstLaunchPermMessage": "Allow notifications and exact alarms so Student Schedule can remind you before classes and exams, even when offline or locked.",
-  "refreshStatus": "Refresh Status"
+  "refreshStatus": "Refresh Status",
+  "logoutConfirmMessage": "Are you sure you want to log out?"
 }
