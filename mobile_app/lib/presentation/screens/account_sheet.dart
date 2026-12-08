@@ -4,7 +4,6 @@ import 'package:provider/provider.dart';
 import 'package:student_schedule_app/data/remote/api_client.dart';
 import 'package:student_schedule_app/l10n/app_localizations.dart';
 import 'package:student_schedule_app/presentation/providers/schedule_provider.dart';
-import 'package:student_schedule_app/presentation/widgets/update_dialog.dart';
 import 'package:student_schedule_app/services/alarm_service.dart';
 import 'package:student_schedule_app/services/auth_service.dart';
 import 'package:student_schedule_app/services/update_service.dart';
@@ -548,7 +547,8 @@ class _AccountSheetState extends State<AccountSheet> {
       return const SizedBox.shrink();
     }
 
-    final st = updateService.state;
+    final service = updateService;
+    final st = service.state;
     final isChecking = st.status == UpdateStatus.checking;
     String statusText;
     Color statusColor = scheme.onSurfaceVariant;
@@ -611,11 +611,11 @@ class _AccountSheetState extends State<AccountSheet> {
                 onPressed: isChecking
                     ? null
                     : () async {
-                        await updateService!.checkForUpdate(silent: false);
+                        await service.checkForUpdate(silent: false);
                         if (!context.mounted) return;
-                        if (updateService.state.availableRelease != null &&
-                            !updateService.state.dialogVisible) {
-                          updateService.showAvailableDialog();
+                        if (service.state.availableRelease != null &&
+                            !service.state.dialogVisible) {
+                          service.showAvailableDialog();
                         }
                       },
                 icon: isChecking
