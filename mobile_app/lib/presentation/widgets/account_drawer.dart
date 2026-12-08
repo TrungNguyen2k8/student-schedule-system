@@ -105,18 +105,44 @@ class _AccountDrawerState extends State<AccountDrawer> {
     if (service == null) return;
     if (service.state.status == UpdateStatus.checking) return;
 
+    final l10n = AppLocalizations.of(context)!;
+    final messenger = ScaffoldMessenger.of(context);
+    final navigator = Navigator.of(context);
+
+    // Close the drawer via Navigator BEFORE checking/opening UpdateDialog so
+    // popping the drawer route never dismisses UpdateDialog itself.
+    if (navigator.canPop()) {
+      navigator.pop();
+    }
+
     if (service.state.availableRelease != null) {
-      Scaffold.maybeOf(context)?.closeDrawer();
       service.showAvailableDialog();
       return;
     }
 
     await service.checkForUpdate(silent: false);
-    if (!mounted) return;
-    if (service.state.availableRelease != null &&
-        !service.state.dialogVisible) {
-      Scaffold.maybeOf(context)?.closeDrawer();
-      service.showAvailableDialog();
+    if (service.state.availableRelease != null) {
+      if (!service.state.dialogVisible) {
+        service.showAvailableDialog();
+      }
+      return;
+    }
+
+    if (service.state.status == UpdateStatus.upToDate) {
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(
+            service.state.noReleasePublished
+                ? l10n.noReleasePublished
+                : l10n.upToDateMessage,
+          ),
+        ),
+      );
+    } else if (service.state.status == UpdateStatus.error &&
+        service.state.errorMessage != null) {
+      messenger.showSnackBar(
+        SnackBar(content: Text(service.state.errorMessage!)),
+      );
     }
   }
 
@@ -178,7 +204,7 @@ class _AccountDrawerState extends State<AccountDrawer> {
     }
 
     final updateState = updateService?.state;
-    final currentVersion = updateState?.currentVersion ?? '1.6.3';
+    final currentVersion = updateState?.currentVersion ?? '1.6.4';
     final isCheckingUpdate = updateState?.status == UpdateStatus.checking;
 
     String updateSubtitle = 'v$currentVersion';

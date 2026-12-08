@@ -597,7 +597,7 @@ void main() {
         expect(hcmutY < permY, isTrue);
         expect(permY < updateY, isTrue);
         expect(updateY < logoutY, isTrue);
-        expect(find.textContaining('v1.6.3'), findsOneWidget);
+        expect(find.textContaining('v1.6.4'), findsOneWidget);
 
         // Tap Day -> switches view mode & closes drawer
         await tester.tap(find.byKey(const Key('drawer_view_day')));
@@ -899,7 +899,7 @@ void main() {
 
         final updateService = AppUpdateService(
           httpClient: mockClient,
-          currentVersionOverride: '1.6.3',
+          currentVersionOverride: '1.6.4',
         );
         final provider = ScheduleProvider(
           session: _dummySession(),
@@ -928,12 +928,15 @@ void main() {
             ),
           ),
         );
+        // Let startup init() + silent check (checkCalls == 1) finish before opening drawer
+        await tester.pump(const Duration(milliseconds: 50));
         await tester.pumpAndSettle();
 
         // Open drawer and tap Update -> finds v9.9.9, closes drawer, and keeps UpdateDialog open
         await tester.tap(find.byKey(const Key('account_button')));
         await tester.pumpAndSettle();
         await tester.tap(find.byKey(const Key('drawer_update')));
+        await tester.pump(const Duration(milliseconds: 50));
         await tester.pumpAndSettle();
 
         expect(find.byType(AccountDrawer), findsNothing);
