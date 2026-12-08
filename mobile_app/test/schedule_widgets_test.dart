@@ -24,7 +24,7 @@ Widget _buildTestHarness({
 
 UserSession _dummySession() {
   return const UserSession(
-    userId: 1,
+    id: 1,
     email: 'student@hcmut.edu.vn',
     username: 'student',
     role: 'student',
