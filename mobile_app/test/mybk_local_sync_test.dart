@@ -479,5 +479,274 @@ void main() {
       expect(provider.schedules.length, 1);
       expect(provider.schedules.first.courseCode, 'MT1007');
     });
+
+    test('Guard 1: empty or placeholder TKB rows preserve existing MyBK classes, exams, and manual items', () async {
+      await localDb.upsertSchedule(
+        userEmail,
+        ScheduleItem(
+          id: 'manual-keep',
+          source: 'manual',
+          semester: '20261',
+          courseCode: 'MAN200',
+          subjectName: 'Manual Seminar',
+          room: 'LIB-2',
+          isoWeekday: 5,
+          startTime: '14:00',
+          endTime: '15:30',
+          specificWeeks: const [1],
+          updatedAt: DateTime(2027, 1, 1),
+        ),
+      );
+
+      var returnPlaceholderOnly = false;
+      final service = MyBkLocalSyncService(
+        localDb: localDb,
+        authStore: authStore,
+        scraperOverride:
+            ({
+              required String username,
+              required String password,
+              String? semester,
+            }) async {
+              if (returnPlaceholderOnly) {
+                return {
+                  'semester': '20261',
+                  'classRows': [
+                    ['Không có dữ liệu'],
+                    [
+                      '20261',
+                      'SA0001',
+                      'Sinh hoạt Sinh viên',
+                      '0',
+                      '0',
+                      'TT03',
+                      '--',
+                      '--',
+                      '--',
+                      'CS-LTK',
+                      'BK-CS1',
+                      '35|36|',
+                    ],
+                  ],
+                  'examRows': <List<dynamic>>[],
+                  'examsLoaded': true,
+                };
+              }
+              return {
+                'semester': '20261',
+                'classRows': [
+                  [
+                    '20261',
+                    'CO2003',
+                    'Data Structures',
+                    '4',
+                    '4',
+                    'L01',
+                    '2',
+                    '4 - 5',
+                    '9:00 - 10:50',
+                    'H6-301',
+                    'BK-CS2',
+                    '1|2|',
+                  ],
+                ],
+                'examRows': [
+                  [
+                    '20261',
+                    'CO2003 - Data Structures',
+                    'L01',
+                    '2027-01-11',
+                    'GK',
+                    'BK-CS2',
+                    'C5-401',
+                    '--',
+                    '09g00',
+                    '90',
+                    '2026-12-20',
+                  ],
+                ],
+                'examsLoaded': true,
+              };
+            },
+      );
+
+      final first = await service.linkAndSync(
+        userEmail,
+        username: '2410001',
+        password: 'secret',
+      );
+      expect(first.synced, isTrue);
+      expect(await localDb.getScheduleVersion(userEmail), 1);
+      expect((await localDb.getSchedules(userEmail)).length, 3);
+
+      returnPlaceholderOnly = true;
+      final second = await service.syncForUser(userEmail);
+      expect(second.synced, isFalse);
+      expect(second.changed, isFalse);
+      expect(second.error, isNotNull);
+      expect(await localDb.getScheduleVersion(userEmail), 1);
+
+      final after = await localDb.getSchedules(userEmail);
+      expect(after.length, 3);
+      expect(after.any((s) => s.id == 'manual-keep'), isTrue);
+      expect(
+        after.any((s) => s.source == 'mybk' && s.eventType == 'class'),
+        isTrue,
+      );
+      expect(
+        after.any((s) => s.source == 'mybk' && s.eventType == 'exam'),
+        isTrue,
+      );
+    });
+
+    test('Guard 1: first-time linkAndSync with 0 valid classes and 0 valid exams fails without saving credentials', () async {
+      final service = MyBkLocalSyncService(
+        localDb: localDb,
+        authStore: authStore,
+        scraperOverride:
+            ({
+              required String username,
+              required String password,
+              String? semester,
+            }) async {
+              return {
+                'semester': '20261',
+                'classRows': [
+                  ['Không có dữ liệu'],
+                ],
+                'examRows': <List<dynamic>>[],
+                'examsLoaded': true,
+              };
+            },
+      );
+
+      final outcome = await service.linkAndSync(
+        userEmail,
+        username: '2410001',
+        password: 'secret',
+      );
+      expect(outcome.synced, isFalse);
+      expect(outcome.changed, isFalse);
+      expect(await authStore.getHcmutCredentials(userEmail), isNull);
+      expect(await localDb.getScheduleVersion(userEmail), 0);
+      expect(await localDb.getSchedules(userEmail), isEmpty);
+    });
+
+    test('Guard 2: examsLoaded=false preserves cached MyBK exams across unchanged and updated class syncs until recovery', () async {
+      var room = 'H6-301';
+      var examsLoaded = true;
+      var examRows = <List<dynamic>>[
+        [
+          '20261',
+          'CO2003 - Data Structures',
+          'L01',
+          '2027-01-11',
+          'GK',
+          'BK-CS2',
+          'C5-401',
+          '--',
+          '09g00',
+          '90',
+          '2026-12-20',
+        ],
+      ];
+
+      final service = MyBkLocalSyncService(
+        localDb: localDb,
+        authStore: authStore,
+        scraperOverride:
+            ({
+              required String username,
+              required String password,
+              String? semester,
+            }) async {
+              return {
+                'semester': '20261',
+                'classRows': [
+                  [
+                    '20261',
+                    'CO2003',
+                    'Data Structures',
+                    '4',
+                    '4',
+                    'L01',
+                    '2',
+                    '4 - 5',
+                    '9:00 - 10:50',
+                    room,
+                    'BK-CS2',
+                    '1|2|',
+                  ],
+                ],
+                'examRows': examRows,
+                'examsLoaded': examsLoaded,
+              };
+            },
+      );
+
+      // 1. Initial sync succeeds with 1 class (H6-301) and 1 exam
+      final first = await service.linkAndSync(
+        userEmail,
+        username: '2410001',
+        password: 'secret',
+      );
+      expect(first.synced, isTrue);
+      expect(first.changed, isTrue);
+      expect(first.examsPreserved, isFalse);
+      expect(await localDb.getScheduleVersion(userEmail), 1);
+
+      // 2. /lich-thi fails (examsLoaded=false, examRows=[]), same class -> no DB change, exam preserved
+      examsLoaded = false;
+      examRows = <List<dynamic>>[];
+      final second = await service.syncForUser(userEmail);
+      expect(second.synced, isTrue);
+      expect(second.changed, isFalse);
+      expect(second.examsPreserved, isTrue);
+      expect(second.coursesCount, 1);
+      expect(second.examsCount, 1);
+      expect(await localDb.getScheduleVersion(userEmail), 1);
+
+      var schedules = await localDb.getSchedules(userEmail);
+      expect(schedules.length, 2);
+      expect(schedules.any((s) => s.eventType == 'exam'), isTrue);
+
+      // 3. /lich-thi still failing, class room updates to H1-101 -> class updated, version bumped, exam preserved
+      room = 'H1-101';
+      final third = await service.syncForUser(userEmail);
+      expect(third.synced, isTrue);
+      expect(third.changed, isTrue);
+      expect(third.examsPreserved, isTrue);
+      expect(third.coursesCount, 1);
+      expect(third.examsCount, 1);
+      expect(await localDb.getScheduleVersion(userEmail), 2);
+
+      schedules = await localDb.getSchedules(userEmail);
+      expect(schedules.length, 2);
+      final updatedClass = schedules.firstWhere((s) => s.eventType == 'class');
+      expect(updatedClass.room, 'H1-101');
+      expect(schedules.any((s) => s.eventType == 'exam'), isTrue);
+
+      // 4. Repeat with same H1-101 and examsLoaded=false -> changed=false (no duplicate rewrite)
+      final fourth = await service.syncForUser(userEmail);
+      expect(fourth.synced, isTrue);
+      expect(fourth.changed, isFalse);
+      expect(fourth.examsPreserved, isTrue);
+      expect(await localDb.getScheduleVersion(userEmail), 2);
+
+      // 5. /lich-thi recovers (examsLoaded=true) and genuinely has 0 exams -> old exam cleared cleanly
+      examsLoaded = true;
+      final fifth = await service.syncForUser(userEmail);
+      expect(fifth.synced, isTrue);
+      expect(fifth.changed, isTrue);
+      expect(fifth.examsPreserved, isFalse);
+      expect(fifth.coursesCount, 1);
+      expect(fifth.examsCount, 0);
+      expect(await localDb.getScheduleVersion(userEmail), 3);
+
+      schedules = await localDb.getSchedules(userEmail);
+      expect(schedules.length, 1);
+      expect(schedules.single.eventType, 'class');
+      expect(schedules.single.room, 'H1-101');
+    });
   });
 }

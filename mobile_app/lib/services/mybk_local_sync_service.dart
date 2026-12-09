@@ -16,6 +16,7 @@ class MyBkLocalSyncOutcome {
   final String? semester;
   final int coursesCount;
   final int examsCount;
+  final bool examsPreserved;
   final String? error;
 
   const MyBkLocalSyncOutcome({
@@ -24,6 +25,7 @@ class MyBkLocalSyncOutcome {
     this.semester,
     this.coursesCount = 0,
     this.examsCount = 0,
+    this.examsPreserved = false,
     this.error,
   });
 }
@@ -157,9 +159,73 @@ class MyBkLocalSyncService {
           .trim();
       final rawClassRows = _coerceRows(rawResult['classRows']);
       final rawExamRows = _coerceRows(rawResult['examRows']);
+      final rawExamsLoaded = rawResult['examsLoaded'];
+      final examsLoaded = rawExamsLoaded is bool ? rawExamsLoaded : true;
 
       final courses = MyBkParser.parseClassRows(rawClassRows);
       final exams = MyBkParser.parseExamRows(rawExamRows);
+
+      final existingSchedules = await _localDb.getSchedules(
+        userEmail,
+        includeDeleted: false,
+      );
+      final existingMyBkClasses = existingSchedules
+          .where((s) => s.source == 'mybk' && s.eventType != 'exam')
+          .toList();
+      final existingMyBkExams = existingSchedules
+          .where((s) => s.source == 'mybk' && s.eventType == 'exam')
+          .toList();
+
+      // Guard 1: Prevent wiping valid saved MyBK classes when MyBK renders empty/placeholder rows.
+      if (courses.isEmpty &&
+          (existingMyBkClasses.isNotEmpty || exams.isEmpty)) {
+        return const MyBkLocalSyncOutcome(
+          synced: false,
+          changed: false,
+          error: 'MyBK returned no valid class schedule; existing schedule was preserved.',
+        );
+      }
+
+      final currentVersion = await _localDb.getScheduleVersion(userEmail);
+
+      // Guard 2: Preserve cached MyBK exams when /lich-thi failed or timed out.
+      if (!examsLoaded) {
+        final classItems = MyBkParser.buildScheduleItems(
+          courses: courses,
+          exams: const [],
+        );
+        final classesChanged =
+            _classItemsSignature(classItems) !=
+            _classItemsSignature(existingMyBkClasses);
+
+        if (classesChanged) {
+          await _localDb.replaceMyBkSchedulesPreservingManualAndPrefs(
+            userEmail,
+            classItems,
+            preserveMyBkExams: true,
+          );
+          await _localDb.setScheduleVersion(
+            userEmail,
+            currentVersion + 1,
+            lastSyncAt: DateTime.now(),
+          );
+        } else {
+          await _localDb.setScheduleVersion(
+            userEmail,
+            currentVersion,
+            lastSyncAt: DateTime.now(),
+          );
+        }
+
+        return MyBkLocalSyncOutcome(
+          synced: true,
+          changed: classesChanged,
+          semester: resolvedSemester.isEmpty ? null : resolvedSemester,
+          coursesCount: courses.length,
+          examsCount: existingMyBkExams.length,
+          examsPreserved: true,
+        );
+      }
 
       final canonicalJson = MyBkParser.buildCanonicalSnapshotJson(
         semester: resolvedSemester,
@@ -169,10 +235,6 @@ class MyBkLocalSyncService {
       final newHash = MyBkParser.computeSnapshotHash(canonicalJson);
       final prevHash = await _authStore.getMyBkSnapshotHash(userEmail);
 
-      final existingSchedules = await _localDb.getSchedules(
-        userEmail,
-        includeDeleted: false,
-      );
       final hasMyBkItems = existingSchedules.any((s) => s.source == 'mybk');
       final items = MyBkParser.buildScheduleItems(
         courses: courses,
@@ -182,7 +244,6 @@ class MyBkLocalSyncService {
       final shouldReplace =
           (prevHash != newHash) || (!hasMyBkItems && items.isNotEmpty);
 
-      final currentVersion = await _localDb.getScheduleVersion(userEmail);
       if (shouldReplace) {
         await _localDb.replaceMyBkSchedulesPreservingManualAndPrefs(
           userEmail,
@@ -228,6 +289,15 @@ class MyBkLocalSyncService {
         error: e.toString(),
       );
     }
+  }
+
+  String _classItemsSignature(List<ScheduleItem> items) {
+    final parts =
+        items
+            .map((i) => '${i.id}|${i.campus}|${i.credits}|${i.colorHex}')
+            .toList()
+          ..sort();
+    return parts.join('\n');
   }
 
   List<List<dynamic>> _coerceRows(Object? raw) {

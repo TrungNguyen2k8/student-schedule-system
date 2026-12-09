@@ -597,7 +597,7 @@ void main() {
         expect(hcmutY < permY, isTrue);
         expect(permY < updateY, isTrue);
         expect(updateY < logoutY, isTrue);
-        expect(find.textContaining('v1.7.0'), findsOneWidget);
+        expect(find.textContaining('v1.7.1'), findsOneWidget);
 
         // Tap Day -> switches view mode & closes drawer
         await tester.tap(find.byKey(const Key('drawer_view_day')));

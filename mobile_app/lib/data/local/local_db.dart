@@ -212,12 +212,19 @@ class LocalDb {
 
   Future<void> replaceMyBkSchedulesPreservingManualAndPrefs(
     String userEmail,
-    List<ScheduleItem> mybkSchedules,
-  ) async {
+    List<ScheduleItem> mybkSchedules, {
+    bool preserveMyBkExams = false,
+  }) async {
+    final deleteWhere = preserveMyBkExams
+        ? "user_email = ? AND source = 'mybk' AND event_type != 'exam'"
+        : "user_email = ? AND source = 'mybk'";
+    final itemsToInsert = preserveMyBkExams
+        ? mybkSchedules.where((s) => s.eventType != 'exam').toList()
+        : mybkSchedules;
     await _replaceSchedulesWithWhere(
       userEmail: userEmail,
-      schedules: mybkSchedules,
-      deleteWhere: "user_email = ? AND source = 'mybk'",
+      schedules: itemsToInsert,
+      deleteWhere: deleteWhere,
       forceSource: 'mybk',
     );
   }

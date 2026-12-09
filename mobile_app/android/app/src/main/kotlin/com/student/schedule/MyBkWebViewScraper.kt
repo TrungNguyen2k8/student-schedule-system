@@ -62,6 +62,7 @@ class MyBkWebViewScraper(private val context: Context) {
 
     private val classRows = mutableListOf<List<String>>()
     private val examRows = mutableListOf<List<String>>()
+    private var examsLoaded: Boolean = false
     private var currentPageCount = 0
     private var lastTableSignature: String? = null
     private var waitingForNextPageSince: Long = 0L
@@ -80,7 +81,7 @@ class MyBkWebViewScraper(private val context: Context) {
                 tick()
             } catch (e: Exception) {
                 if (isExamPhase()) {
-                    completeWithResult()
+                    completeWithResult(examsOk = false)
                 } else {
                     finishError("SCRAPE_ERROR", e.message ?: "Unexpected MyBK scrape error")
                 }
@@ -114,6 +115,7 @@ class MyBkWebViewScraper(private val context: Context) {
             resolvedSemester = ""
             classRows.clear()
             examRows.clear()
+            examsLoaded = false
             currentPageCount = 0
             lastTableSignature = null
             waitingForNextPageSince = 0L
@@ -166,7 +168,7 @@ class MyBkWebViewScraper(private val context: Context) {
             ) {
                 if (request?.isForMainFrame == true && !finished.get()) {
                     if (isExamPhase()) {
-                        completeWithResult()
+                        completeWithResult(examsOk = false)
                     } else {
                         val desc = error?.description?.toString() ?: "Network error loading MyBK"
                         finishError("NETWORK_ERROR", desc)
@@ -298,8 +300,10 @@ class MyBkWebViewScraper(private val context: Context) {
                     wv = wv,
                     preferredTableId = "tblStudentSchedule",
                     targetRows = classRows,
-                    onAllPagesDone = {
-                        if (classRows.isEmpty()) {
+                    onAllPagesDone = { ok ->
+                        if (!ok) {
+                            finishError("SCRAPE_ERROR", "MyBK timetable pagination failed or timed out.")
+                        } else if (classRows.isEmpty()) {
                             finishError("SCRAPE_ERROR", "No schedule table data found on MyBK.")
                         } else {
                             startExamPhase(wv)
@@ -309,8 +313,12 @@ class MyBkWebViewScraper(private val context: Context) {
             }
 
             Phase.LOAD_LICH_THI -> {
+                if (currentUrl.contains("sso.hcmut.edu.vn/cas/login", ignoreCase = true)) {
+                    completeWithResult(examsOk = false)
+                    return
+                }
                 if (phaseElapsedMs() > 12_000L) {
-                    completeWithResult()
+                    completeWithResult(examsOk = false)
                     return
                 }
                 if (pageLoadSettled && currentUrl.contains("/lich-thi", ignoreCase = true)) {
@@ -329,7 +337,7 @@ class MyBkWebViewScraper(private val context: Context) {
 
             Phase.WAIT_EXAM_TABLE -> {
                 if (phaseElapsedMs() > 10_000L) {
-                    completeWithResult()
+                    completeWithResult(examsOk = false)
                     return
                 }
                 waitForTableReady(wv, preferredTableId = null) {
@@ -345,8 +353,8 @@ class MyBkWebViewScraper(private val context: Context) {
                     wv = wv,
                     preferredTableId = null,
                     targetRows = examRows,
-                    onAllPagesDone = {
-                        completeWithResult()
+                    onAllPagesDone = { ok ->
+                        completeWithResult(examsOk = ok)
                     }
                 )
             }
@@ -573,12 +581,12 @@ class MyBkWebViewScraper(private val context: Context) {
         wv: WebView,
         preferredTableId: String?,
         targetRows: MutableList<List<String>>,
-        onAllPagesDone: () -> Unit
+        onAllPagesDone: (Boolean) -> Unit
     ) {
         if (waitingForNextPageSince > 0L) {
             val waitElapsed = System.currentTimeMillis() - waitingForNextPageSince
             if (waitElapsed > 8_000L) {
-                onAllPagesDone()
+                onAllPagesDone(false)
                 return
             }
         }
@@ -652,7 +660,7 @@ class MyBkWebViewScraper(private val context: Context) {
             }
 
             if (obj == null || !obj.optBoolean("found", false)) {
-                onAllPagesDone()
+                onAllPagesDone(false)
                 return@evaluateJavascript
             }
 
@@ -679,7 +687,7 @@ class MyBkWebViewScraper(private val context: Context) {
             currentPageCount += 1
             val hasNext = obj.optBoolean("hasNext", false)
             if (!hasNext || currentPageCount >= MAX_PAGES) {
-                onAllPagesDone()
+                onAllPagesDone(true)
                 return@evaluateJavascript
             }
 
@@ -721,13 +729,15 @@ class MyBkWebViewScraper(private val context: Context) {
         wv.loadUrl(URL_EXAM_TARGET)
     }
 
-    private fun completeWithResult() {
+    private fun completeWithResult(examsOk: Boolean) {
         if (!finished.compareAndSet(false, true)) return
         phase = Phase.DONE
+        examsLoaded = examsOk
         val payload: Map<String, Any> = mapOf(
             "semester" to resolvedSemester,
             "classRows" to classRows.map { ArrayList(it) },
-            "examRows" to examRows.map { ArrayList(it) }
+            "examRows" to examRows.map { ArrayList(it) },
+            "examsLoaded" to examsLoaded
         )
         val callback = onSuccessCallback
         cleanupWebViewOnMain()
