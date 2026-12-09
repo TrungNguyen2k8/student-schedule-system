@@ -213,7 +213,12 @@ class AppLocalizationsVi extends AppLocalizations {
   String get hcmutPassword => 'Mật Khẩu';
 
   @override
-  String get hcmutSemester => 'Học Kỳ (tùy chọn, VD: 20261)';
+  String get hcmutSemester => 'Học Kỳ (tùy chọn)';
+
+  @override
+  String hcmutSemesterCurrent(String semester) {
+    return 'Học Kỳ (tùy chọn, hiện tại: $semester)';
+  }
 
   @override
   String get saveAndSyncHcmut => 'Lưu & Đồng Bộ';

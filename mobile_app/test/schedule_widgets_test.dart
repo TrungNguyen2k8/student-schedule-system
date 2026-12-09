@@ -605,7 +605,7 @@ void main() {
         expect(hcmutY < permY, isTrue);
         expect(permY < updateY, isTrue);
         expect(updateY < logoutY, isTrue);
-        expect(find.textContaining('v1.7.2'), findsOneWidget);
+        expect(find.textContaining('v1.7.3'), findsOneWidget);
 
         // Online/offline icons & status labels must not appear anywhere in header or drawer
         expect(find.byIcon(Icons.cloud_off), findsNothing);
@@ -627,6 +627,11 @@ void main() {
         expect(find.byType(HcmutAccountScreen), findsOneWidget);
         expect(find.text('Username'), findsOneWidget);
         expect(find.text('Password'), findsOneWidget);
+        expect(find.text('Semester (optional)'), findsOneWidget);
+        final semField = tester.widget<TextField>(
+          find.byKey(const Key('hcmut_semester_field')),
+        );
+        expect(semField.controller?.text, '');
         expect(find.text('Save & Sync'), findsOneWidget);
         expect(find.text('HCMUT Username'), findsNothing);
         expect(find.text('Save & Sync HCMUT'), findsNothing);
@@ -1045,6 +1050,56 @@ void main() {
         expect(find.byType(AccountDrawer), findsNothing);
         expect(find.byType(UpdateDialog), findsOneWidget);
         expect(find.text('Update Now'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'HcmutAccountScreen leaves Semester empty by default and shows current semester in label',
+      (tester) async {
+        const linkedSession = UserSession(
+          id: 1,
+          email: 'student@hcmut.edu.vn',
+          username: 'student',
+          role: 'student',
+          token: 'test-token',
+          hasHcmutLinked: true,
+          hcmutUsername: 'sv.bk',
+          hcmutSemester: '20261',
+          scheduleVersion: 1,
+          isOffline: false,
+        );
+        final provider = ScheduleProvider(
+          session: linkedSession,
+          initialSchedules: const [],
+          now: DateTime(2027, 1, 4, 8, 30, 0),
+          focusedDate: DateTime(2027, 1, 4),
+          enableClockTimer: false,
+        );
+
+        await tester.pumpWidget(
+          ChangeNotifierProvider<ScheduleProvider>.value(
+            value: provider,
+            child: MaterialApp(
+              locale: const Locale('en'),
+              localizationsDelegates: AppLocalizations.localizationsDelegates,
+              supportedLocales: AppLocalizations.supportedLocales,
+              home: HcmutAccountScreen(
+                authService: _FakeAuthService(prompted: true),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final semField = tester.widget<TextField>(
+          find.byKey(const Key('hcmut_semester_field')),
+        );
+        expect(semField.controller?.text, '');
+        expect(
+          find.text('Semester (optional, current: 20261)'),
+          findsOneWidget,
+        );
+        expect(find.textContaining('e.g. 20261'), findsNothing);
       },
     );
   });

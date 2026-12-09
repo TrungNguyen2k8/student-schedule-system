@@ -491,8 +491,14 @@ abstract class AppLocalizations {
   /// No description provided for @hcmutSemester.
   ///
   /// In en, this message translates to:
-  /// **'Semester (optional, e.g. 20261)'**
+  /// **'Semester (optional)'**
   String get hcmutSemester;
+
+  /// No description provided for @hcmutSemesterCurrent.
+  ///
+  /// In en, this message translates to:
+  /// **'Semester (optional, current: {semester})'**
+  String hcmutSemesterCurrent(String semester);
 
   /// No description provided for @saveAndSyncHcmut.
   ///

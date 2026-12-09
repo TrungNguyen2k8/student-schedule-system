@@ -37,9 +37,6 @@ class _HcmutAccountScreenState extends State<HcmutAccountScreen> {
       if (session.hcmutUsername != null) {
         _hcmutUserController.text = session.hcmutUsername!;
       }
-      if (session.hcmutSemester != null) {
-        _hcmutSemesterController.text = session.hcmutSemester!;
-      }
     }
     _prefillFromLocalCreds(provider);
   }
@@ -49,10 +46,6 @@ class _HcmutAccountScreenState extends State<HcmutAccountScreen> {
     if (!mounted || creds == null) return;
     if (_hcmutUserController.text.trim().isEmpty) {
       _hcmutUserController.text = creds.username;
-    }
-    if (_hcmutSemesterController.text.trim().isEmpty &&
-        creds.semester != null) {
-      _hcmutSemesterController.text = creds.semester!;
     }
   }
 
@@ -189,6 +182,7 @@ class _HcmutAccountScreenState extends State<HcmutAccountScreen> {
         _isError = false;
         _statusMessage = l10n.hcmutNotLinked;
         _hcmutPassController.clear();
+        _hcmutSemesterController.clear();
       });
     } on ApiException catch (e) {
       if (!mounted) return;
@@ -203,6 +197,22 @@ class _HcmutAccountScreenState extends State<HcmutAccountScreen> {
     }
   }
 
+  String? _resolveCurrentSemester(ScheduleProvider provider) {
+    final sessionSem = provider.session?.hcmutSemester?.trim();
+    if (sessionSem != null && sessionSem.isNotEmpty) return sessionSem;
+    for (final item in provider.schedules) {
+      if (item.source == 'mybk' && item.semester.trim().isNotEmpty) {
+        return item.semester.trim();
+      }
+    }
+    for (final item in provider.schedules) {
+      if (item.semester.trim().isNotEmpty) {
+        return item.semester.trim();
+      }
+    }
+    return null;
+  }
+
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
@@ -212,6 +222,10 @@ class _HcmutAccountScreenState extends State<HcmutAccountScreen> {
     final session = provider.session;
     final hasLinked = session?.hasHcmutLinked == true;
     final canInteract = provider.hasMyBkLocalSync || widget.authService != null;
+    final currentSemester = _resolveCurrentSemester(provider);
+    final semesterLabel = currentSemester != null
+        ? l10n.hcmutSemesterCurrent(currentSemester)
+        : l10n.hcmutSemester;
 
     return Scaffold(
       appBar: AppBar(title: Text(l10n.hcmutAccountMenu)),
@@ -323,7 +337,7 @@ class _HcmutAccountScreenState extends State<HcmutAccountScreen> {
               key: const Key('hcmut_semester_field'),
               controller: _hcmutSemesterController,
               decoration: InputDecoration(
-                labelText: l10n.hcmutSemester,
+                labelText: semesterLabel,
                 prefixIcon: const Icon(Icons.date_range_outlined),
               ),
             ),

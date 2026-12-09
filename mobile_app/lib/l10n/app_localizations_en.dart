@@ -214,7 +214,12 @@ class AppLocalizationsEn extends AppLocalizations {
   String get hcmutPassword => 'Password';
 
   @override
-  String get hcmutSemester => 'Semester (optional, e.g. 20261)';
+  String get hcmutSemester => 'Semester (optional)';
+
+  @override
+  String hcmutSemesterCurrent(String semester) {
+    return 'Semester (optional, current: $semester)';
+  }
 
   @override
   String get saveAndSyncHcmut => 'Save & Sync';

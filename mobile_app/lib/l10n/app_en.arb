@@ -81,7 +81,13 @@
   "hcmutIntegration": "Optional HCMUT Account Integration",
   "hcmutUsername": "Username",
   "hcmutPassword": "Password",
-  "hcmutSemester": "Semester (optional, e.g. 20261)",
+  "hcmutSemester": "Semester (optional)",
+  "hcmutSemesterCurrent": "Semester (optional, current: {semester})",
+  "@hcmutSemesterCurrent": {
+    "placeholders": {
+      "semester": { "type": "String" }
+    }
+  },
   "saveAndSyncHcmut": "Save & Sync",
   "unlinkHcmut": "Unlink",
   "hcmutLinkedAs": "Linked as: {username}",
