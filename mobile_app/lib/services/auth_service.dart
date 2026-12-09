@@ -261,6 +261,16 @@ class AuthService {
     return user;
   }
 
+  /// On-demand check of server reachability (`GET /health`), refreshing
+  /// auto-discovered server URL once on network error. Never polls in background.
+  Future<bool> checkServerOnline() async {
+    try {
+      return await _withAutoServerRetry(() => _apiClient.checkHealth());
+    } catch (_) {
+      return false;
+    }
+  }
+
   Future<void> logout() async {
     await _authStore.clearCredentialsAndSession();
   }

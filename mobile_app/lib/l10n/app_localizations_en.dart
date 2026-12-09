@@ -407,4 +407,11 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get logoutConfirmMessage => 'Are you sure you want to log out?';
+
+  @override
+  String get logoutOfflineTitle => 'Cannot Log Out';
+
+  @override
+  String get logoutOfflineMessage =>
+      'You are currently offline or cannot reach the server. Please reconnect before logging out.';
 }

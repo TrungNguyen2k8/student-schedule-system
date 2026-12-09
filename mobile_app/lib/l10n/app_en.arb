@@ -161,5 +161,7 @@
   "firstLaunchPermTitle": "Enable Alarm & Notification Permissions",
   "firstLaunchPermMessage": "Allow notifications and exact alarms so Student Schedule can remind you before classes and exams, even when offline or locked.",
   "refreshStatus": "Refresh Status",
-  "logoutConfirmMessage": "Are you sure you want to log out?"
+  "logoutConfirmMessage": "Are you sure you want to log out?",
+  "logoutOfflineTitle": "Cannot Log Out",
+  "logoutOfflineMessage": "You are currently offline or cannot reach the server. Please reconnect before logging out."
 }

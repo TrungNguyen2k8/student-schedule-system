@@ -59,6 +59,7 @@ class ServerSyncResponse {
 
 class ApiClient {
   static const Duration defaultTimeout = Duration(seconds: 8);
+  static const Duration healthTimeout = Duration(seconds: 4);
   static const Duration scrapeTimeout = Duration(seconds: 30);
 
   final http.Client _client;
@@ -135,6 +136,21 @@ class ApiClient {
       statusCode: response.statusCode,
       message: detail,
       isNetworkError: false,
+    );
+  }
+
+  Future<bool> checkHealth() async {
+    final res = await _send(
+      () => _client.get(_uri('/health'), headers: _headers()),
+      timeout: healthTimeout,
+    );
+    if (res.statusCode >= 200 && res.statusCode < 300) {
+      return true;
+    }
+    throw ApiException(
+      statusCode: res.statusCode,
+      message: 'Health check failed: HTTP ${res.statusCode}',
+      isNetworkError: true,
     );
   }
 

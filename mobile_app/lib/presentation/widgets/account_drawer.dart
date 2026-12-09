@@ -27,6 +27,7 @@ class AccountDrawer extends StatefulWidget {
 
 class _AccountDrawerState extends State<AccountDrawer> {
   int _devTapCount = 0;
+  bool _checkingLogout = false;
 
   Future<void> _openDeveloperServerDialog() async {
     final auth = widget.authService;
@@ -147,7 +148,42 @@ class _AccountDrawerState extends State<AccountDrawer> {
   }
 
   Future<void> _handleLogout() async {
+    if (_checkingLogout) return;
     final l10n = AppLocalizations.of(context)!;
+    final provider = context.read<ScheduleProvider>();
+
+    setState(() => _checkingLogout = true);
+    bool isOnline;
+    try {
+      isOnline = widget.authService != null
+          ? await widget.authService!.checkServerOnline()
+          : !provider.isOffline;
+    } finally {
+      if (mounted) {
+        setState(() => _checkingLogout = false);
+      }
+    }
+    if (!mounted) return;
+
+    if (!isOnline) {
+      await showDialog<void>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          key: const Key('logout_offline_dialog'),
+          title: Text(l10n.logoutOfflineTitle),
+          content: Text(l10n.logoutOfflineMessage),
+          actions: [
+            FilledButton(
+              key: const Key('logout_offline_close'),
+              onPressed: () => Navigator.of(dialogContext).pop(),
+              child: Text(l10n.close),
+            ),
+          ],
+        ),
+      );
+      return;
+    }
+
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) {
@@ -178,7 +214,6 @@ class _AccountDrawerState extends State<AccountDrawer> {
     if (confirmed != true || !mounted) return;
 
     final navigator = Navigator.of(context);
-    final provider = context.read<ScheduleProvider>();
     await provider.logout();
     if (!mounted) return;
     if (navigator.canPop()) {
@@ -194,7 +229,6 @@ class _AccountDrawerState extends State<AccountDrawer> {
     final scheme = theme.colorScheme;
     final provider = context.watch<ScheduleProvider>();
     final session = provider.session;
-    final isOffline = provider.isOffline;
 
     AppUpdateService? updateService;
     try {
@@ -204,7 +238,7 @@ class _AccountDrawerState extends State<AccountDrawer> {
     }
 
     final updateState = updateService?.state;
-    final currentVersion = updateState?.currentVersion ?? '1.7.1';
+    final currentVersion = updateState?.currentVersion ?? '1.7.2';
     final isCheckingUpdate = updateState?.status == UpdateStatus.checking;
 
     String updateSubtitle = 'v$currentVersion';
@@ -284,34 +318,6 @@ class _AccountDrawerState extends State<AccountDrawer> {
                                     ),
                                   ),
                                 ],
-                                const SizedBox(height: 6),
-                                Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Icon(
-                                      isOffline
-                                          ? Icons.cloud_off
-                                          : Icons.cloud_done_outlined,
-                                      size: 14,
-                                      color: isOffline
-                                          ? Colors.amber.shade800
-                                          : Colors.green.shade700,
-                                    ),
-                                    const SizedBox(width: 5),
-                                    Text(
-                                      isOffline
-                                          ? l10n.offlineStatus
-                                          : l10n.onlineStatus,
-                                      style: theme.textTheme.labelSmall
-                                          ?.copyWith(
-                                            color: isOffline
-                                                ? Colors.amber.shade800
-                                                : Colors.green.shade700,
-                                            fontWeight: FontWeight.w600,
-                                          ),
-                                    ),
-                                  ],
-                                ),
                               ],
                             ),
                           ),
@@ -426,7 +432,14 @@ class _AccountDrawerState extends State<AccountDrawer> {
                         fontWeight: FontWeight.w600,
                       ),
                     ),
-                    onTap: _handleLogout,
+                    trailing: _checkingLogout
+                        ? const SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : null,
+                    onTap: _checkingLogout ? null : _handleLogout,
                   ),
                 ],
               ),

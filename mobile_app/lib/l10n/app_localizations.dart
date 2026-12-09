@@ -853,6 +853,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Are you sure you want to log out?'**
   String get logoutConfirmMessage;
+
+  /// No description provided for @logoutOfflineTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Cannot Log Out'**
+  String get logoutOfflineTitle;
+
+  /// No description provided for @logoutOfflineMessage.
+  ///
+  /// In en, this message translates to:
+  /// **'You are currently offline or cannot reach the server. Please reconnect before logging out.'**
+  String get logoutOfflineMessage;
 }
 
 class _AppLocalizationsDelegate

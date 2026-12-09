@@ -37,26 +37,7 @@ class TopClockHeader extends StatelessWidget {
             key: const Key('account_button'),
             onPressed: onAccountPressed,
             tooltip: l10n.accountTitle,
-            icon: Stack(
-              clipBehavior: Clip.none,
-              children: [
-                const Icon(Icons.account_circle_outlined, size: 28),
-                if (provider.isOffline)
-                  Positioned(
-                    right: -2,
-                    bottom: -2,
-                    child: Container(
-                      width: 10,
-                      height: 10,
-                      decoration: BoxDecoration(
-                        color: Colors.amber.shade700,
-                        shape: BoxShape.circle,
-                        border: Border.all(color: scheme.surface, width: 1.5),
-                      ),
-                    ),
-                  ),
-              ],
-            ),
+            icon: const Icon(Icons.account_circle_outlined, size: 28),
           ),
           Expanded(
             child: Column(

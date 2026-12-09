@@ -406,4 +406,11 @@ class AppLocalizationsVi extends AppLocalizations {
 
   @override
   String get logoutConfirmMessage => 'Bạn có chắc chắn muốn đăng xuất không?';
+
+  @override
+  String get logoutOfflineTitle => 'Không thể đăng xuất';
+
+  @override
+  String get logoutOfflineMessage =>
+      'Bạn hiện đang ngoại tuyến hoặc không thể kết nối tới máy chủ. Vui lòng kết nối lại trước khi đăng xuất.';
 }

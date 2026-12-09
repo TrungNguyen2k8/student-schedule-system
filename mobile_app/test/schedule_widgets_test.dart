@@ -33,13 +33,21 @@ class _TestAuthStore extends SecureAuthStore {
 class _FakeAuthService extends AuthService {
   bool prompted;
   bool markedCalled = false;
+  bool isOnline;
+  int healthCheckCalls = 0;
 
-  _FakeAuthService({this.prompted = false})
+  _FakeAuthService({this.prompted = false, this.isOnline = true})
     : super(authStore: _TestAuthStore(), apiClient: ApiClient());
 
   @override
   Future<AutoLoginResult> tryAutoLogin() async =>
       const AutoLoginResult(status: AutoLoginStatus.noCredentials);
+
+  @override
+  Future<bool> checkServerOnline() async {
+    healthCheckCalls += 1;
+    return isOnline;
+  }
 
   @override
   Future<bool> hasPromptedPermissions() async => prompted;
@@ -597,7 +605,13 @@ void main() {
         expect(hcmutY < permY, isTrue);
         expect(permY < updateY, isTrue);
         expect(updateY < logoutY, isTrue);
-        expect(find.textContaining('v1.7.1'), findsOneWidget);
+        expect(find.textContaining('v1.7.2'), findsOneWidget);
+
+        // Online/offline icons & status labels must not appear anywhere in header or drawer
+        expect(find.byIcon(Icons.cloud_off), findsNothing);
+        expect(find.byIcon(Icons.cloud_done_outlined), findsNothing);
+        expect(find.text('Online'), findsNothing);
+        expect(find.text('Offline Mode'), findsNothing);
 
         // Tap Day -> switches view mode & closes drawer
         await tester.tap(find.byKey(const Key('drawer_view_day')));
@@ -731,6 +745,77 @@ void main() {
       await tester.pumpAndSettle();
       expect(loggedOutCalls, 1);
     });
+
+    testWidgets(
+      'Checks server status only when Log Out is tapped and blocks logout while offline',
+      (tester) async {
+        final now = DateTime(2027, 1, 4, 8, 30, 0);
+        final provider = ScheduleProvider(
+          session: _dummySession(),
+          initialSchedules: const [],
+          now: now,
+          focusedDate: DateTime(2027, 1, 4),
+          enableClockTimer: false,
+        );
+        final fakeAuth = _FakeAuthService(prompted: true, isOnline: false);
+        var loggedOutCalls = 0;
+
+        await tester.pumpWidget(
+          ChangeNotifierProvider<ScheduleProvider>.value(
+            value: provider,
+            child: MaterialApp(
+              locale: const Locale('en'),
+              localizationsDelegates: AppLocalizations.localizationsDelegates,
+              supportedLocales: AppLocalizations.supportedLocales,
+              home: HomeScreen(
+                authService: fakeAuth,
+                alarmService: _FakeAlarmService(allGranted: true),
+                onLoggedOut: () => loggedOutCalls += 1,
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // No background polling while idle or opening drawer
+        expect(fakeAuth.healthCheckCalls, 0);
+        expect(find.byIcon(Icons.cloud_off), findsNothing);
+        expect(find.byIcon(Icons.cloud_done_outlined), findsNothing);
+        expect(find.text('Online'), findsNothing);
+        expect(find.text('Offline Mode'), findsNothing);
+
+        await tester.tap(find.byKey(const Key('account_button')));
+        await tester.pumpAndSettle();
+        expect(fakeAuth.healthCheckCalls, 0);
+        expect(find.byIcon(Icons.cloud_off), findsNothing);
+        expect(find.byIcon(Icons.cloud_done_outlined), findsNothing);
+        expect(find.text('Online'), findsNothing);
+        expect(find.text('Offline Mode'), findsNothing);
+
+        // Tap Log Out while offline -> triggers 1 on-demand check, shows blocked dialog
+        await tester.tap(find.byKey(const Key('drawer_logout')));
+        await tester.pumpAndSettle();
+        expect(fakeAuth.healthCheckCalls, 1);
+        expect(find.byKey(const Key('logout_offline_dialog')), findsOneWidget);
+        expect(find.byKey(const Key('logout_confirm_dialog')), findsNothing);
+        expect(loggedOutCalls, 0);
+
+        await tester.tap(find.byKey(const Key('logout_offline_close')));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('logout_offline_dialog')), findsNothing);
+
+        // Reconnect and tap Log Out -> checks once more, allows Yes/No confirm & logout
+        fakeAuth.isOnline = true;
+        await tester.tap(find.byKey(const Key('drawer_logout')));
+        await tester.pumpAndSettle();
+        expect(fakeAuth.healthCheckCalls, 2);
+        expect(find.byKey(const Key('logout_confirm_dialog')), findsOneWidget);
+
+        await tester.tap(find.byKey(const Key('logout_confirm_yes')));
+        await tester.pumpAndSettle();
+        expect(loggedOutCalls, 1);
+      },
+    );
   });
 
   group('Conditional Sunday, Horizontal Swipe & Full Card Wrapping', () {
