@@ -2,6 +2,7 @@ import 'package:flutter/services.dart';
 
 import 'package:student_schedule_app/data/local/local_db.dart';
 import 'package:student_schedule_app/data/local/secure_auth_store.dart';
+import 'package:student_schedule_app/data/models/schedule_item.dart';
 import 'package:student_schedule_app/services/mybk_parser.dart';
 
 typedef MyBkScraperFn = Future<Map<String, dynamic>> Function({
