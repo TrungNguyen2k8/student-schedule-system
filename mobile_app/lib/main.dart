@@ -6,6 +6,7 @@ import 'package:student_schedule_app/data/local/secure_auth_store.dart';
 import 'package:student_schedule_app/data/remote/api_client.dart';
 import 'package:student_schedule_app/services/alarm_service.dart';
 import 'package:student_schedule_app/services/auth_service.dart';
+import 'package:student_schedule_app/services/mybk_local_sync_service.dart';
 import 'package:student_schedule_app/services/server_config_service.dart';
 import 'package:student_schedule_app/services/sync_service.dart';
 import 'package:student_schedule_app/services/update_service.dart';
@@ -28,6 +29,10 @@ void main() {
     authStore: authStore,
     serverConfigService: serverConfigService,
   );
+  final mybkLocalSyncService = MyBkLocalSyncService(
+    localDb: localDb,
+    authStore: authStore,
+  );
   final alarmService = AlarmService();
   final updateService = AppUpdateService();
 
@@ -37,6 +42,8 @@ void main() {
       syncService: syncService,
       alarmService: alarmService,
       localDb: localDb,
+      authStore: authStore,
+      mybkLocalSyncService: mybkLocalSyncService,
       updateServiceOverride: updateService,
     ),
   );

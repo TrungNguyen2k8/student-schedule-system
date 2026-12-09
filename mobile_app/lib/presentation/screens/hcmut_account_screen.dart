@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -29,7 +31,8 @@ class _HcmutAccountScreenState extends State<HcmutAccountScreen> {
   @override
   void initState() {
     super.initState();
-    final session = context.read<ScheduleProvider>().session;
+    final provider = context.read<ScheduleProvider>();
+    final session = provider.session;
     if (session != null) {
       if (session.hcmutUsername != null) {
         _hcmutUserController.text = session.hcmutUsername!;
@@ -37,6 +40,19 @@ class _HcmutAccountScreenState extends State<HcmutAccountScreen> {
       if (session.hcmutSemester != null) {
         _hcmutSemesterController.text = session.hcmutSemester!;
       }
+    }
+    _prefillFromLocalCreds(provider);
+  }
+
+  Future<void> _prefillFromLocalCreds(ScheduleProvider provider) async {
+    final creds = await provider.getLocalHcmutCredentials();
+    if (!mounted || creds == null) return;
+    if (_hcmutUserController.text.trim().isEmpty) {
+      _hcmutUserController.text = creds.username;
+    }
+    if (_hcmutSemesterController.text.trim().isEmpty &&
+        creds.semester != null) {
+      _hcmutSemesterController.text = creds.semester!;
     }
   }
 
@@ -49,11 +65,14 @@ class _HcmutAccountScreenState extends State<HcmutAccountScreen> {
   }
 
   Future<void> _linkAndSyncHcmut() async {
+    final provider = context.read<ScheduleProvider>();
     final auth = widget.authService;
-    if (auth == null) return;
+    if (!provider.hasMyBkLocalSync && auth == null) return;
+
     final l10n = AppLocalizations.of(context)!;
     final user = _hcmutUserController.text.trim();
     final pass = _hcmutPassController.text;
+    final semester = _hcmutSemesterController.text.trim();
     if (user.isEmpty || pass.isEmpty) {
       setState(() {
         _isError = true;
@@ -69,27 +88,62 @@ class _HcmutAccountScreenState extends State<HcmutAccountScreen> {
     });
 
     try {
-      final provider = context.read<ScheduleProvider>();
-      final res = await auth.linkHcmut(
-        hcmutUsername: user,
-        hcmutPassword: pass,
-        hcmutSemester: _hcmutSemesterController.text.trim(),
-        syncNow: true,
-      );
-      await provider.updateSession(res.user);
-      await provider.syncWithServer(runMybkScrape: false);
-      if (!mounted) return;
-      final syncErr = res.syncResult?['error']?.toString();
-      setState(() {
-        if (syncErr != null && syncErr.isNotEmpty) {
-          _isError = true;
-          _statusMessage = l10n.syncFailed(syncErr);
-        } else {
+      if (provider.hasMyBkLocalSync) {
+        final outcome = await provider.linkHcmutLocally(
+          username: user,
+          password: pass,
+          semester: semester,
+        );
+        if (!mounted) return;
+        if (!outcome.synced) {
+          setState(() {
+            _isError = true;
+            _statusMessage = l10n.syncFailed(outcome.error ?? '');
+          });
+          return;
+        }
+
+        setState(() {
           _isError = false;
           _statusMessage = l10n.syncSuccess;
           _hcmutPassController.clear();
+        });
+
+        if (auth != null) {
+          unawaited(
+            auth
+                .linkHcmut(
+                  hcmutUsername: user,
+                  hcmutPassword: pass,
+                  hcmutSemester: semester,
+                  syncNow: false,
+                )
+                .then((_) {})
+                .catchError((_) {}),
+          );
         }
-      });
+      } else if (auth != null) {
+        final res = await auth.linkHcmut(
+          hcmutUsername: user,
+          hcmutPassword: pass,
+          hcmutSemester: semester,
+          syncNow: true,
+        );
+        await provider.updateSession(res.user);
+        await provider.syncWithServer(runMybkScrape: false);
+        if (!mounted) return;
+        final syncErr = res.syncResult?['error']?.toString();
+        setState(() {
+          if (syncErr != null && syncErr.isNotEmpty) {
+            _isError = true;
+            _statusMessage = l10n.syncFailed(syncErr);
+          } else {
+            _isError = false;
+            _statusMessage = l10n.syncSuccess;
+            _hcmutPassController.clear();
+          }
+        });
+      }
     } on ApiException catch (e) {
       if (!mounted) return;
       setState(() {
@@ -110,8 +164,10 @@ class _HcmutAccountScreenState extends State<HcmutAccountScreen> {
   }
 
   Future<void> _unlinkHcmut() async {
+    final provider = context.read<ScheduleProvider>();
     final auth = widget.authService;
-    if (auth == null) return;
+    if (!provider.hasMyBkLocalSync && auth == null) return;
+
     final l10n = AppLocalizations.of(context)!;
     setState(() {
       _unlinkingHcmut = true;
@@ -119,9 +175,15 @@ class _HcmutAccountScreenState extends State<HcmutAccountScreen> {
     });
 
     try {
-      final provider = context.read<ScheduleProvider>();
-      final updated = await auth.unlinkHcmut();
-      await provider.updateSession(updated);
+      if (provider.hasMyBkLocalSync) {
+        await provider.unlinkHcmutLocally();
+        if (auth != null) {
+          unawaited(auth.unlinkHcmut().then((_) {}).catchError((_) {}));
+        }
+      } else if (auth != null) {
+        final updated = await auth.unlinkHcmut();
+        await provider.updateSession(updated);
+      }
       if (!mounted) return;
       setState(() {
         _isError = false;
@@ -146,8 +208,10 @@ class _HcmutAccountScreenState extends State<HcmutAccountScreen> {
     final l10n = AppLocalizations.of(context)!;
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
-    final session = context.watch<ScheduleProvider>().session;
+    final provider = context.watch<ScheduleProvider>();
+    final session = provider.session;
     final hasLinked = session?.hasHcmutLinked == true;
+    final canInteract = provider.hasMyBkLocalSync || widget.authService != null;
 
     return Scaffold(
       appBar: AppBar(title: Text(l10n.hcmutAccountMenu)),
@@ -266,7 +330,7 @@ class _HcmutAccountScreenState extends State<HcmutAccountScreen> {
             const SizedBox(height: 22),
             FilledButton.icon(
               key: const Key('hcmut_save_sync_button'),
-              onPressed: widget.authService == null || _syncingHcmut
+              onPressed: !canInteract || _syncingHcmut
                   ? null
                   : _linkAndSyncHcmut,
               style: FilledButton.styleFrom(
@@ -285,7 +349,7 @@ class _HcmutAccountScreenState extends State<HcmutAccountScreen> {
               const SizedBox(height: 12),
               OutlinedButton.icon(
                 key: const Key('hcmut_unlink_button'),
-                onPressed: widget.authService == null || _unlinkingHcmut
+                onPressed: !canInteract || _unlinkingHcmut
                     ? null
                     : _unlinkHcmut,
                 style: OutlinedButton.styleFrom(

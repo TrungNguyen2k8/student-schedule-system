@@ -203,6 +203,31 @@ class LocalDb {
     String userEmail,
     List<ScheduleItem> serverSchedules,
   ) async {
+    await _replaceSchedulesWithWhere(
+      userEmail: userEmail,
+      schedules: serverSchedules,
+      deleteWhere: 'user_email = ?',
+    );
+  }
+
+  Future<void> replaceMyBkSchedulesPreservingManualAndPrefs(
+    String userEmail,
+    List<ScheduleItem> mybkSchedules,
+  ) async {
+    await _replaceSchedulesWithWhere(
+      userEmail: userEmail,
+      schedules: mybkSchedules,
+      deleteWhere: "user_email = ? AND source = 'mybk'",
+      forceSource: 'mybk',
+    );
+  }
+
+  Future<void> _replaceSchedulesWithWhere({
+    required String userEmail,
+    required List<ScheduleItem> schedules,
+    required String deleteWhere,
+    String? forceSource,
+  }) async {
     final db = await database;
     final norm = _normEmail(userEmail);
     final prefs = await getReminderPrefs(norm);
@@ -210,19 +235,18 @@ class LocalDb {
     await db.transaction((txn) async {
       await txn.delete(
         'local_schedules',
-        where: 'user_email = ?',
+        where: deleteWhere,
         whereArgs: [norm],
       );
 
-      for (final item in serverSchedules) {
+      for (final item in schedules) {
         final pref = prefs[item.subjectKey];
-        final merged = pref == null
-            ? item.copyWith(dirty: false)
-            : item.copyWith(
-                reminderEnabled: pref.enabled,
-                reminderLeadMinutes: pref.leadMinutes,
-                dirty: false,
-              );
+        final merged = item.copyWith(
+          source: forceSource ?? item.source,
+          reminderEnabled: pref?.enabled ?? item.reminderEnabled,
+          reminderLeadMinutes: pref?.leadMinutes ?? item.reminderLeadMinutes,
+          dirty: false,
+        );
 
         await txn.insert(
           'local_schedules',
@@ -230,7 +254,6 @@ class LocalDb {
           conflictAlgorithm: ConflictAlgorithm.replace,
         );
 
-        // Seed default pref entry if none existed yet
         if (pref == null) {
           await txn.insert(
             'subject_reminder_prefs',

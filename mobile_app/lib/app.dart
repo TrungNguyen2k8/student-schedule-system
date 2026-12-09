@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import 'package:student_schedule_app/core/theme/app_theme.dart';
 import 'package:student_schedule_app/data/local/local_db.dart';
+import 'package:student_schedule_app/data/local/secure_auth_store.dart';
 import 'package:student_schedule_app/data/models/user_session.dart';
 import 'package:student_schedule_app/l10n/app_localizations.dart';
 import 'package:student_schedule_app/presentation/providers/schedule_provider.dart';
@@ -10,6 +11,7 @@ import 'package:student_schedule_app/presentation/screens/home_screen.dart';
 import 'package:student_schedule_app/presentation/screens/login_screen.dart';
 import 'package:student_schedule_app/services/alarm_service.dart';
 import 'package:student_schedule_app/services/auth_service.dart';
+import 'package:student_schedule_app/services/mybk_local_sync_service.dart';
 import 'package:student_schedule_app/services/sync_service.dart';
 import 'package:student_schedule_app/services/update_service.dart';
 
@@ -18,6 +20,8 @@ class StudentScheduleApp extends StatelessWidget {
   final SyncService syncService;
   final AlarmService alarmService;
   final LocalDb localDb;
+  final SecureAuthStore? authStore;
+  final MyBkLocalSyncService? mybkLocalSyncService;
   final ScheduleProvider? scheduleProviderOverride;
   final AppUpdateService? updateServiceOverride;
   final Locale? localeOverride;
@@ -28,6 +32,8 @@ class StudentScheduleApp extends StatelessWidget {
     required this.syncService,
     required this.alarmService,
     required this.localDb,
+    this.authStore,
+    this.mybkLocalSyncService,
     this.scheduleProviderOverride,
     this.updateServiceOverride,
     this.localeOverride,
@@ -61,12 +67,22 @@ class StudentScheduleApp extends StatelessWidget {
           )
         else
           ChangeNotifierProvider<ScheduleProvider>(
-            create: (_) => ScheduleProvider(
-              localDb: localDb,
-              syncService: syncService,
-              alarmService: alarmService,
-              authService: authService,
-            ),
+            create: (_) {
+              final effectiveStore = authStore ?? SecureAuthStore();
+              return ScheduleProvider(
+                localDb: localDb,
+                syncService: syncService,
+                alarmService: alarmService,
+                authService: authService,
+                authStore: effectiveStore,
+                mybkLocalSyncService:
+                    mybkLocalSyncService ??
+                    MyBkLocalSyncService(
+                      localDb: localDb,
+                      authStore: effectiveStore,
+                    ),
+              );
+            },
           ),
         if (updateServiceOverride != null)
           ChangeNotifierProvider<AppUpdateService>.value(

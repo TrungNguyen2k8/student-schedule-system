@@ -85,6 +85,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       _updateService?.refreshInstallPermissionOnResume();
+      context.read<ScheduleProvider>().syncDirectlyWithMyBk();
     }
   }
 

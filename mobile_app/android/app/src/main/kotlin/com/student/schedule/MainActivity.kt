@@ -28,6 +28,7 @@ class MainActivity : FlutterActivity() {
         private const val CHANNEL_NAME = "com.student.schedule/alarms"
         private const val UPDATER_CHANNEL_NAME = "com.student.schedule/updater"
         private const val UPDATER_PROGRESS_CHANNEL_NAME = "com.student.schedule/updater_progress"
+        private const val MYBK_SCRAPER_CHANNEL_NAME = "com.student.schedule/mybk_scraper"
         private const val REQ_POST_NOTIFICATIONS = 4101
     }
 
@@ -36,6 +37,7 @@ class MainActivity : FlutterActivity() {
     private val downloadCancelled = AtomicBoolean(false)
     @Volatile
     private var progressSink: EventChannel.EventSink? = null
+    private var activeMyBkScraper: MyBkWebViewScraper? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -233,9 +235,60 @@ class MainActivity : FlutterActivity() {
                     else -> result.notImplemented()
                 }
             }
+
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, MYBK_SCRAPER_CHANNEL_NAME)
+            .setMethodCallHandler { call: MethodCall, result: MethodChannel.Result ->
+                when (call.method) {
+                    "scrapeMyBk" -> {
+                        val username = call.argument<String>("username")?.trim() ?: ""
+                        val password = call.argument<String>("password") ?: ""
+                        val semester = call.argument<String>("semester")
+
+                        if (username.isEmpty() || password.isEmpty()) {
+                            result.error(
+                                "INVALID_ARGS",
+                                "HCMUT username and password are required.",
+                                null
+                            )
+                            return@setMethodCallHandler
+                        }
+
+                        activeMyBkScraper?.cancel()
+                        val scraper = MyBkWebViewScraper(this)
+                        activeMyBkScraper = scraper
+                        scraper.scrape(
+                            username = username,
+                            password = password,
+                            semester = semester,
+                            onSuccess = { payload ->
+                                if (activeMyBkScraper === scraper) {
+                                    activeMyBkScraper = null
+                                }
+                                result.success(payload)
+                            },
+                            onError = { code, message ->
+                                if (activeMyBkScraper === scraper) {
+                                    activeMyBkScraper = null
+                                }
+                                result.error(code, message, null)
+                            }
+                        )
+                    }
+
+                    "cancelScrape" -> {
+                        activeMyBkScraper?.cancel()
+                        activeMyBkScraper = null
+                        result.success(true)
+                    }
+
+                    else -> result.notImplemented()
+                }
+            }
     }
 
     override fun onDestroy() {
+        activeMyBkScraper?.cancel()
+        activeMyBkScraper = null
         updateExecutor.shutdownNow()
         super.onDestroy()
     }

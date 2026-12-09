@@ -13,6 +13,18 @@ class StoredCredentials {
   const StoredCredentials({required this.email, required this.password});
 }
 
+class StoredHcmutCredentials {
+  final String username;
+  final String password;
+  final String? semester;
+
+  const StoredHcmutCredentials({
+    required this.username,
+    required this.password,
+    this.semester,
+  });
+}
+
 class SecureAuthStore {
   static String get defaultServerUrl =>
       ServerConfigProtocol.compileTimeDefaultUrl.isNotEmpty
@@ -27,6 +39,8 @@ class SecureAuthStore {
   static const String _keyServerUrl = 'server_url';
   static const String _keyCustomServerOverride = 'custom_server_override';
   static const String _keyPermissionsPrompted = 'permissions_prompted_v1';
+  static const String _prefixHcmutCreds = 'hcmut_creds_';
+  static const String _prefixMyBkSnapshotHash = 'mybk_snapshot_hash_';
 
   final FlutterSecureStorage _storage;
   final Uuid _uuid;
@@ -134,6 +148,71 @@ class SecureAuthStore {
     await _storage.delete(key: _keyPassword);
     await _storage.delete(key: _keyToken);
     await _storage.delete(key: _keyCachedUser);
+  }
+
+  String _normEmail(String userEmail) => userEmail.trim().toLowerCase();
+
+  Future<void> saveHcmutCredentials(
+    String userEmail, {
+    required String username,
+    required String password,
+    String? semester,
+  }) async {
+    final norm = _normEmail(userEmail);
+    final trimmedSem = semester?.trim();
+    final payload = jsonEncode({
+      'username': username.trim(),
+      'password': password,
+      'semester': (trimmedSem == null || trimmedSem.isEmpty)
+          ? null
+          : trimmedSem,
+    });
+    await _storage.write(key: '$_prefixHcmutCreds$norm', value: payload);
+  }
+
+  Future<StoredHcmutCredentials?> getHcmutCredentials(String userEmail) async {
+    final norm = _normEmail(userEmail);
+    final raw = await _storage.read(key: '$_prefixHcmutCreds$norm');
+    if (raw == null || raw.isEmpty) return null;
+    try {
+      final decoded = jsonDecode(raw) as Map<String, dynamic>;
+      final username = (decoded['username'] ?? '').toString().trim();
+      final password = (decoded['password'] ?? '').toString();
+      if (username.isEmpty || password.isEmpty) return null;
+      final semRaw = decoded['semester']?.toString().trim();
+      return StoredHcmutCredentials(
+        username: username,
+        password: password,
+        semester: (semRaw == null || semRaw.isEmpty) ? null : semRaw,
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> clearHcmutCredentials(String userEmail) async {
+    final norm = _normEmail(userEmail);
+    await _storage.delete(key: '$_prefixHcmutCreds$norm');
+  }
+
+  Future<String?> getMyBkSnapshotHash(String userEmail) async {
+    final norm = _normEmail(userEmail);
+    final hash = await _storage.read(key: '$_prefixMyBkSnapshotHash$norm');
+    if (hash == null || hash.trim().isEmpty) return null;
+    return hash.trim();
+  }
+
+  Future<void> saveMyBkSnapshotHash(String userEmail, String hash) async {
+    final norm = _normEmail(userEmail);
+    await _storage.write(
+      key: '$_prefixMyBkSnapshotHash$norm',
+      value: hash.trim(),
+    );
+  }
+
+  Future<void> clearMyBkSnapshotHash(String userEmail) async {
+    final norm = _normEmail(userEmail);
+    await _storage.delete(key: '$_prefixMyBkSnapshotHash$norm');
   }
 
   String _normalizeUrl(String url) {

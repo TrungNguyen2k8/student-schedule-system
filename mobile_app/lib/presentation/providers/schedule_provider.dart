@@ -5,11 +5,13 @@ import 'package:uuid/uuid.dart';
 
 import 'package:student_schedule_app/core/utils/iso_calendar.dart';
 import 'package:student_schedule_app/data/local/local_db.dart';
+import 'package:student_schedule_app/data/local/secure_auth_store.dart';
 import 'package:student_schedule_app/data/models/reminder_pref.dart';
 import 'package:student_schedule_app/data/models/schedule_item.dart';
 import 'package:student_schedule_app/data/models/user_session.dart';
 import 'package:student_schedule_app/services/alarm_service.dart';
 import 'package:student_schedule_app/services/auth_service.dart';
+import 'package:student_schedule_app/services/mybk_local_sync_service.dart';
 import 'package:student_schedule_app/services/sync_service.dart';
 
 enum CalendarViewMode { day, week, month }
@@ -27,10 +29,14 @@ class UndoDeleteSnapshot {
 }
 
 class ScheduleProvider extends ChangeNotifier {
+  static const Duration mybkSyncCooldown = Duration(minutes: 10);
+
   final LocalDb? _localDb;
   final SyncService? _syncService;
   final AlarmService? _alarmService;
   final AuthService? _authService;
+  final MyBkLocalSyncService? _mybkLocalSyncService;
+  final SecureAuthStore? _authStore;
   final Uuid _uuid;
 
   UserSession? _session;
@@ -43,6 +49,7 @@ class ScheduleProvider extends ChangeNotifier {
   bool _isSyncing = false;
   String? _lastSyncError;
   Timer? _clockTimer;
+  DateTime? _lastMyBkSyncAttempt;
   int _mutationEpoch = 0;
   bool _disposed = false;
 
@@ -51,6 +58,8 @@ class ScheduleProvider extends ChangeNotifier {
     SyncService? syncService,
     AlarmService? alarmService,
     AuthService? authService,
+    MyBkLocalSyncService? mybkLocalSyncService,
+    SecureAuthStore? authStore,
     Uuid? uuid,
     UserSession? session,
     List<ScheduleItem>? initialSchedules,
@@ -63,6 +72,8 @@ class ScheduleProvider extends ChangeNotifier {
        _syncService = syncService,
        _alarmService = alarmService,
        _authService = authService,
+       _mybkLocalSyncService = mybkLocalSyncService,
+       _authStore = authStore,
        _uuid = uuid ?? const Uuid(),
        _session = session,
        _viewMode = viewMode,
@@ -91,6 +102,7 @@ class ScheduleProvider extends ChangeNotifier {
   bool get isSyncing => _isSyncing;
   String? get lastSyncError => _lastSyncError;
   bool get isOffline => _session?.isOffline ?? false;
+  bool get hasMyBkLocalSync => _mybkLocalSyncService != null;
 
   void startClockTimer() {
     _clockTimer?.cancel();
@@ -218,9 +230,180 @@ class ScheduleProvider extends ChangeNotifier {
     await loadFromLocalDb();
     await _rescheduleAlarms();
 
-    if (syncOnline && !session.isOffline && _syncService != null) {
-      unawaited(syncWithServer(runMybkScrape: session.hasHcmutLinked));
+    StoredHcmutCredentials? localCreds;
+    if (_mybkLocalSyncService != null) {
+      localCreds = await _mybkLocalSyncService.getStoredCredentials(
+        session.email,
+      );
+      if (localCreds != null && !_disposed && _session != null) {
+        _session = _session!.copyWith(
+          hasHcmutLinked: true,
+          hcmutUsername: localCreds.username,
+          hcmutSemester: localCreds.semester ?? _session!.hcmutSemester,
+        );
+        notifyListeners();
+      }
     }
+
+    final shouldRunServerSync =
+        syncOnline && !session.isOffline && _syncService != null;
+    final shouldRunDirectMyBk = localCreds != null;
+
+    if (shouldRunServerSync || shouldRunDirectMyBk) {
+      unawaited(
+        _runStartupSyncSequence(
+          runServerSync: shouldRunServerSync,
+          runServerMybkScrape: _mybkLocalSyncService == null
+              ? session.hasHcmutLinked
+              : false,
+          runDirectMyBk: shouldRunDirectMyBk,
+        ),
+      );
+    }
+  }
+
+  Future<void> _runStartupSyncSequence({
+    required bool runServerSync,
+    required bool runServerMybkScrape,
+    required bool runDirectMyBk,
+  }) async {
+    if (runServerSync && !_disposed) {
+      await syncWithServer(runMybkScrape: runServerMybkScrape);
+    }
+    if (runDirectMyBk && !_disposed) {
+      await syncDirectlyWithMyBk(force: true);
+    }
+  }
+
+  Future<StoredHcmutCredentials?> getLocalHcmutCredentials() async {
+    final user = _session;
+    final mybkSync = _mybkLocalSyncService;
+    if (user == null || mybkSync == null) return null;
+    return mybkSync.getStoredCredentials(user.email);
+  }
+
+  Future<MyBkLocalSyncOutcome?> syncDirectlyWithMyBk({
+    bool force = false,
+  }) async {
+    final mybkSync = _mybkLocalSyncService;
+    final user = _session;
+    if (mybkSync == null || user == null) return null;
+    if (_isSyncing) return null;
+
+    if (!force && _lastMyBkSyncAttempt != null) {
+      final elapsed = DateTime.now().difference(_lastMyBkSyncAttempt!);
+      if (elapsed < mybkSyncCooldown) return null;
+    }
+
+    _isSyncing = true;
+    var notifiedStart = false;
+
+    try {
+      final creds = await mybkSync.getStoredCredentials(user.email);
+      if (creds == null || _disposed || _session == null) {
+        return null;
+      }
+
+      _lastMyBkSyncAttempt = DateTime.now();
+      _lastSyncError = null;
+      notifiedStart = true;
+      notifyListeners();
+
+      final outcome = await mybkSync.syncForUser(user.email);
+      if (_disposed || _session == null) return outcome;
+
+      if (outcome.synced) {
+        await loadFromLocalDb();
+        _session = _session!.copyWith(
+          hasHcmutLinked: true,
+          hcmutUsername: creds.username,
+          hcmutSemester:
+              outcome.semester ?? creds.semester ?? _session!.hcmutSemester,
+          lastSyncAt: DateTime.now(),
+        );
+        await _authStore?.saveCachedUser(_session!);
+        await _rescheduleAlarms();
+      } else {
+        _lastSyncError = outcome.error;
+      }
+      return outcome;
+    } finally {
+      _isSyncing = false;
+      if (notifiedStart && !_disposed) notifyListeners();
+    }
+  }
+
+  Future<MyBkLocalSyncOutcome> linkHcmutLocally({
+    required String username,
+    required String password,
+    String? semester,
+  }) async {
+    final mybkSync = _mybkLocalSyncService;
+    final user = _session;
+    if (mybkSync == null || user == null) {
+      return const MyBkLocalSyncOutcome(
+        synced: false,
+        changed: false,
+        error: 'On-device MyBK sync is unavailable',
+      );
+    }
+    if (_isSyncing) {
+      return const MyBkLocalSyncOutcome(
+        synced: false,
+        changed: false,
+        error: 'Sync already in progress',
+      );
+    }
+
+    _isSyncing = true;
+    _lastSyncError = null;
+    if (!_disposed) notifyListeners();
+
+    try {
+      final outcome = await mybkSync.linkAndSync(
+        user.email,
+        username: username,
+        password: password,
+        semester: semester,
+      );
+      if (_disposed || _session == null) return outcome;
+
+      if (outcome.synced) {
+        _lastMyBkSyncAttempt = DateTime.now();
+        await loadFromLocalDb();
+        final trimmedSem = semester?.trim();
+        _session = _session!.copyWith(
+          hasHcmutLinked: true,
+          hcmutUsername: username.trim(),
+          hcmutSemester: (trimmedSem != null && trimmedSem.isNotEmpty)
+              ? trimmedSem
+              : (outcome.semester ?? _session!.hcmutSemester),
+          lastSyncAt: DateTime.now(),
+        );
+        await _authStore?.saveCachedUser(_session!);
+        await _rescheduleAlarms();
+      } else {
+        _lastSyncError = outcome.error;
+      }
+      return outcome;
+    } finally {
+      _isSyncing = false;
+      if (!_disposed) notifyListeners();
+    }
+  }
+
+  Future<void> unlinkHcmutLocally() async {
+    final user = _session;
+    if (user == null) return;
+    await _mybkLocalSyncService?.unlink(user.email);
+    if (_disposed || _session == null) return;
+    _session = _session!.copyWith(
+      hasHcmutLinked: false,
+      clearHcmutUsername: true,
+      clearHcmutSemester: true,
+    );
+    await _authStore?.saveCachedUser(_session!);
+    if (!_disposed) notifyListeners();
   }
 
   Future<void> updateSession(UserSession updated) async {
