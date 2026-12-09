@@ -419,4 +419,32 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get logoutOfflineMessage =>
       'You are currently offline or cannot reach the server. Please reconnect before logging out.';
+
+  @override
+  String get changePasswordMenu => 'Change Password';
+
+  @override
+  String get currentPasswordLabel => 'Current Password';
+
+  @override
+  String get newPasswordLabel => 'New Password';
+
+  @override
+  String get confirmNewPasswordLabel => 'Confirm New Password';
+
+  @override
+  String get passwordTooShort => 'Password must be at least 4 characters';
+
+  @override
+  String get passwordsDoNotMatch => 'Passwords do not match';
+
+  @override
+  String get newPasswordMustDiffer =>
+      'New password must be different from current password';
+
+  @override
+  String get currentPasswordIncorrect => 'Current password is incorrect';
+
+  @override
+  String get passwordChangedSuccess => 'Password changed successfully.';
 }

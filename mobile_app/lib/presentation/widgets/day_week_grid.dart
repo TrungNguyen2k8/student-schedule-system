@@ -19,7 +19,7 @@ class DayWeekGrid extends StatefulWidget {
 
   static const double _gutterWidth = 42.0;
   static const double _topPad = 10.0;
-  static const double _bottomPad = 12.0;
+  static const double _bottomPad = 16.0;
 
   const DayWeekGrid({super.key, this.onSessionTap});
 
@@ -270,11 +270,13 @@ class _DayWeekGridState extends State<DayWeekGrid> {
     required DateTime pageAnchor,
     required bool isWeek,
   }) {
+    final l10n = AppLocalizations.of(context)!;
     final lang = Localizations.localeOf(context).languageCode;
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final now = provider.now;
     final focused = provider.focusedDate;
+    final displayIsoWeek = IsoCalendar.toIsoWeekDate(pageAnchor).isoWeek;
 
     final days = isWeek
         ? DayWeekGrid.visibleWeekDays(pageAnchor, provider.sessionsForDate)
@@ -297,7 +299,38 @@ class _DayWeekGridState extends State<DayWeekGrid> {
             padding: const EdgeInsets.symmetric(vertical: 6),
             child: Row(
               children: [
-                const SizedBox(width: DayWeekGrid._gutterWidth),
+                SizedBox(
+                  key: const Key('week_corner_badge'),
+                  width: DayWeekGrid._gutterWidth,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Text(
+                        l10n.weekLabel,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          fontSize: 10,
+                          height: 1.1,
+                          fontWeight: FontWeight.w600,
+                          color: scheme.primary,
+                        ),
+                      ),
+                      Text(
+                        '$displayIsoWeek',
+                        key: const Key('week_corner_number'),
+                        maxLines: 1,
+                        style: theme.textTheme.labelMedium?.copyWith(
+                          fontSize: 13,
+                          height: 1.15,
+                          fontWeight: FontWeight.bold,
+                          color: scheme.primary,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
                 ...days.map((day) {
                   final isToday = _isSameDay(day, now);
                   final isSelected = _isSameDay(day, focused);
@@ -462,11 +495,16 @@ class _DayWeekGridState extends State<DayWeekGrid> {
     final scheme = theme.colorScheme;
     final y = topPad + (hour * 60 - displayStartMinutes) * pixelsPerMinute;
     final labelHeight = math.min(24.0, math.max(14.0, pixelsPerMinute * 54.0));
-    final labelTop = (y - labelHeight / 2)
-        .clamp(0.0, math.max(0.0, availableHeight - labelHeight))
-        .toDouble();
     final timeStr = '${hour.toString().padLeft(2, '0')}:00';
     final period = IsoCalendar.periodLabelForHour(hour);
+    // Align the hour text vertically with the horizontal hour divider line `y`,
+    // shifting the `(period)` label cleanly downward beneath `y`.
+    final timeCenterOffset = period != null
+        ? (labelHeight * 0.26)
+        : (labelHeight * 0.5);
+    final labelTop = (y - timeCenterOffset)
+        .clamp(0.0, math.max(0.0, availableHeight - labelHeight))
+        .toDouble();
 
     return [
       Positioned(
@@ -474,7 +512,8 @@ class _DayWeekGridState extends State<DayWeekGrid> {
         top: labelTop,
         width: DayWeekGrid._gutterWidth - 4,
         height: labelHeight,
-        child: Center(
+        child: Align(
+          alignment: period != null ? Alignment.topCenter : Alignment.center,
           child: FittedBox(
             fit: BoxFit.scaleDown,
             child: Column(

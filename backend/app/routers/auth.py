@@ -12,6 +12,7 @@ from app.database import get_db
 from app.models import User
 from app.schemas import (
     AuthResponse,
+    ChangePasswordIn,
     HcmutLinkIn,
     HcmutLinkResponse,
     LoginIn,
@@ -96,6 +97,30 @@ def login(payload: LoginIn, db: Session = Depends(get_db)) -> AuthResponse:
 def get_me(current_user: User = Depends(get_current_user)) -> UserOut:
     """Return the authenticated user's profile."""
     return UserOut.model_validate(current_user)
+
+
+@router.post("/change-password", response_model=AuthResponse, status_code=status.HTTP_200_OK)
+def change_password(
+    payload: ChangePasswordIn,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> AuthResponse:
+    """Verify current password, update bcrypt hash, and return a fresh JWT."""
+    if not verify_password(payload.current_password, current_user.password_hash):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Current password is incorrect",
+        )
+    if payload.current_password == payload.new_password:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="New password must be different from current password",
+        )
+    current_user.password_hash = hash_password(payload.new_password)
+    db.commit()
+    db.refresh(current_user)
+    token = create_access_token(current_user.id, current_user.role)
+    return AuthResponse(access_token=token, user=UserOut.model_validate(current_user))
 
 
 @router.put("/hcmut-credentials", response_model=HcmutLinkResponse)

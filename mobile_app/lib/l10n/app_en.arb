@@ -169,5 +169,14 @@
   "refreshStatus": "Refresh Status",
   "logoutConfirmMessage": "Are you sure you want to log out?",
   "logoutOfflineTitle": "Cannot Log Out",
-  "logoutOfflineMessage": "You are currently offline or cannot reach the server. Please reconnect before logging out."
+  "logoutOfflineMessage": "You are currently offline or cannot reach the server. Please reconnect before logging out.",
+  "changePasswordMenu": "Change Password",
+  "currentPasswordLabel": "Current Password",
+  "newPasswordLabel": "New Password",
+  "confirmNewPasswordLabel": "Confirm New Password",
+  "passwordTooShort": "Password must be at least 4 characters",
+  "passwordsDoNotMatch": "Passwords do not match",
+  "newPasswordMustDiffer": "New password must be different from current password",
+  "currentPasswordIncorrect": "Current password is incorrect",
+  "passwordChangedSuccess": "Password changed successfully."
 }

@@ -128,5 +128,14 @@
   "refreshStatus": "Kiểm tra lại trạng thái",
   "logoutConfirmMessage": "Bạn có chắc chắn muốn đăng xuất không?",
   "logoutOfflineTitle": "Không thể đăng xuất",
-  "logoutOfflineMessage": "Bạn hiện đang ngoại tuyến hoặc không thể kết nối tới máy chủ. Vui lòng kết nối lại trước khi đăng xuất."
+  "logoutOfflineMessage": "Bạn hiện đang ngoại tuyến hoặc không thể kết nối tới máy chủ. Vui lòng kết nối lại trước khi đăng xuất.",
+  "changePasswordMenu": "Đổi mật khẩu",
+  "currentPasswordLabel": "Mật khẩu hiện tại",
+  "newPasswordLabel": "Mật khẩu mới",
+  "confirmNewPasswordLabel": "Xác nhận mật khẩu mới",
+  "passwordTooShort": "Mật khẩu phải có ít nhất 4 ký tự",
+  "passwordsDoNotMatch": "Mật khẩu xác nhận không khớp",
+  "newPasswordMustDiffer": "Mật khẩu mới phải khác mật khẩu hiện tại",
+  "currentPasswordIncorrect": "Mật khẩu hiện tại không đúng",
+  "passwordChangedSuccess": "Đổi mật khẩu thành công."
 }

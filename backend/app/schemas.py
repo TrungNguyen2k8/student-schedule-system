@@ -62,6 +62,13 @@ class AuthResponse(BaseModel):
     user: UserOut
 
 
+class ChangePasswordIn(BaseModel):
+    """Payload for changing the authenticated user's password."""
+
+    current_password: str = Field(..., min_length=1, max_length=128)
+    new_password: str = Field(..., min_length=4, max_length=128)
+
+
 class HcmutLinkIn(BaseModel):
     """Payload to link and optionally sync HCMUT MyBK credentials."""
 

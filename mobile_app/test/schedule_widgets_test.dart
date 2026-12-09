@@ -14,6 +14,7 @@ import 'package:student_schedule_app/data/models/user_session.dart';
 import 'package:student_schedule_app/data/remote/api_client.dart';
 import 'package:student_schedule_app/l10n/app_localizations.dart';
 import 'package:student_schedule_app/presentation/providers/schedule_provider.dart';
+import 'package:student_schedule_app/presentation/screens/change_password_screen.dart';
 import 'package:student_schedule_app/presentation/screens/hcmut_account_screen.dart';
 import 'package:student_schedule_app/presentation/screens/home_screen.dart';
 import 'package:student_schedule_app/presentation/screens/permissions_screen.dart';
@@ -35,6 +36,9 @@ class _FakeAuthService extends AuthService {
   bool markedCalled = false;
   bool isOnline;
   int healthCheckCalls = 0;
+  String? lastChangedCurrentPassword;
+  String? lastChangedNewPassword;
+  bool failChangePassword = false;
 
   _FakeAuthService({this.prompted = false, this.isOnline = true})
     : super(authStore: _TestAuthStore(), apiClient: ApiClient());
@@ -47,6 +51,22 @@ class _FakeAuthService extends AuthService {
   Future<bool> checkServerOnline() async {
     healthCheckCalls += 1;
     return isOnline;
+  }
+
+  @override
+  Future<UserSession> changePassword({
+    required String currentPassword,
+    required String newPassword,
+  }) async {
+    if (failChangePassword) {
+      throw const ApiException(
+        statusCode: 400,
+        message: 'Current password is incorrect',
+      );
+    }
+    lastChangedCurrentPassword = currentPassword;
+    lastChangedNewPassword = newPassword;
+    return _dummySession();
   }
 
   @override
@@ -223,10 +243,31 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        // Live header displays clock, Week 1, Monday + , 04/01/2027
+        // Live header displays clock, Monday + bold , 04/01/2027; Week 1 sits in corner left of Mon
         expect(find.text('07:30:05'), findsOneWidget);
-        expect(find.text('Week 1, Monday'), findsOneWidget);
+        expect(find.text('Monday'), findsOneWidget);
+        expect(find.text('Week 1, Monday'), findsNothing);
         expect(find.text(', 04/01/2027'), findsOneWidget);
+        final enDateWidget = tester.widget<Text>(
+          find.byKey(const Key('header_date_text')),
+        );
+        expect(enDateWidget.style?.fontWeight, FontWeight.bold);
+        expect(find.byKey(const Key('week_corner_badge')), findsOneWidget);
+        expect(
+          find.descendant(
+            of: find.byKey(const Key('week_corner_badge')),
+            matching: find.text('Week'),
+          ),
+          findsOneWidget,
+        );
+        expect(find.byKey(const Key('week_corner_number')), findsOneWidget);
+        expect(
+          find.descendant(
+            of: find.byKey(const Key('week_corner_badge')),
+            matching: find.text('1'),
+          ),
+          findsOneWidget,
+        );
 
         // UpcomingBanner hidden when > 60 minutes away
         expect(find.byKey(const Key('upcoming_banner')), findsNothing);
@@ -338,8 +379,23 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.text('08:40:00'), findsOneWidget);
-        expect(find.text('Tuần 1, Thứ Hai'), findsOneWidget);
+        expect(find.text('Thứ Hai'), findsOneWidget);
+        expect(find.text('Tuần 1, Thứ Hai'), findsNothing);
         expect(find.text(', 04/01/2027'), findsOneWidget);
+        expect(
+          find.descendant(
+            of: find.byKey(const Key('week_corner_badge')),
+            matching: find.text('Tuần'),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: find.byKey(const Key('week_corner_badge')),
+            matching: find.text('1'),
+          ),
+          findsOneWidget,
+        );
         expect(find.byKey(const Key('upcoming_banner')), findsOneWidget);
         expect(find.text('trong 20 phút'), findsOneWidget);
       },
@@ -594,6 +650,9 @@ void main() {
         final updateY = tester
             .getTopLeft(find.byKey(const Key('drawer_update')))
             .dy;
+        final changePasswordY = tester
+            .getTopLeft(find.byKey(const Key('drawer_change_password')))
+            .dy;
         final logoutY = tester
             .getTopLeft(find.byKey(const Key('drawer_logout')))
             .dy;
@@ -604,8 +663,9 @@ void main() {
         expect(monthY < hcmutY, isTrue);
         expect(hcmutY < permY, isTrue);
         expect(permY < updateY, isTrue);
-        expect(updateY < logoutY, isTrue);
-        expect(find.textContaining('v1.7.3'), findsOneWidget);
+        expect(updateY < changePasswordY, isTrue);
+        expect(changePasswordY < logoutY, isTrue);
+        expect(find.textContaining('v1.8.0'), findsOneWidget);
 
         // Online/offline icons & status labels must not appear anywhere in header or drawer
         expect(find.byIcon(Icons.cloud_off), findsNothing);
@@ -857,12 +917,19 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        // Week 1 has no Sunday events -> Mon..Sat visible, Sun hidden
+        // Week 1 has no Sunday events -> Mon..Sat visible, Sun hidden, corner shows Week 1
+        expect(
+          find.descendant(
+            of: find.byKey(const Key('week_corner_badge')),
+            matching: find.text('1'),
+          ),
+          findsOneWidget,
+        );
         expect(find.text('Mon'), findsOneWidget);
         expect(find.text('Sat'), findsOneWidget);
         expect(find.text('Sun'), findsNothing);
 
-        // Smooth swipe left on Week PageView -> Week 2 (2027-01-11)
+        // Smooth swipe left on Week PageView -> Week 2 (2027-01-11), corner updates to 2
         await tester.fling(
           find.byKey(const Key('day_week_page_view')),
           const Offset(-400, 0),
@@ -871,6 +938,13 @@ void main() {
         await tester.pumpAndSettle();
         expect(provider.focusedDate, DateTime(2027, 1, 11));
         expect(find.text('Sun'), findsOneWidget);
+        expect(
+          find.descendant(
+            of: find.byKey(const Key('week_corner_badge')),
+            matching: find.text('2'),
+          ),
+          findsOneWidget,
+        );
 
         // Switch to Day mode -> swipe left advances +1 day
         provider.setViewMode(CalendarViewMode.day);
@@ -1100,6 +1174,81 @@ void main() {
           findsOneWidget,
         );
         expect(find.textContaining('e.g. 20261'), findsNothing);
+      },
+    );
+
+    testWidgets(
+      'ChangePasswordScreen opens from drawer above Log Out, validates mismatch, and saves new password',
+      (tester) async {
+        final provider = ScheduleProvider(
+          session: _dummySession(),
+          initialSchedules: const [],
+          now: DateTime(2027, 1, 4, 8, 30, 0),
+          focusedDate: DateTime(2027, 1, 4),
+          enableClockTimer: false,
+        );
+        final fakeAuth = _FakeAuthService(prompted: true);
+
+        await tester.pumpWidget(
+          ChangeNotifierProvider<ScheduleProvider>.value(
+            value: provider,
+            child: MaterialApp(
+              locale: const Locale('en'),
+              localizationsDelegates: AppLocalizations.localizationsDelegates,
+              supportedLocales: AppLocalizations.supportedLocales,
+              home: HomeScreen(
+                authService: fakeAuth,
+                alarmService: _FakeAlarmService(allGranted: true),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.byKey(const Key('account_button')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('drawer_change_password')));
+        await tester.pumpAndSettle();
+
+        expect(find.byType(ChangePasswordScreen), findsOneWidget);
+
+        // Mismatch validation
+        await tester.enterText(
+          find.byKey(const Key('current_password_field')),
+          'OldPass123',
+        );
+        await tester.enterText(
+          find.byKey(const Key('new_password_field')),
+          'NewPass456',
+        );
+        await tester.enterText(
+          find.byKey(const Key('confirm_password_field')),
+          'Mismatch789',
+        );
+        await tester.tap(
+          find.byKey(const Key('change_password_submit_button')),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Passwords do not match'), findsOneWidget);
+        expect(fakeAuth.lastChangedNewPassword, isNull);
+
+        // Valid change -> calls changePassword, shows success, clears fields
+        await tester.enterText(
+          find.byKey(const Key('confirm_password_field')),
+          'NewPass456',
+        );
+        await tester.tap(
+          find.byKey(const Key('change_password_submit_button')),
+        );
+        await tester.pumpAndSettle();
+
+        expect(fakeAuth.lastChangedCurrentPassword, 'OldPass123');
+        expect(fakeAuth.lastChangedNewPassword, 'NewPass456');
+        expect(find.text('Password changed successfully.'), findsOneWidget);
+        final newField = tester.widget<TextField>(
+          find.byKey(const Key('new_password_field')),
+        );
+        expect(newField.controller?.text, '');
       },
     );
   });

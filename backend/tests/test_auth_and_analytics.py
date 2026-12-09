@@ -203,3 +203,70 @@ def test_offline_dirty_sync_and_version_check(client):
     assert del_sync.json()["changed"] is True
     assert del_sync.json()["schedule_version"] > new_version
     assert del_sync.json()["schedules"] == []
+
+
+def test_change_password(client, db_session):
+    reg_resp = client.post(
+        "/api/auth/register",
+        json={
+            "email": "pwuser@hcmut.edu.vn",
+            "username": "pwuser",
+            "password": "OldPassword@123",
+        },
+    )
+    assert reg_resp.status_code == 201, reg_resp.text
+    token = reg_resp.json()["access_token"]
+    headers = {"Authorization": f"Bearer {token}"}
+
+    # Wrong current password -> 400
+    wrong_resp = client.post(
+        "/api/auth/change-password",
+        headers=headers,
+        json={
+            "current_password": "WrongPassword",
+            "new_password": "NewPassword@456",
+        },
+    )
+    assert wrong_resp.status_code == 400
+
+    # Same new password as current -> 400
+    same_resp = client.post(
+        "/api/auth/change-password",
+        headers=headers,
+        json={
+            "current_password": "OldPassword@123",
+            "new_password": "OldPassword@123",
+        },
+    )
+    assert same_resp.status_code == 400
+
+    # Valid password change -> 200 + new token + DB hash updated
+    ok_resp = client.post(
+        "/api/auth/change-password",
+        headers=headers,
+        json={
+            "current_password": "OldPassword@123",
+            "new_password": "NewPassword@456",
+        },
+    )
+    assert ok_resp.status_code == 200, ok_resp.text
+    ok_data = ok_resp.json()
+    assert ok_data["access_token"]
+    assert ok_data["user"]["email"] == "pwuser@hcmut.edu.vn"
+
+    db_session.expire_all()
+    pwuser = db_session.query(User).filter(User.email == "pwuser@hcmut.edu.vn").one()
+    assert pwuser.password_hash.startswith(("$2b$", "$2a$", "$2y$"))
+
+    # Old password rejected, new password accepted
+    old_login = client.post(
+        "/api/auth/login",
+        json={"identifier": "pwuser@hcmut.edu.vn", "password": "OldPassword@123"},
+    )
+    assert old_login.status_code == 401
+
+    new_login = client.post(
+        "/api/auth/login",
+        json={"identifier": "pwuser@hcmut.edu.vn", "password": "NewPassword@456"},
+    )
+    assert new_login.status_code == 200, new_login.text

@@ -216,6 +216,32 @@ class ApiClient {
     return UserSession.fromJson(data, token: token, isOffline: false);
   }
 
+  Future<AuthApiResult> changePassword(
+    String token, {
+    required String currentPassword,
+    required String newPassword,
+  }) async {
+    final res = await _send(
+      () => _client.post(
+        _uri('/api/auth/change-password'),
+        headers: _headers(token: token),
+        body: jsonEncode({
+          'current_password': currentPassword,
+          'new_password': newPassword,
+        }),
+      ),
+    );
+    final data = _decodeOrThrow(res) as Map<String, dynamic>;
+    final newToken = (data['access_token'] ?? '').toString();
+    final effectiveToken = newToken.isNotEmpty ? newToken : token;
+    final user = UserSession.fromJson(
+      data['user'] as Map<String, dynamic>,
+      token: effectiveToken,
+      isOffline: false,
+    );
+    return AuthApiResult(accessToken: effectiveToken, user: user);
+  }
+
   Future<HcmutLinkApiResult> linkHcmutCredentials(
     String token, {
     required String hcmutUsername,

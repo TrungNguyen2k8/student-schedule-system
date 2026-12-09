@@ -271,6 +271,30 @@ class AuthService {
     }
   }
 
+  Future<UserSession> changePassword({
+    required String currentPassword,
+    required String newPassword,
+  }) async {
+    final token = await _authStore.getToken();
+    if (token == null || token.isEmpty) {
+      throw const ApiException(statusCode: 401, message: 'Not authenticated');
+    }
+    final res = await _withAutoServerRetry(
+      () => _apiClient.changePassword(
+        token,
+        currentPassword: currentPassword,
+        newPassword: newPassword,
+      ),
+    );
+    await _authStore.saveAuthBundle(
+      email: res.user.email,
+      password: newPassword,
+      token: res.accessToken,
+      user: res.user,
+    );
+    return res.user;
+  }
+
   Future<void> logout() async {
     await _authStore.clearCredentialsAndSession();
   }

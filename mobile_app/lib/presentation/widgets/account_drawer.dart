@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import 'package:student_schedule_app/l10n/app_localizations.dart';
 import 'package:student_schedule_app/presentation/providers/schedule_provider.dart';
+import 'package:student_schedule_app/presentation/screens/change_password_screen.dart';
 import 'package:student_schedule_app/presentation/screens/hcmut_account_screen.dart';
 import 'package:student_schedule_app/presentation/screens/permissions_screen.dart';
 import 'package:student_schedule_app/services/alarm_service.dart';
@@ -238,7 +239,7 @@ class _AccountDrawerState extends State<AccountDrawer> {
     }
 
     final updateState = updateService?.state;
-    final currentVersion = updateState?.currentVersion ?? '1.7.3';
+    final currentVersion = updateState?.currentVersion ?? '1.8.0';
     final isCheckingUpdate = updateState?.status == UpdateStatus.checking;
 
     String updateSubtitle = 'v$currentVersion';
@@ -422,6 +423,23 @@ class _AccountDrawerState extends State<AccountDrawer> {
                         : () => _handleUpdateTap(updateService),
                   ),
                   const Divider(height: 1),
+                  ListTile(
+                    key: const Key('drawer_change_password'),
+                    leading: const Icon(Icons.lock_reset_outlined),
+                    title: Text(l10n.changePasswordMenu),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () {
+                      final navigator = Navigator.of(context);
+                      navigator.pop();
+                      navigator.push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => ChangePasswordScreen(
+                            authService: widget.authService,
+                          ),
+                        ),
+                      );
+                    },
+                  ),
                   ListTile(
                     key: const Key('drawer_logout'),
                     leading: Icon(Icons.logout, color: scheme.error),

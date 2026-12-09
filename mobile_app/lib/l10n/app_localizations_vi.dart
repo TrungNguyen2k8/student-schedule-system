@@ -418,4 +418,32 @@ class AppLocalizationsVi extends AppLocalizations {
   @override
   String get logoutOfflineMessage =>
       'Bạn hiện đang ngoại tuyến hoặc không thể kết nối tới máy chủ. Vui lòng kết nối lại trước khi đăng xuất.';
+
+  @override
+  String get changePasswordMenu => 'Đổi mật khẩu';
+
+  @override
+  String get currentPasswordLabel => 'Mật khẩu hiện tại';
+
+  @override
+  String get newPasswordLabel => 'Mật khẩu mới';
+
+  @override
+  String get confirmNewPasswordLabel => 'Xác nhận mật khẩu mới';
+
+  @override
+  String get passwordTooShort => 'Mật khẩu phải có ít nhất 4 ký tự';
+
+  @override
+  String get passwordsDoNotMatch => 'Mật khẩu xác nhận không khớp';
+
+  @override
+  String get newPasswordMustDiffer =>
+      'Mật khẩu mới phải khác mật khẩu hiện tại';
+
+  @override
+  String get currentPasswordIncorrect => 'Mật khẩu hiện tại không đúng';
+
+  @override
+  String get passwordChangedSuccess => 'Đổi mật khẩu thành công.';
 }

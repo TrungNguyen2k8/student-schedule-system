@@ -21,8 +21,9 @@ class TopClockHeader extends StatelessWidget {
     final now = provider.now;
 
     final clockText = IsoCalendar.formatClock24h(now);
-    final weekDayText = IsoCalendar.formatHeaderWeekDay(now, lang);
+    final weekDayText = IsoCalendar.weekdayName(now.weekday, lang);
     final dateText = IsoCalendar.formatDateDdMmYyyy(now);
+    final isDark = theme.brightness == Brightness.dark;
 
     return Container(
       padding: const EdgeInsets.fromLTRB(8, 8, 8, 10),
@@ -73,8 +74,8 @@ class TopClockHeader extends StatelessWidget {
                         ', $dateText',
                         key: const Key('header_date_text'),
                         style: theme.textTheme.titleSmall?.copyWith(
-                          fontWeight: FontWeight.normal,
-                          color: scheme.onSurfaceVariant,
+                          fontWeight: FontWeight.bold,
+                          color: isDark ? Colors.white : scheme.onSurface,
                         ),
                       ),
                     ],
