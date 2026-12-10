@@ -239,7 +239,7 @@ class _AccountDrawerState extends State<AccountDrawer> {
     }
 
     final updateState = updateService?.state;
-    final currentVersion = updateState?.currentVersion ?? '1.8.1';
+    final currentVersion = updateState?.currentVersion ?? '1.8.2';
     final isCheckingUpdate = updateState?.status == UpdateStatus.checking;
 
     String updateSubtitle = 'v$currentVersion';

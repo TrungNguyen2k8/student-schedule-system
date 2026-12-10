@@ -53,7 +53,7 @@ class AppUpdateState {
   final bool noReleasePublished;
 
   const AppUpdateState({
-    this.currentVersion = '1.8.1',
+    this.currentVersion = '1.8.2',
     this.status = UpdateStatus.idle,
     this.availableRelease,
     this.downloadProgressPercent = 0,
@@ -311,7 +311,7 @@ class AppUpdateService extends ChangeNotifier {
     EventChannel? progressChannel,
     this.repoOwner = AppUpdateProtocol.defaultRepoOwner,
     this.repoName = AppUpdateProtocol.defaultRepoName,
-    String currentVersionOverride = '1.8.1',
+    String currentVersionOverride = '1.8.2',
   }) : _httpClient = httpClient ?? http.Client(),
        _channel = channel ?? const MethodChannel(updaterChannelName),
        _progressChannel =

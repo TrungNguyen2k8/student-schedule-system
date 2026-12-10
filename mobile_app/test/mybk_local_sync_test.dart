@@ -1,4 +1,6 @@
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:provider/provider.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:student_schedule_app/core/theme/app_theme.dart';
 import 'package:student_schedule_app/core/utils/iso_calendar.dart';
@@ -7,7 +9,9 @@ import 'package:student_schedule_app/data/local/secure_auth_store.dart';
 import 'package:student_schedule_app/data/models/reminder_pref.dart';
 import 'package:student_schedule_app/data/models/schedule_item.dart';
 import 'package:student_schedule_app/data/models/user_session.dart';
+import 'package:student_schedule_app/l10n/app_localizations.dart';
 import 'package:student_schedule_app/presentation/providers/schedule_provider.dart';
+import 'package:student_schedule_app/presentation/screens/home_screen.dart';
 import 'package:student_schedule_app/services/mybk_local_sync_service.dart';
 import 'package:student_schedule_app/services/mybk_parser.dart';
 
@@ -748,5 +752,183 @@ void main() {
       expect(schedules.single.eventType, 'class');
       expect(schedules.single.room, 'H1-101');
     });
+
+    testWidgets(
+      'Pull-to-refresh on HomeScreen forces immediate HCMUT sync bypassing cooldown and updates UI',
+      (tester) async {
+        await authStore.saveHcmutCredentials(
+          userEmail,
+          username: '2410001',
+          password: 'secret',
+          semester: '20261',
+        );
+
+        var scrapeCalls = 0;
+        var currentRoom = 'B6-101';
+        final service = MyBkLocalSyncService(
+          localDb: localDb,
+          authStore: authStore,
+          scraperOverride:
+              ({
+                required String username,
+                required String password,
+                String? semester,
+              }) async {
+                scrapeCalls += 1;
+                return {
+                  'semester': '20261',
+                  'classRows': [
+                    [
+                      '20261',
+                      'MT1007',
+                      'Linear Algebra',
+                      '3',
+                      '3',
+                      'CC09',
+                      '5',
+                      '4 - 5',
+                      '9:00 - 10:50',
+                      currentRoom,
+                      'BK-CS1',
+                      '1|2|',
+                    ],
+                  ],
+                  'examRows': <List<dynamic>>[],
+                  'examsLoaded': true,
+                };
+              },
+        );
+
+        final provider = ScheduleProvider(
+          localDb: localDb,
+          mybkLocalSyncService: service,
+          authStore: authStore,
+          now: DateTime(2027, 1, 4, 8, 0, 0),
+          focusedDate: DateTime(2027, 1, 4),
+          enableClockTimer: false,
+        );
+
+        const session = UserSession(
+          id: 1,
+          email: userEmail,
+          username: 'student',
+          role: 'student',
+          token: 'test-token',
+          hasHcmutLinked: true,
+          scheduleVersion: 1,
+          isOffline: false,
+        );
+
+        await tester.runAsync(() async {
+          await provider.initializeForSession(session, syncOnline: false);
+          await Future<void>.delayed(const Duration(milliseconds: 80));
+        });
+
+        await tester.pumpWidget(
+          ChangeNotifierProvider<ScheduleProvider>.value(
+            value: provider,
+            child: const MaterialApp(
+              locale: Locale('en'),
+              localizationsDelegates: AppLocalizations.localizationsDelegates,
+              supportedLocales: AppLocalizations.supportedLocales,
+              home: HomeScreen(),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(scrapeCalls, 1);
+        expect(find.text('B6-101'), findsOneWidget);
+
+        // Next scrape returns updated room; pull down on main grid to force sync immediately
+        currentRoom = 'B6-202';
+        await tester.fling(
+          find.byKey(const Key('day_week_page_view')),
+          const Offset(0, 400),
+          1000,
+        );
+        await tester.pump();
+        await tester.runAsync(() async {
+          await Future<void>.delayed(const Duration(milliseconds: 120));
+        });
+        await tester.pumpAndSettle();
+
+        expect(scrapeCalls, 2);
+        expect(find.text('B6-202'), findsOneWidget);
+        expect(find.text('Schedule synchronized'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'Pull-to-refresh on HomeScreen shows Not linked SnackBar when HCMUT credentials are missing',
+      (tester) async {
+        var scrapeCalls = 0;
+        final service = MyBkLocalSyncService(
+          localDb: localDb,
+          authStore: authStore,
+          scraperOverride:
+              ({
+                required String username,
+                required String password,
+                String? semester,
+              }) async {
+                scrapeCalls += 1;
+                return const <String, dynamic>{};
+              },
+        );
+
+        final provider = ScheduleProvider(
+          localDb: localDb,
+          mybkLocalSyncService: service,
+          authStore: authStore,
+          now: DateTime(2027, 1, 4, 8, 0, 0),
+          focusedDate: DateTime(2027, 1, 4),
+          enableClockTimer: false,
+        );
+
+        const session = UserSession(
+          id: 1,
+          email: userEmail,
+          username: 'student',
+          role: 'student',
+          token: 'test-token',
+          hasHcmutLinked: false,
+          scheduleVersion: 1,
+          isOffline: false,
+        );
+
+        await tester.runAsync(() async {
+          await provider.initializeForSession(session, syncOnline: false);
+          await Future<void>.delayed(const Duration(milliseconds: 40));
+        });
+
+        await tester.pumpWidget(
+          ChangeNotifierProvider<ScheduleProvider>.value(
+            value: provider,
+            child: const MaterialApp(
+              locale: Locale('en'),
+              localizationsDelegates: AppLocalizations.localizationsDelegates,
+              supportedLocales: AppLocalizations.supportedLocales,
+              home: HomeScreen(),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.fling(
+          find.byKey(const Key('day_week_page_view')),
+          const Offset(0, 400),
+          1000,
+        );
+        await tester.pump();
+        await tester.runAsync(() async {
+          await Future<void>.delayed(const Duration(milliseconds: 80));
+        });
+        await tester.pumpAndSettle();
+
+        expect(scrapeCalls, 0);
+        expect(find.text('Not linked'), findsOneWidget);
+      },
+    );
   });
 }

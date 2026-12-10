@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import 'package:student_schedule_app/data/models/schedule_item.dart';
+import 'package:student_schedule_app/l10n/app_localizations.dart';
 import 'package:student_schedule_app/presentation/providers/schedule_provider.dart';
 import 'package:student_schedule_app/presentation/widgets/account_drawer.dart';
 import 'package:student_schedule_app/presentation/widgets/add_course_modal.dart';
@@ -100,6 +101,49 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     CourseDetailModal.show(context, session: session);
   }
 
+  Future<void> _handlePullToRefresh() async {
+    final provider = context.read<ScheduleProvider>();
+    final l10n = AppLocalizations.of(context)!;
+    final messenger = ScaffoldMessenger.of(context);
+
+    if (provider.hasMyBkLocalSync) {
+      final creds = await provider.getLocalHcmutCredentials();
+      if (!mounted) return;
+      if (creds == null) {
+        messenger
+          ..hideCurrentSnackBar()
+          ..showSnackBar(SnackBar(content: Text(l10n.hcmutNotLinked)));
+        return;
+      }
+
+      final outcome = await provider.syncDirectlyWithMyBk(force: true);
+      if (!mounted || outcome == null) return;
+      messenger
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text(
+              outcome.synced
+                  ? l10n.syncSuccess
+                  : l10n.syncFailed(outcome.error ?? ''),
+            ),
+          ),
+        );
+      return;
+    }
+
+    await provider.syncWithServer(runMybkScrape: true);
+    if (!mounted) return;
+    final err = provider.lastSyncError;
+    messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(err != null ? l10n.syncFailed(err) : l10n.syncSuccess),
+        ),
+      );
+  }
+
   @override
   Widget build(BuildContext context) {
     final provider = context.watch<ScheduleProvider>();
@@ -112,28 +156,43 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         onLoggedOut: widget.onLoggedOut ?? () {},
       ),
       body: SafeArea(
-        child: Column(
-          children: [
-            TopClockHeader(
-              onAccountPressed: () => _scaffoldKey.currentState?.openDrawer(),
-              onAddPressed: () => AddCourseModal.show(context),
-            ),
-            if (provider.isSyncing) const LinearProgressIndicator(minHeight: 2),
-            UpcomingBanner(
-              onTapSession: (session) => _openCourseDetail(context, session),
-            ),
-            Expanded(
-              child: provider.viewMode == CalendarViewMode.month
-                  ? MonthGrid(
-                      onSessionTap: (session) =>
-                          _openCourseDetail(context, session),
-                    )
-                  : DayWeekGrid(
-                      onSessionTap: (session) =>
+        child: RefreshIndicator(
+          key: const Key('home_pull_to_refresh'),
+          onRefresh: _handlePullToRefresh,
+          child: CustomScrollView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            slivers: [
+              SliverFillRemaining(
+                hasScrollBody: true,
+                child: Column(
+                  children: [
+                    TopClockHeader(
+                      onAccountPressed: () =>
+                          _scaffoldKey.currentState?.openDrawer(),
+                      onAddPressed: () => AddCourseModal.show(context),
+                    ),
+                    if (provider.isSyncing)
+                      const LinearProgressIndicator(minHeight: 2),
+                    UpcomingBanner(
+                      onTapSession: (session) =>
                           _openCourseDetail(context, session),
                     ),
-            ),
-          ],
+                    Expanded(
+                      child: provider.viewMode == CalendarViewMode.month
+                          ? MonthGrid(
+                              onSessionTap: (session) =>
+                                  _openCourseDetail(context, session),
+                            )
+                          : DayWeekGrid(
+                              onSessionTap: (session) =>
+                                  _openCourseDetail(context, session),
+                            ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
