@@ -821,7 +821,13 @@ void main() {
 
         await tester.runAsync(() async {
           await provider.initializeForSession(session, syncOnline: false);
-          await Future<void>.delayed(const Duration(milliseconds: 80));
+          for (
+            var i = 0;
+            i < 60 && (scrapeCalls < 1 || provider.isSyncing);
+            i++
+          ) {
+            await Future<void>.delayed(const Duration(milliseconds: 25));
+          }
         });
 
         await tester.pumpWidget(
@@ -848,9 +854,17 @@ void main() {
           1000,
         );
         await tester.pump();
-        await tester.runAsync(() async {
-          await Future<void>.delayed(const Duration(milliseconds: 120));
-        });
+        await tester.pump(const Duration(seconds: 1));
+        for (
+          var i = 0;
+          i < 80 && (scrapeCalls < 2 || provider.isSyncing);
+          i++
+        ) {
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 25)),
+          );
+          await tester.pump(const Duration(milliseconds: 25));
+        }
         await tester.pumpAndSettle();
 
         expect(scrapeCalls, 2);
@@ -921,9 +935,10 @@ void main() {
           1000,
         );
         await tester.pump();
-        await tester.runAsync(() async {
-          await Future<void>.delayed(const Duration(milliseconds: 80));
-        });
+        await tester.pump(const Duration(seconds: 1));
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 50)),
+        );
         await tester.pumpAndSettle();
 
         expect(scrapeCalls, 0);
