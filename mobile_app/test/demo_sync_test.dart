@@ -12,24 +12,14 @@ import 'package:student_schedule_app/data/remote/api_client.dart';
 import 'package:student_schedule_app/services/sync_service.dart';
 
 class _TestSyncAuthStore extends SecureAuthStore {
-  final String? token;
-  final String serverUrl;
-  final bool customOverride;
-
-  _TestSyncAuthStore({
-    this.token = 'admin-jwt-token',
-    this.serverUrl = 'https://schedule.example.com',
-    this.customOverride = true,
-  });
+  @override
+  Future<String?> getToken() async => 'admin-jwt-token';
 
   @override
-  Future<String?> getToken() async => token;
+  Future<String> getServerUrl() async => 'https://schedule.example.com';
 
   @override
-  Future<String> getServerUrl() async => serverUrl;
-
-  @override
-  Future<bool> hasCustomServerOverride() async => customOverride;
+  Future<bool> hasCustomServerOverride() async => true;
 }
 
 ScheduleItem _makeItem({
