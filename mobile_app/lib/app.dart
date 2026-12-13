@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -181,6 +183,21 @@ class _AuthGateState extends State<AuthGate> {
 
   Future<void> _runAutoLogin() async {
     final provider = context.read<ScheduleProvider>();
+    final instantSession = await widget.authService.getInstantCachedSession();
+    if (!mounted) return;
+
+    if (instantSession != null) {
+      await provider.initializeForSession(instantSession, syncOnline: false);
+      if (!mounted) return;
+      setState(() {
+        _credentialsInvalidBanner = false;
+        _stage = _AuthGateStage.home;
+      });
+      _scheduleFirstLaunchPermissionPrompt();
+      unawaited(_verifySessionInBackground(instantSession.email));
+      return;
+    }
+
     final result = await widget.authService.tryAutoLogin();
     if (!mounted) return;
 
@@ -211,6 +228,34 @@ class _AuthGateState extends State<AuthGate> {
           _stage = _AuthGateStage.login;
         });
         _scheduleFirstLaunchPermissionPrompt();
+        break;
+    }
+  }
+
+  Future<void> _verifySessionInBackground(String expectedEmail) async {
+    final provider = context.read<ScheduleProvider>();
+    final result = await widget.authService.tryAutoLogin();
+    if (!mounted || _stage != _AuthGateStage.home) return;
+
+    final activeEmail = provider.session?.email.trim().toLowerCase();
+    if (activeEmail != expectedEmail.trim().toLowerCase()) return;
+
+    switch (result.status) {
+      case AutoLoginStatus.authenticatedOnline:
+        if (result.session != null) {
+          await provider.applyVerifiedOnlineSession(result.session!);
+        }
+        break;
+      case AutoLoginStatus.credentialsInvalid:
+        await provider.logout();
+        if (!mounted) return;
+        setState(() {
+          _credentialsInvalidBanner = true;
+          _stage = _AuthGateStage.login;
+        });
+        break;
+      case AutoLoginStatus.authenticatedOffline:
+      case AutoLoginStatus.noCredentials:
         break;
     }
   }

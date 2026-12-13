@@ -59,6 +59,7 @@ class ServerSyncResponse {
 
 class ApiClient {
   static const Duration defaultTimeout = Duration(seconds: 8);
+  static const Duration fastTimeout = Duration(seconds: 4);
   static const Duration healthTimeout = Duration(seconds: 4);
   static const Duration scrapeTimeout = Duration(seconds: 30);
 
@@ -186,6 +187,7 @@ class ApiClient {
     required String identifier,
     required String password,
     String? deviceId,
+    Duration? timeout,
   }) async {
     final res = await _send(
       () => _client.post(
@@ -197,6 +199,7 @@ class ApiClient {
           'device_id': deviceId,
         }),
       ),
+      timeout: timeout ?? defaultTimeout,
     );
     final data = _decodeOrThrow(res) as Map<String, dynamic>;
     final token = (data['access_token'] ?? '').toString();
@@ -372,7 +375,7 @@ class ApiClient {
           'dirty_changes': dirtyChanges,
         }),
       ),
-      timeout: runMybkScrape ? scrapeTimeout : defaultTimeout,
+      timeout: runMybkScrape ? scrapeTimeout : fastTimeout,
     );
     final data = _decodeOrThrow(res) as Map<String, dynamic>;
     final rawSchedules = data['schedules'] as List<dynamic>?;

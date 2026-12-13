@@ -260,7 +260,7 @@ class ScheduleProvider extends ChangeNotifier {
     _focusedDate = DateTime(_now.year, _now.month, _now.day);
     _lastSyncError = null;
     await loadFromLocalDb();
-    await _rescheduleAlarms();
+    unawaited(_rescheduleAlarms());
 
     StoredHcmutCredentials? localCreds;
     if (_mybkLocalSyncService != null) {
@@ -304,6 +304,32 @@ class ScheduleProvider extends ChangeNotifier {
     }
     if (runDirectMyBk && !_disposed) {
       await syncDirectlyWithMyBk(force: true);
+    }
+  }
+
+  Future<void> applyVerifiedOnlineSession(UserSession verifiedSession) async {
+    if (_disposed || _session == null) return;
+    final current = _session!;
+    final localCreds = await getLocalHcmutCredentials();
+    if (_disposed || _session == null) return;
+
+    _session = verifiedSession.copyWith(
+      isOffline: false,
+      hasHcmutLinked: localCreds != null || verifiedSession.hasHcmutLinked,
+      hcmutUsername: localCreds?.username ?? verifiedSession.hcmutUsername,
+      hcmutSemester:
+          localCreds?.semester ??
+          current.hcmutSemester ??
+          verifiedSession.hcmutSemester,
+    );
+    notifyListeners();
+
+    if (_syncService != null) {
+      unawaited(
+        syncWithServer(
+          runMybkScrape: !hasMyBkLocalSync && verifiedSession.hasHcmutLinked,
+        ),
+      );
     }
   }
 

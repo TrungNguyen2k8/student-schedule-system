@@ -88,14 +88,24 @@ class AuthService {
     }
   }
 
+  Future<UserSession?> getInstantCachedSession() async {
+    try {
+      final creds = await _authStore.getCredentials();
+      if (creds == null) return null;
+      final cached = await _authStore.getCachedUser();
+      if (cached == null) return null;
+      return cached.copyWith(isOffline: true);
+    } catch (_) {
+      return null;
+    }
+  }
+
   /// Attempts automatic login on startup:
   /// - No stored credentials -> [AutoLoginStatus.noCredentials]
   /// - 401 from server -> clears stored credentials -> [AutoLoginStatus.credentialsInvalid]
   /// - Network/timeout error -> falls back to cached [UserSession] (`isOffline: true`) -> [AutoLoginStatus.authenticatedOffline]
   /// - Success -> saves fresh token & user -> [AutoLoginStatus.authenticatedOnline]
   Future<AutoLoginResult> tryAutoLogin() async {
-    await resolveServerUrl();
-
     final creds = await _authStore.getCredentials();
     if (creds == null) {
       return const AutoLoginResult(status: AutoLoginStatus.noCredentials);
@@ -109,6 +119,7 @@ class AuthService {
           identifier: creds.email,
           password: creds.password,
           deviceId: deviceId,
+          timeout: ApiClient.fastTimeout,
         ),
       );
       await _authStore.saveAuthBundle(

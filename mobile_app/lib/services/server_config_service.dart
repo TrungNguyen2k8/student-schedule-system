@@ -87,7 +87,7 @@ class ServerConfigService {
     this.repoName = ServerConfigProtocol.defaultRepoName,
     this.branch = ServerConfigProtocol.defaultBranch,
     this.configPath = ServerConfigProtocol.defaultConfigPath,
-    this.timeout = const Duration(seconds: 5),
+    this.timeout = const Duration(seconds: 3),
     this.cacheTtl = const Duration(seconds: 30),
   }) : _client = client ?? http.Client();
 
