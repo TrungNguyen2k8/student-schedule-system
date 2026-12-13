@@ -29,6 +29,15 @@ import 'package:student_schedule_app/services/update_service.dart';
 class _TestAuthStore extends SecureAuthStore {
   @override
   Future<String> getServerUrl() async => 'https://example.trycloudflare.com';
+
+  @override
+  Future<StoredCredentials?> getCredentials() async => null;
+
+  @override
+  Future<UserSession?> getCachedUser() async => null;
+
+  @override
+  Future<void> saveCachedUser(UserSession user) async {}
 }
 
 class _FakeAuthService extends AuthService {
@@ -42,6 +51,9 @@ class _FakeAuthService extends AuthService {
 
   _FakeAuthService({this.prompted = false, this.isOnline = true})
     : super(authStore: _TestAuthStore(), apiClient: ApiClient());
+
+  @override
+  Future<UserSession?> getInstantCachedSession() async => null;
 
   @override
   Future<AutoLoginResult> tryAutoLogin() async =>

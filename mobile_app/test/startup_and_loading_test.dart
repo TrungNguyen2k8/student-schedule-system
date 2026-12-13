@@ -115,11 +115,40 @@ class _InMemoryAuthStore extends SecureAuthStore {
   }
 
   @override
+  Future<void> saveCachedUser(UserSession user) async {
+    _cachedUser = user;
+  }
+
+  @override
   Future<void> clearCredentialsAndSession() async {
     _creds = null;
     _token = null;
     _cachedUser = null;
   }
+
+  @override
+  Future<StoredHcmutCredentials?> getHcmutCredentials(String userEmail) async =>
+      null;
+
+  @override
+  Future<void> saveHcmutCredentials(
+    String userEmail, {
+    required String username,
+    required String password,
+    String? semester,
+  }) async {}
+
+  @override
+  Future<void> clearHcmutCredentials(String userEmail) async {}
+
+  @override
+  Future<String?> getMyBkSnapshotHash(String userEmail) async => null;
+
+  @override
+  Future<void> saveMyBkSnapshotHash(String userEmail, String hash) async {}
+
+  @override
+  Future<void> clearMyBkSnapshotHash(String userEmail) async {}
 
   @override
   Future<bool> hasPromptedPermissions() async => _promptedPermissions;
