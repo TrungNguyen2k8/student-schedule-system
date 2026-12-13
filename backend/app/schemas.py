@@ -102,6 +102,7 @@ class ScheduleOut(BaseModel):
     campus: str
     group_section: str
     instructor: str
+    instructor_email: str = ""
     credits: float
     iso_weekday: int
     period_range: str
@@ -111,6 +112,7 @@ class ScheduleOut(BaseModel):
     color_hex: str
     reminder_enabled: bool
     reminder_lead_minutes: int
+    reminder_escalation_minutes: int = 10
     is_deleted: bool
     updated_at: datetime
 
@@ -130,6 +132,7 @@ class ScheduleCreate(BaseModel):
     campus: str = ""
     group_section: str = ""
     instructor: str = ""
+    instructor_email: str = ""
     credits: float = 0.0
     iso_weekday: int = Field(..., ge=1, le=7)
     period_range: str = ""
@@ -139,6 +142,7 @@ class ScheduleCreate(BaseModel):
     color_hex: str = "#3B82F6"
     reminder_enabled: bool = True
     reminder_lead_minutes: int = Field(default=60, ge=0, le=1440)
+    reminder_escalation_minutes: int = Field(default=10, ge=1, le=120)
 
     @field_validator("start_time", "end_time")
     @classmethod
@@ -165,6 +169,7 @@ class ScheduleUpdate(BaseModel):
     campus: str | None = None
     group_section: str | None = None
     instructor: str | None = None
+    instructor_email: str | None = None
     credits: float | None = None
     iso_weekday: int | None = Field(default=None, ge=1, le=7)
     period_range: str | None = None
@@ -174,6 +179,7 @@ class ScheduleUpdate(BaseModel):
     color_hex: str | None = None
     reminder_enabled: bool | None = None
     reminder_lead_minutes: int | None = Field(default=None, ge=0, le=1440)
+    reminder_escalation_minutes: int | None = Field(default=None, ge=1, le=120)
     is_deleted: bool | None = None
 
     @field_validator("start_time", "end_time")

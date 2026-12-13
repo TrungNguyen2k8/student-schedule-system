@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:uuid/uuid.dart';
 
+import 'package:student_schedule_app/core/theme/app_theme.dart';
 import 'package:student_schedule_app/core/utils/iso_calendar.dart';
 import 'package:student_schedule_app/data/local/local_db.dart';
 import 'package:student_schedule_app/data/local/secure_auth_store.dart';
@@ -173,8 +174,39 @@ class ScheduleProvider extends ChangeNotifier {
           subjectKey: item.subjectKey,
           enabled: item.reminderEnabled,
           leadMinutes: item.reminderLeadMinutes,
+          escalationDelayMinutes: item.reminderEscalationMinutes,
+          instructor: item.instructor,
+          instructorEmail: item.instructorEmail,
+          colorHex: item.colorHex,
           updatedAt: item.updatedAt,
         );
+  }
+
+  Set<String> usedColorHexes({String? excludeSubjectKey}) {
+    final used = <String>{};
+    for (final s in _schedules) {
+      if (s.isDeleted || s.isExam) continue;
+      if (excludeSubjectKey != null && s.subjectKey == excludeSubjectKey) {
+        continue;
+      }
+      used.add(AppTheme.normalizeHex(s.colorHex));
+    }
+    return used;
+  }
+
+  double effectiveCreditsFor(ScheduleItem item) {
+    if (!item.isExam || item.credits > 0) {
+      return item.credits;
+    }
+    final code = item.courseCode.trim().toUpperCase();
+    if (code.isEmpty) return 0.0;
+    for (final s in _schedules) {
+      if (s.isDeleted || s.isExam || s.isDemo) continue;
+      if (s.courseCode.trim().toUpperCase() == code && s.credits > 0) {
+        return s.credits;
+      }
+    }
+    return 0.0;
   }
 
   SessionInstance? get nextUpcomingSessionWithinHour {
@@ -499,6 +531,12 @@ class ScheduleProvider extends ChangeNotifier {
         subjectKey: effectiveItem.subjectKey,
         enabled: effectiveItem.reminderEnabled,
         leadMinutes: effectiveItem.reminderLeadMinutes,
+        escalationDelayMinutes: effectiveItem.reminderEscalationMinutes,
+        instructor: effectiveItem.isExam ? null : effectiveItem.instructor,
+        instructorEmail: effectiveItem.isExam
+            ? null
+            : effectiveItem.instructorEmail,
+        colorHex: effectiveItem.isExam ? null : effectiveItem.colorHex,
         updatedAt: DateTime.now(),
       );
     }
@@ -635,12 +673,28 @@ class ScheduleProvider extends ChangeNotifier {
 
     _mutationEpoch++;
     final nowTs = DateTime.now();
-    final pref = SubjectReminderPref(
-      subjectKey: subjectKey,
-      enabled: enabled,
-      leadMinutes: leadMinutes,
-      updatedAt: nowTs,
-    );
+    final existing = _reminderPrefs[subjectKey];
+    int? fallbackEscalation;
+    if (existing == null) {
+      for (final item in _schedules) {
+        if (!item.isDemo && item.subjectKey == subjectKey) {
+          fallbackEscalation = item.reminderEscalationMinutes;
+          break;
+        }
+      }
+    }
+    final pref =
+        (existing ??
+                SubjectReminderPref(
+                  subjectKey: subjectKey,
+                  escalationDelayMinutes: fallbackEscalation ?? 10,
+                  updatedAt: nowTs,
+                ))
+            .copyWith(
+              enabled: enabled,
+              leadMinutes: leadMinutes,
+              updatedAt: nowTs,
+            );
     _reminderPrefs = Map<String, SubjectReminderPref>.from(_reminderPrefs)
       ..[subjectKey] = pref;
 
@@ -649,6 +703,7 @@ class ScheduleProvider extends ChangeNotifier {
         return item.copyWith(
           reminderEnabled: enabled,
           reminderLeadMinutes: leadMinutes,
+          reminderEscalationMinutes: pref.escalationDelayMinutes,
           dirty: true,
           updatedAt: nowTs,
         );
@@ -662,6 +717,79 @@ class ScheduleProvider extends ChangeNotifier {
     final user = _session;
     if (db != null && user != null) {
       await db.upsertReminderPref(user.email, pref);
+    }
+
+    await _rescheduleAlarms();
+
+    if (user != null && !user.isOffline && _syncService != null) {
+      unawaited(syncWithServer(runMybkScrape: false));
+    }
+  }
+
+  Future<void> updateSubjectSettings({
+    required ScheduleItem referenceItem,
+    String? instructor,
+    String? instructorEmail,
+    String? colorHex,
+    required bool reminderEnabled,
+    required int reminderLeadMinutes,
+    required int escalationDelayMinutes,
+  }) async {
+    if (referenceItem.isDemo) return;
+
+    _mutationEpoch++;
+    final clampedEscalation = escalationDelayMinutes.clamp(1, 120);
+    final isExam = referenceItem.isExam;
+    final effectiveInstructor = isExam ? null : instructor?.trim();
+    final effectiveInstructorEmail = isExam ? null : instructorEmail?.trim();
+    final effectiveColorHex =
+        (isExam || colorHex == null || colorHex.trim().isEmpty)
+        ? null
+        : AppTheme.normalizeHex(colorHex);
+    final subjectKey = referenceItem.subjectKey;
+    final nowTs = DateTime.now();
+
+    final pref = SubjectReminderPref(
+      subjectKey: subjectKey,
+      enabled: reminderEnabled,
+      leadMinutes: reminderLeadMinutes,
+      escalationDelayMinutes: clampedEscalation,
+      instructor: effectiveInstructor,
+      instructorEmail: effectiveInstructorEmail,
+      colorHex: effectiveColorHex,
+      updatedAt: nowTs,
+    );
+    _reminderPrefs = Map<String, SubjectReminderPref>.from(_reminderPrefs)
+      ..[subjectKey] = pref;
+
+    _schedules = _schedules.map((item) {
+      if (!item.isDemo && item.subjectKey == subjectKey) {
+        return item.copyWith(
+          instructor: (!isExam && effectiveInstructor != null)
+              ? effectiveInstructor
+              : item.instructor,
+          instructorEmail: (!isExam && effectiveInstructorEmail != null)
+              ? effectiveInstructorEmail
+              : item.instructorEmail,
+          colorHex: (!isExam && effectiveColorHex != null)
+              ? effectiveColorHex
+              : item.colorHex,
+          reminderEnabled: reminderEnabled,
+          reminderLeadMinutes: reminderLeadMinutes,
+          reminderEscalationMinutes: clampedEscalation,
+          dirty: true,
+          updatedAt: nowTs,
+        );
+      }
+      return item;
+    }).toList();
+    _recomputeSessions();
+    if (!_disposed) notifyListeners();
+
+    final db = _localDb;
+    final user = _session;
+    if (db != null && user != null) {
+      await db.updateSubjectSettings(user.email, pref, isExam: isExam);
     }
 
     await _rescheduleAlarms();

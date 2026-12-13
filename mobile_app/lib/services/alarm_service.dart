@@ -14,6 +14,7 @@ class PlannedAlarm {
   final DateTime classStart;
   final DateTime triggerAt;
   final int leadMinutes;
+  final int escalationDelayMinutes;
 
   const PlannedAlarm({
     required this.alarmId,
@@ -26,9 +27,10 @@ class PlannedAlarm {
     required this.classStart,
     required this.triggerAt,
     required this.leadMinutes,
+    this.escalationDelayMinutes = 10,
   });
 
-  Map<String, dynamic> toChannelArgs({int escalationDelayMinutes = 10}) {
+  Map<String, dynamic> toChannelArgs({int? escalationDelayMinutes}) {
     return {
       'alarmId': alarmId,
       'scheduleId': scheduleId,
@@ -39,7 +41,8 @@ class PlannedAlarm {
       'classTimeText': classTimeText,
       'triggerAtMillis': triggerAt.millisecondsSinceEpoch,
       'classStartMillis': classStart.millisecondsSinceEpoch,
-      'escalationDelayMinutes': escalationDelayMinutes,
+      'escalationDelayMinutes':
+          escalationDelayMinutes ?? this.escalationDelayMinutes,
     };
   }
 }
@@ -87,6 +90,8 @@ class AlarmService {
       if (!enabled) continue;
 
       final leadMinutes = pref?.leadMinutes ?? item.reminderLeadMinutes;
+      final escalationDelayMinutes =
+          pref?.escalationDelayMinutes ?? item.reminderEscalationMinutes;
       final sessions = item.expandSessions();
 
       for (final session in sessions) {
@@ -116,6 +121,7 @@ class AlarmService {
             classStart: session.startDateTime,
             triggerAt: triggerAt,
             leadMinutes: leadMinutes,
+            escalationDelayMinutes: escalationDelayMinutes,
           ),
         );
       }

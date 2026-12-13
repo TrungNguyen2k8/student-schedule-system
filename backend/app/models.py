@@ -108,6 +108,7 @@ class Schedule(Base):
     campus: Mapped[str] = mapped_column(String(100), default="", nullable=False)
     group_section: Mapped[str] = mapped_column(String(50), default="", nullable=False)
     instructor: Mapped[str] = mapped_column(String(255), default="", nullable=False)
+    instructor_email: Mapped[str] = mapped_column(String(255), default="", nullable=False)
     credits: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
     iso_weekday: Mapped[int] = mapped_column(Integer, nullable=False)
     period_range: Mapped[str] = mapped_column(String(50), default="", nullable=False)
@@ -117,6 +118,7 @@ class Schedule(Base):
     color_hex: Mapped[str] = mapped_column(String(20), default="#3B82F6", nullable=False)
     reminder_enabled: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     reminder_lead_minutes: Mapped[int] = mapped_column(Integer, default=60, nullable=False)
+    reminder_escalation_minutes: Mapped[int] = mapped_column(Integer, default=10, nullable=False)
     is_deleted: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime, default=utc_now, onupdate=utc_now, nullable=False
@@ -200,6 +202,14 @@ class DemoSchedule(Base):
     @property
     def reminder_lead_minutes(self) -> int:
         return 60
+
+    @property
+    def instructor_email(self) -> str:
+        return ""
+
+    @property
+    def reminder_escalation_minutes(self) -> int:
+        return 10
 
     @property
     def is_deleted(self) -> bool:

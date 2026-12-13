@@ -16,6 +16,7 @@ class ScheduleItem {
   final String campus;
   final String groupSection;
   final String instructor;
+  final String instructorEmail;
   final double credits;
   final int isoWeekday; // 1..7 (Mon..Sun)
   final String periodRange;
@@ -25,6 +26,7 @@ class ScheduleItem {
   final String colorHex;
   final bool reminderEnabled;
   final int reminderLeadMinutes;
+  final int reminderEscalationMinutes;
   final bool isDeleted;
   final bool dirty;
   final DateTime updatedAt;
@@ -42,6 +44,7 @@ class ScheduleItem {
     this.campus = '',
     this.groupSection = '',
     this.instructor = '',
+    this.instructorEmail = '',
     this.credits = 0.0,
     required this.isoWeekday,
     this.periodRange = '',
@@ -51,6 +54,7 @@ class ScheduleItem {
     this.colorHex = '#3B82F6',
     this.reminderEnabled = true,
     this.reminderLeadMinutes = 60,
+    this.reminderEscalationMinutes = 10,
     this.isDeleted = false,
     this.dirty = false,
     required this.updatedAt,
@@ -104,6 +108,7 @@ class ScheduleItem {
     String? campus,
     String? groupSection,
     String? instructor,
+    String? instructorEmail,
     double? credits,
     int? isoWeekday,
     String? periodRange,
@@ -113,6 +118,7 @@ class ScheduleItem {
     String? colorHex,
     bool? reminderEnabled,
     int? reminderLeadMinutes,
+    int? reminderEscalationMinutes,
     bool? isDeleted,
     bool? dirty,
     DateTime? updatedAt,
@@ -130,6 +136,7 @@ class ScheduleItem {
       campus: campus ?? this.campus,
       groupSection: groupSection ?? this.groupSection,
       instructor: instructor ?? this.instructor,
+      instructorEmail: instructorEmail ?? this.instructorEmail,
       credits: credits ?? this.credits,
       isoWeekday: isoWeekday ?? this.isoWeekday,
       periodRange: periodRange ?? this.periodRange,
@@ -139,6 +146,8 @@ class ScheduleItem {
       colorHex: colorHex ?? this.colorHex,
       reminderEnabled: reminderEnabled ?? this.reminderEnabled,
       reminderLeadMinutes: reminderLeadMinutes ?? this.reminderLeadMinutes,
+      reminderEscalationMinutes:
+          reminderEscalationMinutes ?? this.reminderEscalationMinutes,
       isDeleted: isDeleted ?? this.isDeleted,
       dirty: dirty ?? this.dirty,
       updatedAt: updatedAt ?? this.updatedAt,
@@ -238,6 +247,12 @@ class ScheduleItem {
         ? 'exam'
         : 'class';
     final rawColor = (json['color_hex'] ?? '#3B82F6').toString();
+    final rawEscalation = (json['reminder_escalation_minutes'] is int)
+        ? json['reminder_escalation_minutes'] as int
+        : int.tryParse(
+                (json['reminder_escalation_minutes'] ?? '10').toString(),
+              ) ??
+              10;
 
     return ScheduleItem(
       id: (json['id'] ?? '').toString(),
@@ -252,6 +267,7 @@ class ScheduleItem {
       campus: (json['campus'] ?? '').toString(),
       groupSection: (json['group_section'] ?? '').toString(),
       instructor: (json['instructor'] ?? '').toString(),
+      instructorEmail: (json['instructor_email'] ?? '').toString(),
       credits: (json['credits'] is num)
           ? (json['credits'] as num).toDouble()
           : double.tryParse((json['credits'] ?? '0').toString()) ?? 0.0,
@@ -273,6 +289,7 @@ class ScheduleItem {
           ? json['reminder_lead_minutes'] as int
           : int.tryParse((json['reminder_lead_minutes'] ?? '60').toString()) ??
                 60,
+      reminderEscalationMinutes: rawEscalation < 1 ? 1 : rawEscalation,
       isDeleted: json['is_deleted'] == true || json['is_deleted'] == 1,
       dirty: json['dirty'] == true || json['dirty'] == 1,
       updatedAt: json['updated_at'] != null
@@ -295,6 +312,7 @@ class ScheduleItem {
       'campus': campus,
       'group_section': groupSection,
       'instructor': instructor,
+      'instructor_email': instructorEmail,
       'credits': credits,
       'iso_weekday': isoWeekday,
       'period_range': periodRange,
@@ -304,6 +322,7 @@ class ScheduleItem {
       'color_hex': effectiveColorHex,
       'reminder_enabled': reminderEnabled,
       'reminder_lead_minutes': reminderLeadMinutes,
+      'reminder_escalation_minutes': reminderEscalationMinutes,
       'is_deleted': isDeleted,
     };
   }
@@ -319,6 +338,7 @@ class ScheduleItem {
         ? 'exam'
         : 'class';
     final rawColor = (row['color_hex'] ?? '#3B82F6').toString();
+    final rawEscalation = (row['reminder_escalation_minutes'] as int?) ?? 10;
 
     return ScheduleItem(
       id: (row['id'] ?? '').toString(),
@@ -333,6 +353,7 @@ class ScheduleItem {
       campus: (row['campus'] ?? '').toString(),
       groupSection: (row['group_section'] ?? '').toString(),
       instructor: (row['instructor'] ?? '').toString(),
+      instructorEmail: (row['instructor_email'] ?? '').toString(),
       credits: (row['credits'] is num)
           ? (row['credits'] as num).toDouble()
           : 0.0,
@@ -344,6 +365,7 @@ class ScheduleItem {
       colorHex: eventType == 'exam' ? AppTheme.examColorHex : rawColor,
       reminderEnabled: ((row['reminder_enabled'] as int?) ?? 1) == 1,
       reminderLeadMinutes: (row['reminder_lead_minutes'] as int?) ?? 60,
+      reminderEscalationMinutes: rawEscalation < 1 ? 1 : rawEscalation,
       isDeleted: ((row['is_deleted'] as int?) ?? 0) == 1,
       dirty: ((row['dirty'] as int?) ?? 0) == 1,
       updatedAt:
@@ -367,6 +389,7 @@ class ScheduleItem {
       'campus': campus,
       'group_section': groupSection,
       'instructor': instructor,
+      'instructor_email': instructorEmail,
       'credits': credits,
       'iso_weekday': isoWeekday,
       'period_range': periodRange,
@@ -376,6 +399,7 @@ class ScheduleItem {
       'color_hex': effectiveColorHex,
       'reminder_enabled': reminderEnabled ? 1 : 0,
       'reminder_lead_minutes': reminderLeadMinutes,
+      'reminder_escalation_minutes': reminderEscalationMinutes,
       'is_deleted': isDeleted ? 1 : 0,
       'dirty': dirty ? 1 : 0,
       'updated_at': updatedAt.toIso8601String(),
@@ -413,6 +437,8 @@ class SessionInstance {
   String get campus => schedule.campus;
   String get groupSection => schedule.groupSection;
   String get instructor => schedule.instructor;
+  String get instructorEmail => schedule.instructorEmail;
+  int get reminderEscalationMinutes => schedule.reminderEscalationMinutes;
   double get credits => schedule.credits;
   int get isoWeekday => schedule.isoWeekday;
   String get startTime => schedule.startTime;

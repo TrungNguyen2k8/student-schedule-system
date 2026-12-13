@@ -124,49 +124,149 @@ try {
             Write-Warning "Could not publish static URL to GitHub: $($_.Exception.Message)"
         }
     } elseif (-not $LocalOnly) {
+        if (-not (Test-Path $ToolsDir)) {
+            New-Item -ItemType Directory -Path $ToolsDir -Force | Out-Null
+        }
+
         try {
             $cloudflaredExe = Ensure-Cloudflared
-            if (-not (Test-Path $ToolsDir)) {
-                New-Item -ItemType Directory -Path $ToolsDir -Force | Out-Null
-            }
             $logFile = Join-Path $ToolsDir "cloudflared.log"
             $outLogFile = Join-Path $ToolsDir "cloudflared.out.log"
-            Remove-Item $logFile, $outLogFile -ErrorAction SilentlyContinue
+            $maxAttempts = 3
+            $retryDelays = @(5, 10)
 
-            Write-Host "[tunnel] Starting Cloudflare Quick Tunnel for http://127.0.0.1:$Port ..." -ForegroundColor Cyan
-            $tunnelProc = Start-Process -FilePath $cloudflaredExe `
-                -ArgumentList @("tunnel", "--url", "http://127.0.0.1:$Port", "--no-autoupdate") `
-                -RedirectStandardError $logFile `
-                -RedirectStandardOutput $outLogFile `
-                -NoNewWindow `
-                -PassThru
+            for ($attempt = 1; $attempt -le $maxAttempts; $attempt++) {
+                Remove-Item $logFile, $outLogFile -ErrorAction SilentlyContinue
+                Write-Host "[tunnel] Starting Cloudflare Quick Tunnel (attempt $attempt/$maxAttempts) for http://127.0.0.1:$Port ..." -ForegroundColor Cyan
 
-            $deadline = (Get-Date).AddSeconds(25)
-            while ((Get-Date) -lt $deadline) {
-                Start-Sleep -Milliseconds 500
-                if ($tunnelProc.HasExited) {
-                    break
-                }
-                if (Test-Path $logFile) {
-                    $logText = Get-Content $logFile -Raw -ErrorAction SilentlyContinue
-                    if ($logText -match '(https://[a-z0-9-]+\.trycloudflare\.com)') {
-                        $publicUrl = $Matches[1]
+                $tunnelProc = Start-Process -FilePath $cloudflaredExe `
+                    -ArgumentList @("tunnel", "--url", "http://127.0.0.1:$Port", "--no-autoupdate") `
+                    -RedirectStandardError $logFile `
+                    -RedirectStandardOutput $outLogFile `
+                    -NoNewWindow `
+                    -PassThru
+
+                $rateLimited = $false
+                $deadline = (Get-Date).AddSeconds(25)
+                while ((Get-Date) -lt $deadline) {
+                    Start-Sleep -Milliseconds 500
+                    if ($tunnelProc.HasExited) {
+                        break
+                    }
+                    foreach ($candidateLog in @($logFile, $outLogFile)) {
+                        if (Test-Path $candidateLog) {
+                            $logText = Get-Content $candidateLog -Raw -ErrorAction SilentlyContinue
+                            if ($logText -match '(https://[a-z0-9-]+\.trycloudflare\.com)') {
+                                $publicUrl = $Matches[1]
+                                break
+                            }
+                            if ($logText -match '(?i)\b429\b|too many requests') {
+                                $rateLimited = $true
+                                break
+                            }
+                        }
+                    }
+                    if ($publicUrl -or $rateLimited) {
                         break
                     }
                 }
-            }
 
-            if ($publicUrl) {
-                try {
-                    & $PublishScript -ServerUrl $publicUrl -Mode "cloudflared"
-                } catch {
-                    Write-Warning "Tunnel started ($publicUrl), but failed to publish to GitHub: $($_.Exception.Message)"
+                if ($publicUrl) {
+                    try {
+                        & $PublishScript -ServerUrl $publicUrl -Mode "cloudflared"
+                    } catch {
+                        Write-Warning "Tunnel started ($publicUrl), but failed to publish to GitHub: $($_.Exception.Message)"
+                    }
+                    break
                 }
-            } else {
-                Write-Warning "Timed out waiting for Cloudflare Quick Tunnel URL. Server will continue running locally."
+
+                if ($tunnelProc -and -not $tunnelProc.HasExited) {
+                    Stop-Process -Id $tunnelProc.Id -Force -ErrorAction SilentlyContinue
+                }
+                $tunnelProc = $null
+
+                if ($attempt -lt $maxAttempts) {
+                    $delaySec = $retryDelays[$attempt - 1]
+                    $reason = if ($rateLimited) { "Cloudflare rate-limited (429)" } else { "Cloudflare tunnel failed or timed out" }
+                    Write-Warning "$reason on attempt $attempt/$maxAttempts. Retrying in ${delaySec}s..."
+                    Start-Sleep -Seconds $delaySec
+                }
             }
         } catch {
-            Write-Warning "Cloudflare Tunnel setup failed: $($_.Exception.Message). Server will continue running locally."
+            if ($tunnelProc -and -not $tunnelProc.HasExited) {
+                Stop-Process -Id $tunnelProc.Id -Force -ErrorAction SilentlyContinue
+            }
+            $tunnelProc = $null
+            Write-Warning "Cloudflare Tunnel setup failed: $($_.Exception.Message)."
+        }
+
+        if (-not $publicUrl) {
+            $sshCmd = Get-Command ssh -ErrorAction SilentlyContinue
+            if ($sshCmd) {
+                try {
+                    $sshLogFile = Join-Path $ToolsDir "ssh_tunnel.log"
+                    $sshErrLogFile = Join-Path $ToolsDir "ssh_tunnel.err.log"
+                    Remove-Item $sshLogFile, $sshErrLogFile -ErrorAction SilentlyContinue
+
+                    Write-Host "[tunnel] Cloudflare failed; falling back to localhost.run via SSH ..." -ForegroundColor Yellow
+                    $tunnelProc = Start-Process -FilePath $sshCmd.Source `
+                        -ArgumentList @(
+                            "-o", "StrictHostKeyChecking=no",
+                            "-o", "ExitOnForwardFailure=yes",
+                            "-o", "ServerAliveInterval=30",
+                            "-R", "80:127.0.0.1:$Port",
+                            "nokey@localhost.run"
+                        ) `
+                        -RedirectStandardOutput $sshLogFile `
+                        -RedirectStandardError $sshErrLogFile `
+                        -NoNewWindow `
+                        -PassThru
+
+                    $sshDeadline = (Get-Date).AddSeconds(20)
+                    while ((Get-Date) -lt $sshDeadline) {
+                        Start-Sleep -Milliseconds 500
+                        if ($tunnelProc.HasExited) {
+                            break
+                        }
+                        foreach ($candidateLog in @($sshLogFile, $sshErrLogFile)) {
+                            if (Test-Path $candidateLog) {
+                                $sshText = Get-Content $candidateLog -Raw -ErrorAction SilentlyContinue
+                                if ($sshText -match '(https://[a-z0-9.-]+\.lhr\.life)') {
+                                    $publicUrl = $Matches[1]
+                                    break
+                                }
+                            }
+                        }
+                        if ($publicUrl) {
+                            break
+                        }
+                    }
+
+                    if ($publicUrl) {
+                        try {
+                            & $PublishScript -ServerUrl $publicUrl -Mode "localhost.run"
+                        } catch {
+                            Write-Warning "localhost.run tunnel started ($publicUrl), but failed to publish to GitHub: $($_.Exception.Message)"
+                        }
+                    } else {
+                        if ($tunnelProc -and -not $tunnelProc.HasExited) {
+                            Stop-Process -Id $tunnelProc.Id -Force -ErrorAction SilentlyContinue
+                        }
+                        $tunnelProc = $null
+                    }
+                } catch {
+                    if ($tunnelProc -and -not $tunnelProc.HasExited) {
+                        Stop-Process -Id $tunnelProc.Id -Force -ErrorAction SilentlyContinue
+                    }
+                    $tunnelProc = $null
+                    Write-Warning "localhost.run fallback failed: $($_.Exception.Message)."
+                }
+            }
+        }
+
+        if (-not $publicUrl) {
+            $lanHint = if ($lanIps.Count -gt 0) { "http://$($lanIps[0]):$Port" } else { "http://<LAN_IP>:$Port" }
+            Write-Warning "All public tunnel attempts failed. Server will continue running locally ($lanHint)."
         }
     }
 

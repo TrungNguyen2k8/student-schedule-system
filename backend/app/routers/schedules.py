@@ -95,6 +95,7 @@ def _create_schedule_from_schema(user_id: int, payload: ScheduleCreate) -> Sched
         campus=payload.campus,
         group_section=payload.group_section,
         instructor=payload.instructor,
+        instructor_email=payload.instructor_email,
         credits=payload.credits,
         iso_weekday=payload.iso_weekday,
         period_range=payload.period_range,
@@ -104,6 +105,7 @@ def _create_schedule_from_schema(user_id: int, payload: ScheduleCreate) -> Sched
         color_hex=color_hex,
         reminder_enabled=payload.reminder_enabled,
         reminder_lead_minutes=payload.reminder_lead_minutes,
+        reminder_escalation_minutes=payload.reminder_escalation_minutes,
         is_deleted=False,
     )
 

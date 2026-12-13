@@ -1,6 +1,7 @@
 import 'package:path/path.dart' as p;
 import 'package:sqflite/sqflite.dart';
 
+import 'package:student_schedule_app/core/theme/app_theme.dart';
 import 'package:student_schedule_app/data/models/reminder_pref.dart';
 import 'package:student_schedule_app/data/models/schedule_item.dart';
 
@@ -25,7 +26,7 @@ class LocalDb {
     _db = await factory.openDatabase(
       path,
       options: OpenDatabaseOptions(
-        version: 3,
+        version: 4,
         onCreate: _onCreate,
         onUpgrade: _onUpgrade,
       ),
@@ -49,6 +50,7 @@ class LocalDb {
         campus TEXT NOT NULL,
         group_section TEXT NOT NULL,
         instructor TEXT NOT NULL,
+        instructor_email TEXT NOT NULL DEFAULT '',
         credits REAL NOT NULL,
         iso_weekday INTEGER NOT NULL,
         period_range TEXT NOT NULL,
@@ -58,6 +60,7 @@ class LocalDb {
         color_hex TEXT NOT NULL,
         reminder_enabled INTEGER NOT NULL DEFAULT 1,
         reminder_lead_minutes INTEGER NOT NULL DEFAULT 60,
+        reminder_escalation_minutes INTEGER NOT NULL DEFAULT 10,
         is_deleted INTEGER NOT NULL DEFAULT 0,
         dirty INTEGER NOT NULL DEFAULT 0,
         updated_at TEXT NOT NULL,
@@ -76,6 +79,10 @@ class LocalDb {
         subject_key TEXT NOT NULL,
         enabled INTEGER NOT NULL DEFAULT 1,
         lead_minutes INTEGER NOT NULL DEFAULT 60,
+        escalation_delay_minutes INTEGER NOT NULL DEFAULT 10,
+        instructor TEXT,
+        instructor_email TEXT,
+        color_hex TEXT,
         updated_at TEXT NOT NULL,
         PRIMARY KEY (user_email, subject_key)
       )
@@ -119,6 +126,51 @@ class LocalDb {
       if (!metaCols.contains('server_schedule_version')) {
         await db.execute(
           'ALTER TABLE sync_meta ADD COLUMN server_schedule_version INTEGER NOT NULL DEFAULT 0',
+        );
+      }
+    }
+    if (oldVersion < 4) {
+      final schedColsInfo = await db.rawQuery(
+        'PRAGMA table_info(local_schedules)',
+      );
+      final schedCols = schedColsInfo
+          .map((r) => (r['name'] ?? '').toString())
+          .toSet();
+      if (!schedCols.contains('instructor_email')) {
+        await db.execute(
+          "ALTER TABLE local_schedules ADD COLUMN instructor_email TEXT NOT NULL DEFAULT ''",
+        );
+      }
+      if (!schedCols.contains('reminder_escalation_minutes')) {
+        await db.execute(
+          'ALTER TABLE local_schedules ADD COLUMN reminder_escalation_minutes INTEGER NOT NULL DEFAULT 10',
+        );
+      }
+
+      final prefColsInfo = await db.rawQuery(
+        'PRAGMA table_info(subject_reminder_prefs)',
+      );
+      final prefCols = prefColsInfo
+          .map((r) => (r['name'] ?? '').toString())
+          .toSet();
+      if (!prefCols.contains('escalation_delay_minutes')) {
+        await db.execute(
+          'ALTER TABLE subject_reminder_prefs ADD COLUMN escalation_delay_minutes INTEGER NOT NULL DEFAULT 10',
+        );
+      }
+      if (!prefCols.contains('instructor')) {
+        await db.execute(
+          'ALTER TABLE subject_reminder_prefs ADD COLUMN instructor TEXT',
+        );
+      }
+      if (!prefCols.contains('instructor_email')) {
+        await db.execute(
+          'ALTER TABLE subject_reminder_prefs ADD COLUMN instructor_email TEXT',
+        );
+      }
+      if (!prefCols.contains('color_hex')) {
+        await db.execute(
+          'ALTER TABLE subject_reminder_prefs ADD COLUMN color_hex TEXT',
         );
       }
     }
@@ -268,13 +320,36 @@ class LocalDb {
       for (final item in schedules) {
         final effectiveSource = forceSource ?? item.source;
         final isDemoItem = effectiveSource == 'demo';
-        final pref = isDemoItem ? null : prefs[item.subjectKey];
-        final merged = item.copyWith(
-          source: effectiveSource,
+        final effectiveItem = item.copyWith(source: effectiveSource);
+        final pref = isDemoItem ? null : prefs[effectiveItem.subjectKey];
+        final merged = effectiveItem.copyWith(
           reminderEnabled: isDemoItem
               ? false
-              : (pref?.enabled ?? item.reminderEnabled),
-          reminderLeadMinutes: pref?.leadMinutes ?? item.reminderLeadMinutes,
+              : (pref?.enabled ?? effectiveItem.reminderEnabled),
+          reminderLeadMinutes: isDemoItem
+              ? effectiveItem.reminderLeadMinutes
+              : (pref?.leadMinutes ?? effectiveItem.reminderLeadMinutes),
+          reminderEscalationMinutes: isDemoItem
+              ? effectiveItem.reminderEscalationMinutes
+              : (pref?.escalationDelayMinutes ??
+                    effectiveItem.reminderEscalationMinutes),
+          instructor:
+              (!isDemoItem && !effectiveItem.isExam && pref?.instructor != null)
+              ? pref!.instructor!
+              : effectiveItem.instructor,
+          instructorEmail:
+              (!isDemoItem &&
+                  !effectiveItem.isExam &&
+                  pref?.instructorEmail != null)
+              ? pref!.instructorEmail!
+              : effectiveItem.instructorEmail,
+          colorHex: effectiveItem.isExam
+              ? AppTheme.examColorHex
+              : ((!isDemoItem &&
+                        pref?.colorHex != null &&
+                        pref!.colorHex!.isNotEmpty)
+                    ? pref.colorHex!
+                    : effectiveItem.colorHex),
           dirty: false,
         );
 
@@ -288,9 +363,10 @@ class LocalDb {
           await txn.insert(
             'subject_reminder_prefs',
             SubjectReminderPref(
-              subjectKey: item.subjectKey,
-              enabled: item.reminderEnabled,
-              leadMinutes: item.reminderLeadMinutes,
+              subjectKey: effectiveItem.subjectKey,
+              enabled: effectiveItem.reminderEnabled,
+              leadMinutes: effectiveItem.reminderLeadMinutes,
+              escalationDelayMinutes: effectiveItem.reminderEscalationMinutes,
               updatedAt: DateTime.now(),
             ).toDbRow(norm),
             conflictAlgorithm: ConflictAlgorithm.ignore,
@@ -341,6 +417,7 @@ class LocalDb {
           {
             'reminder_enabled': pref.enabled ? 1 : 0,
             'reminder_lead_minutes': pref.leadMinutes,
+            'reminder_escalation_minutes': pref.escalationDelayMinutes,
             'dirty': 1,
             'updated_at': DateTime.now().toIso8601String(),
           },
@@ -349,6 +426,59 @@ class LocalDb {
         );
       }
     }
+  }
+
+  Future<void> updateSubjectSettings(
+    String userEmail,
+    SubjectReminderPref pref, {
+    required bool isExam,
+  }) async {
+    if (pref.subjectKey.startsWith('DEMO::')) return;
+    final db = await database;
+    final norm = _normEmail(userEmail);
+    final nowIso = DateTime.now().toIso8601String();
+
+    await db.transaction((txn) async {
+      await txn.insert(
+        'subject_reminder_prefs',
+        pref.toDbRow(norm),
+        conflictAlgorithm: ConflictAlgorithm.replace,
+      );
+
+      final rows = await txn.query(
+        'local_schedules',
+        where: "user_email = ? AND is_deleted = 0 AND source != 'demo'",
+        whereArgs: [norm],
+      );
+      for (final row in rows) {
+        final item = ScheduleItem.fromDbRow(row);
+        if (item.isDemo || item.subjectKey != pref.subjectKey) continue;
+        final updates = <String, Object?>{
+          'reminder_enabled': pref.enabled ? 1 : 0,
+          'reminder_lead_minutes': pref.leadMinutes,
+          'reminder_escalation_minutes': pref.escalationDelayMinutes,
+          'dirty': 1,
+          'updated_at': nowIso,
+        };
+        if (!isExam) {
+          if (pref.instructor != null) {
+            updates['instructor'] = pref.instructor;
+          }
+          if (pref.instructorEmail != null) {
+            updates['instructor_email'] = pref.instructorEmail;
+          }
+          if (pref.colorHex != null && pref.colorHex!.isNotEmpty) {
+            updates['color_hex'] = pref.colorHex;
+          }
+        }
+        await txn.update(
+          'local_schedules',
+          updates,
+          where: 'user_email = ? AND id = ?',
+          whereArgs: [norm, item.id],
+        );
+      }
+    });
   }
 
   Future<int> getScheduleVersion(String userEmail) async {

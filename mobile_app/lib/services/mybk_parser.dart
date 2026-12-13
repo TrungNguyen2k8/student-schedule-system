@@ -361,6 +361,7 @@ class MyBkParser {
   }) {
     final timestamp = now ?? DateTime.now();
     final colorBySubject = <String, String>{};
+    final creditsByCode = <String, double>{};
     final seenIds = <String, int>{};
     final items = <ScheduleItem>[];
 
@@ -373,6 +374,10 @@ class MyBkParser {
     }
 
     for (final course in courses) {
+      final normalizedCode = course.courseCode.trim().toUpperCase();
+      if (normalizedCode.isNotEmpty && course.credits > 0) {
+        creditsByCode[normalizedCode] = course.credits;
+      }
       final colorHex = subjectColorHex(
         course.courseCode,
         course.subjectName,
@@ -449,7 +454,7 @@ class MyBkParser {
           campus: exam.campus,
           groupSection: exam.groupSection,
           instructor: exam.instructor,
-          credits: 0.0,
+          credits: creditsByCode[exam.courseCode.trim().toUpperCase()] ?? 0.0,
           isoWeekday: exam.isoWeekday,
           periodRange: '${exam.durationMinutes} min',
           startTime: exam.startTime,

@@ -1,0 +1,783 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:provider/provider.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+import 'package:student_schedule_app/core/theme/app_theme.dart';
+import 'package:student_schedule_app/data/local/local_db.dart';
+import 'package:student_schedule_app/data/models/reminder_pref.dart';
+import 'package:student_schedule_app/data/models/schedule_item.dart';
+import 'package:student_schedule_app/data/models/user_session.dart';
+import 'package:student_schedule_app/l10n/app_localizations.dart';
+import 'package:student_schedule_app/presentation/providers/schedule_provider.dart';
+import 'package:student_schedule_app/presentation/widgets/add_course_modal.dart';
+import 'package:student_schedule_app/presentation/widgets/course_detail_modal.dart';
+import 'package:student_schedule_app/presentation/widgets/edit_subject_modal.dart';
+import 'package:student_schedule_app/services/alarm_service.dart';
+import 'package:student_schedule_app/services/mybk_parser.dart';
+
+UserSession _dummySession() {
+  return const UserSession(
+    id: 1,
+    email: 'student@hcmut.edu.vn',
+    username: 'student',
+    role: 'student',
+    token: 'test-token',
+    hasHcmutLinked: false,
+    scheduleVersion: 1,
+    isOffline: true,
+  );
+}
+
+Widget _wrapModalHost({
+  required ScheduleProvider provider,
+  required Widget Function(BuildContext context) bodyBuilder,
+}) {
+  return ChangeNotifierProvider<ScheduleProvider>.value(
+    value: provider,
+    child: MaterialApp(
+      locale: const Locale('en'),
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      supportedLocales: AppLocalizations.supportedLocales,
+      home: Scaffold(body: Builder(builder: bodyBuilder)),
+    ),
+  );
+}
+
+void main() {
+  setUpAll(() {
+    sqfliteFfiInit();
+  });
+
+  group('Palette, Credits, LocalDb v4, and Escalation Delay', () {
+    test('AppTheme.coursePalette has 20 unique non-red colors', () {
+      expect(AppTheme.coursePalette.length, 20);
+      final hexes = AppTheme.coursePalette.map(AppTheme.colorToHex).toList();
+      expect(hexes.toSet().length, 20);
+      expect(hexes.contains(AppTheme.examColorHex), isFalse);
+
+      for (final c in AppTheme.coursePalette) {
+        final r = (c.r * 255).round();
+        final g = (c.g * 255).round();
+        final b = (c.b * 255).round();
+        expect(r > 180 && r > g * 1.6 && r > b * 1.4, isFalse);
+      }
+    });
+
+    test('MyBkParser.buildScheduleItems copies matching course credits onto Exam items by courseCode', () {
+      const courses = [
+        MyBkParsedCourse(
+          semester: '20261',
+          courseCode: 'CO2003',
+          subjectName: 'Data Structures',
+          credits: 4.0,
+          groupSection: 'L01',
+          isoWeekday: 1,
+          periodRange: '4 - 5',
+          startTime: '09:00',
+          endTime: '10:50',
+          room: 'H6-301',
+          campus: 'BK-CS2',
+          specificWeeks: [35, 36],
+        ),
+      ];
+      const exams = [
+        MyBkParsedExam(
+          semester: '20261',
+          courseCode: 'co2003',
+          subjectName: 'Data Structures',
+          groupSection: 'L01_Ktr',
+          exactDate: '2026-10-12',
+          examType: 'GK',
+          campus: 'BK-CS2',
+          room: 'H6-302',
+          isoWeekday: 1,
+          isoWeek: 42,
+          startTime: '09:00',
+          endTime: '10:00',
+          durationMinutes: 60,
+        ),
+        MyBkParsedExam(
+          semester: '20261',
+          courseCode: 'EE9999',
+          subjectName: 'Unmatched Exam',
+          groupSection: 'CC01',
+          exactDate: '2026-10-15',
+          examType: 'CK',
+          campus: 'BK-CS1',
+          room: 'C5-401',
+          isoWeekday: 4,
+          isoWeek: 42,
+          startTime: '13:00',
+          endTime: '14:30',
+          durationMinutes: 90,
+        ),
+      ];
+
+      final items = MyBkParser.buildScheduleItems(
+        courses: courses,
+        exams: exams,
+        now: DateTime(2026, 9, 1),
+      );
+
+      final matchedExam = items.firstWhere(
+        (i) => i.isExam && i.courseCode.toUpperCase() == 'CO2003',
+      );
+      final unmatchedExam = items.firstWhere(
+        (i) => i.isExam && i.courseCode == 'EE9999',
+      );
+      expect(matchedExam.credits, 4.0);
+      expect(unmatchedExam.credits, 0.0);
+    });
+
+    test('LocalDb v4 + updateSubjectSettings updates all sessions of same subjectKey and survives MyBK resync', () async {
+      final localDb = LocalDb(
+        databaseFactoryOverride: databaseFactoryFfi,
+        dbPathOverride: inMemoryDatabasePath,
+      );
+      addTearDown(() => localDb.close());
+
+      const userEmail = 'student@hcmut.edu.vn';
+      final now = DateTime(2027, 1, 1);
+
+      final db = await localDb.database;
+      final versionRows = await db.rawQuery('PRAGMA user_version');
+      expect(versionRows.first['user_version'], 4);
+
+      final session1 = ScheduleItem(
+        id: 'mybk_cls_s1',
+        source: 'mybk',
+        semester: '20261',
+        courseCode: 'CO2003',
+        subjectName: 'Data Structures',
+        room: 'H6-301',
+        campus: 'BK-CS2',
+        groupSection: 'L01',
+        isoWeekday: 1,
+        startTime: '09:00',
+        endTime: '10:50',
+        specificWeeks: const [35, 36],
+        colorHex: '#3B82F6',
+        updatedAt: now,
+      );
+      final session2 = ScheduleItem(
+        id: 'mybk_cls_s2',
+        source: 'mybk',
+        semester: '20261',
+        courseCode: 'CO2003',
+        subjectName: 'Data Structures',
+        room: 'H6-302',
+        campus: 'BK-CS2',
+        groupSection: 'L01',
+        isoWeekday: 3,
+        startTime: '13:00',
+        endTime: '14:50',
+        specificWeeks: const [35, 36],
+        colorHex: '#3B82F6',
+        updatedAt: now,
+      );
+      final otherSubject = ScheduleItem(
+        id: 'mybk_cls_other',
+        source: 'mybk',
+        semester: '20261',
+        courseCode: 'MT1007',
+        subjectName: 'Linear Algebra',
+        room: 'B6-GDB6',
+        isoWeekday: 2,
+        startTime: '07:00',
+        endTime: '08:50',
+        specificWeeks: const [35],
+        colorHex: '#10B981',
+        updatedAt: now,
+      );
+
+      await localDb.replaceMyBkSchedulesPreservingManualAndPrefs(userEmail, [
+        session1,
+        session2,
+        otherSubject,
+      ]);
+
+      final updatedPref = SubjectReminderPref(
+        subjectKey: session1.subjectKey,
+        enabled: false,
+        leadMinutes: 45,
+        escalationDelayMinutes: 20,
+        instructor: 'Assoc. Prof. Tran',
+        instructorEmail: 'tran@hcmut.edu.vn',
+        colorHex: '#F59E0B',
+        updatedAt: now.add(const Duration(minutes: 5)),
+      );
+      await localDb.updateSubjectSettings(
+        userEmail,
+        updatedPref,
+        isExam: false,
+      );
+
+      final afterEdit = await localDb.getSchedules(userEmail);
+      final editedCo = afterEdit
+          .where((s) => s.courseCode == 'CO2003')
+          .toList();
+      expect(editedCo.length, 2);
+      for (final row in editedCo) {
+        expect(row.instructor, 'Assoc. Prof. Tran');
+        expect(row.instructorEmail, 'tran@hcmut.edu.vn');
+        expect(row.colorHex, '#F59E0B');
+        expect(row.reminderEnabled, isFalse);
+        expect(row.reminderLeadMinutes, 45);
+        expect(row.reminderEscalationMinutes, 20);
+        expect(row.dirty, isTrue);
+      }
+
+      // Other subject remains untouched
+      final untouchedMt = afterEdit.firstWhere((s) => s.courseCode == 'MT1007');
+      expect(untouchedMt.colorHex, '#10B981');
+      expect(untouchedMt.reminderEscalationMinutes, 10);
+
+      // Fresh MyBK re-sync with changed room & blank instructor/default color
+      final freshS1 = session1.copyWith(
+        room: 'H6-401',
+        instructor: '',
+        instructorEmail: '',
+        colorHex: '#3B82F6',
+      );
+      final freshS2 = session2.copyWith(
+        room: 'H6-402',
+        instructor: '',
+        instructorEmail: '',
+        colorHex: '#3B82F6',
+      );
+      await localDb.replaceMyBkSchedulesPreservingManualAndPrefs(userEmail, [
+        freshS1,
+        freshS2,
+        otherSubject,
+      ]);
+
+      final afterResync = await localDb.getSchedules(userEmail);
+      final resyncedCo = afterResync
+          .where((s) => s.courseCode == 'CO2003')
+          .toList();
+      expect(resyncedCo.length, 2);
+      expect(
+        resyncedCo.map((s) => s.room).toSet(),
+        equals({'H6-401', 'H6-402'}),
+      );
+      for (final row in resyncedCo) {
+        expect(row.instructor, 'Assoc. Prof. Tran');
+        expect(row.instructorEmail, 'tran@hcmut.edu.vn');
+        expect(row.colorHex, '#F59E0B');
+        expect(row.reminderEnabled, isFalse);
+        expect(row.reminderLeadMinutes, 45);
+        expect(row.reminderEscalationMinutes, 20);
+      }
+    });
+
+    test('AlarmService.computePlannedAlarms emits escalationDelayMinutes (default 10, custom 20) in PlannedAlarm and toChannelArgs', () {
+      final now = DateTime(2027, 1, 4, 7, 0);
+      final defaultItem = ScheduleItem(
+        id: 'cls-def',
+        semester: '20261',
+        courseCode: 'CO2003',
+        subjectName: 'Data Structures',
+        room: 'H6-301',
+        isoWeekday: 1,
+        startTime: '10:00',
+        endTime: '11:50',
+        specificWeeks: const [1],
+        updatedAt: now,
+      );
+      final customItem = ScheduleItem(
+        id: 'cls-custom',
+        semester: '20261',
+        courseCode: 'MT1007',
+        subjectName: 'Linear Algebra',
+        room: 'B6-GDB6',
+        isoWeekday: 2,
+        startTime: '09:00',
+        endTime: '10:50',
+        specificWeeks: const [1],
+        updatedAt: now,
+      );
+
+      final prefs = <String, SubjectReminderPref>{
+        customItem.subjectKey: SubjectReminderPref(
+          subjectKey: customItem.subjectKey,
+          enabled: true,
+          leadMinutes: 30,
+          escalationDelayMinutes: 20,
+          updatedAt: now,
+        ),
+      };
+
+      final planned = AlarmService.computePlannedAlarms(
+        [defaultItem, customItem],
+        prefs,
+        now: now,
+        horizonDays: 14,
+      );
+      expect(planned.length, 2);
+
+      final defAlarm = planned.firstWhere((a) => a.scheduleId == 'cls-def');
+      expect(defAlarm.escalationDelayMinutes, 10);
+      expect(defAlarm.toChannelArgs()['escalationDelayMinutes'], 10);
+
+      final customAlarm = planned.firstWhere(
+        (a) => a.scheduleId == 'cls-custom',
+      );
+      expect(customAlarm.escalationDelayMinutes, 20);
+      expect(customAlarm.toChannelArgs()['escalationDelayMinutes'], 20);
+    });
+  });
+
+  group('Subject Edit & Detail Modal Widget Tests', () {
+    testWidgets(
+      'Demo modal hides Instructor, Email, Edit, Delete; shows Room above divider, Group, and plain weeks 1, 2, 3',
+      (tester) async {
+        final now = DateTime(2027, 1, 4, 8, 0);
+        final demoItem = ScheduleItem(
+          id: 'demo-1',
+          source: 'demo',
+          semester: '20262',
+          courseCode: 'MI1003',
+          subjectName: 'Giáo dục Quốc phòng',
+          room: 'CS Dĩ An',
+          groupSection: 'QS01',
+          instructor: 'Hidden Demo Instructor',
+          instructorEmail: 'hidden@example.com',
+          credits: 0.0,
+          isoWeekday: 1,
+          startTime: '18:00',
+          endTime: '19:50',
+          specificWeeks: const [1, 2, 3],
+          colorHex: '#10B981',
+          reminderEnabled: false,
+          updatedAt: now,
+        );
+        final session = demoItem.expandSessions().first;
+        final provider = ScheduleProvider(
+          session: _dummySession(),
+          initialSchedules: [demoItem],
+          now: now,
+          focusedDate: now,
+          enableClockTimer: false,
+        );
+
+        await tester.pumpWidget(
+          _wrapModalHost(
+            provider: provider,
+            bodyBuilder: (context) => ElevatedButton(
+              onPressed: () =>
+                  CourseDetailModal.show(context, session: session),
+              child: const Text('Open Demo'),
+            ),
+          ),
+        );
+        await tester.tap(find.text('Open Demo'));
+        await tester.pumpAndSettle();
+
+        expect(find.byKey(const Key('course_detail_edit')), findsNothing);
+        expect(find.byKey(const Key('course_detail_delete')), findsNothing);
+        expect(find.text('Instructor'), findsNothing);
+        expect(find.text('Email'), findsNothing);
+        expect(find.byKey(const Key('subject_reminder_switch')), findsNothing);
+        expect(
+          find.byKey(const Key('course_detail_reminder_summary')),
+          findsNothing,
+        );
+
+        final roomSection = find.byKey(const Key('course_detail_room_section'));
+        final roomDivider = find.byKey(const Key('course_detail_room_divider'));
+        expect(roomSection, findsOneWidget);
+        expect(roomDivider, findsOneWidget);
+        expect(
+          tester.getTopLeft(roomSection).dy < tester.getTopLeft(roomDivider).dy,
+          isTrue,
+        );
+        expect(
+          find.descendant(of: roomSection, matching: find.text('CS Dĩ An')),
+          findsOneWidget,
+        );
+
+        expect(find.text('Group'), findsOneWidget);
+        expect(find.text('QS01'), findsOneWidget);
+        expect(find.text('1, 2, 3'), findsOneWidget);
+        expect(find.textContaining('(1, 2, 3)'), findsNothing);
+      },
+    );
+
+    testWidgets(
+      'Exam modal hides Instructor & Email, shows matched credits & single week 41, and EditSubjectModal updates reminder/lead/escalation',
+      (tester) async {
+        final now = DateTime(2026, 10, 5, 8, 0);
+        final classItem = ScheduleItem(
+          id: 'cls-co2003',
+          source: 'mybk',
+          semester: '20261',
+          courseCode: 'CO2003',
+          subjectName: 'Data Structures',
+          room: 'H6-301',
+          credits: 4.0,
+          isoWeekday: 1,
+          startTime: '09:00',
+          endTime: '10:50',
+          specificWeeks: const [35, 36],
+          colorHex: '#3B82F6',
+          updatedAt: now,
+        );
+        final examItem = ScheduleItem(
+          id: 'exam-co2003',
+          source: 'mybk',
+          eventType: 'exam',
+          examType: 'GK',
+          exactDate: '2026-10-05',
+          semester: '20261',
+          courseCode: 'CO2003',
+          subjectName: 'Data Structures',
+          room: 'C5-401',
+          campus: 'BK-CS1',
+          groupSection: 'L01_Ktr',
+          credits: 0.0,
+          isoWeekday: 1,
+          startTime: '09:00',
+          endTime: '10:00',
+          specificWeeks: const [41],
+          colorHex: '#D32F2F',
+          reminderEnabled: true,
+          reminderLeadMinutes: 60,
+          reminderEscalationMinutes: 10,
+          updatedAt: now,
+        );
+        final examSession = examItem.expandSessions().first;
+        final provider = ScheduleProvider(
+          session: _dummySession(),
+          initialSchedules: [classItem, examItem],
+          now: now,
+          focusedDate: now,
+          enableClockTimer: false,
+        );
+
+        await tester.pumpWidget(
+          _wrapModalHost(
+            provider: provider,
+            bodyBuilder: (context) => ElevatedButton(
+              onPressed: () =>
+                  CourseDetailModal.show(context, session: examSession),
+              child: const Text('Open Exam'),
+            ),
+          ),
+        );
+        await tester.tap(find.text('Open Exam'));
+        await tester.pumpAndSettle();
+
+        expect(find.text('Instructor'), findsNothing);
+        expect(find.text('Email'), findsNothing);
+        expect(find.byKey(const Key('subject_reminder_switch')), findsNothing);
+
+        final editBtn = find.byKey(const Key('course_detail_edit'));
+        final deleteBtn = find.byKey(const Key('course_detail_delete'));
+        expect(editBtn, findsOneWidget);
+        expect(deleteBtn, findsOneWidget);
+        expect(
+          tester.getTopLeft(editBtn).dx < tester.getTopLeft(deleteBtn).dx,
+          isTrue,
+        );
+
+        // Credits matched from class by courseCode
+        expect(find.text('4.0'), findsOneWidget);
+        // Single week without parentheses
+        expect(find.text('41'), findsOneWidget);
+        expect(find.textContaining('(41)'), findsNothing);
+        // Read-only summary
+        expect(
+          find.byKey(const Key('course_detail_reminder_summary')),
+          findsOneWidget,
+        );
+        expect(
+          find.text('On • 60 min before (alarm after 10 min)'),
+          findsOneWidget,
+        );
+
+        // Open EditSubjectModal for exam
+        await tester.tap(editBtn);
+        await tester.pumpAndSettle();
+
+        expect(find.byKey(const Key('edit_subject_instructor')), findsNothing);
+        expect(find.byKey(const Key('edit_subject_email')), findsNothing);
+        expect(find.byKey(const Key('edit_color_#3B82F6')), findsNothing);
+        expect(
+          find.byKey(const Key('edit_subject_reminder_switch')),
+          findsOneWidget,
+        );
+
+        final lead90Chip = find.text('90 min before');
+        await tester.ensureVisible(lead90Chip);
+        await tester.tap(lead90Chip);
+        await tester.pumpAndSettle();
+
+        final customEscalation = find.byKey(
+          const Key('edit_escalation_custom_field'),
+        );
+        await tester.ensureVisible(customEscalation);
+        await tester.enterText(customEscalation, '25');
+        await tester.pumpAndSettle();
+
+        final saveBtn = find.byKey(const Key('edit_subject_save'));
+        await tester.ensureVisible(saveBtn);
+        await tester.tap(saveBtn);
+        await tester.pumpAndSettle();
+
+        final updatedExam = provider.schedules.firstWhere(
+          (s) => s.id == 'exam-co2003',
+        );
+        expect(updatedExam.reminderEnabled, isTrue);
+        expect(updatedExam.reminderLeadMinutes, 90);
+        expect(updatedExam.reminderEscalationMinutes, 25);
+        expect(
+          find.text('On • 90 min before (alarm after 25 min)'),
+          findsOneWidget,
+        );
+      },
+    );
+
+    testWidgets(
+      'Regular class modal shows Room above divider, Group/Instructor/Email, plain weeks, summary, Edit left of Delete, and EditSubjectModal hides used colors & updates all sessions',
+      (tester) async {
+        final now = DateTime(2026, 9, 7, 8, 0);
+        final clsSession1 = ScheduleItem(
+          id: 'cls-1',
+          source: 'mybk',
+          semester: '20261',
+          courseCode: 'CO2003',
+          subjectName: 'Data Structures',
+          room: 'H6-301',
+          campus: 'BK-CS2',
+          groupSection: 'L01',
+          instructor: 'Dr. Nguyen',
+          instructorEmail: 'nguyen@hcmut.edu.vn',
+          credits: 4.0,
+          isoWeekday: 1,
+          startTime: '09:00',
+          endTime: '10:50',
+          specificWeeks: const [35, 36, 37],
+          colorHex: '#3B82F6',
+          reminderEnabled: true,
+          reminderLeadMinutes: 60,
+          reminderEscalationMinutes: 10,
+          updatedAt: now,
+        );
+        final clsSession2 = ScheduleItem(
+          id: 'cls-2',
+          source: 'mybk',
+          semester: '20261',
+          courseCode: 'CO2003',
+          subjectName: 'Data Structures',
+          room: 'H6-302',
+          campus: 'BK-CS2',
+          groupSection: 'L01',
+          instructor: 'Dr. Nguyen',
+          instructorEmail: 'nguyen@hcmut.edu.vn',
+          credits: 4.0,
+          isoWeekday: 3,
+          startTime: '13:00',
+          endTime: '14:50',
+          specificWeeks: const [35, 36, 37],
+          colorHex: '#3B82F6',
+          reminderEnabled: true,
+          reminderLeadMinutes: 60,
+          reminderEscalationMinutes: 10,
+          updatedAt: now,
+        );
+        final otherSubject = ScheduleItem(
+          id: 'cls-other',
+          source: 'mybk',
+          semester: '20261',
+          courseCode: 'MT1007',
+          subjectName: 'Linear Algebra',
+          room: 'B6-GDB6',
+          isoWeekday: 2,
+          startTime: '07:00',
+          endTime: '08:50',
+          specificWeeks: const [35],
+          colorHex: '#10B981', // Emerald used by MT1007
+          updatedAt: now,
+        );
+
+        final session = clsSession1.expandSessions().first;
+        final provider = ScheduleProvider(
+          session: _dummySession(),
+          initialSchedules: [clsSession1, clsSession2, otherSubject],
+          now: now,
+          focusedDate: now,
+          enableClockTimer: false,
+        );
+
+        await tester.pumpWidget(
+          _wrapModalHost(
+            provider: provider,
+            bodyBuilder: (context) => ElevatedButton(
+              onPressed: () =>
+                  CourseDetailModal.show(context, session: session),
+              child: const Text('Open Class'),
+            ),
+          ),
+        );
+        await tester.tap(find.text('Open Class'));
+        await tester.pumpAndSettle();
+
+        final roomSection = find.byKey(const Key('course_detail_room_section'));
+        final roomDivider = find.byKey(const Key('course_detail_room_divider'));
+        expect(roomSection, findsOneWidget);
+        expect(roomDivider, findsOneWidget);
+        expect(
+          tester.getTopLeft(roomSection).dy < tester.getTopLeft(roomDivider).dy,
+          isTrue,
+        );
+        expect(
+          find.descendant(of: roomSection, matching: find.text('H6-301')),
+          findsOneWidget,
+        );
+
+        expect(find.text('Group'), findsOneWidget);
+        expect(find.text('L01'), findsOneWidget);
+        expect(find.text('Instructor'), findsOneWidget);
+        expect(find.text('Dr. Nguyen'), findsOneWidget);
+        expect(find.text('Email'), findsOneWidget);
+        expect(find.text('nguyen@hcmut.edu.vn'), findsOneWidget);
+        expect(find.text('35, 36, 37'), findsOneWidget);
+        expect(find.textContaining('(35, 36, 37)'), findsNothing);
+
+        expect(find.byKey(const Key('subject_reminder_switch')), findsNothing);
+        expect(
+          find.byKey(const Key('course_detail_reminder_summary')),
+          findsOneWidget,
+        );
+        expect(
+          find.text('On • 60 min before (alarm after 10 min)'),
+          findsOneWidget,
+        );
+
+        final editBtn = find.byKey(const Key('course_detail_edit'));
+        final deleteBtn = find.byKey(const Key('course_detail_delete'));
+        expect(
+          tester.getTopLeft(editBtn).dx < tester.getTopLeft(deleteBtn).dx,
+          isTrue,
+        );
+
+        // Open EditSubjectModal
+        await tester.tap(editBtn);
+        await tester.pumpAndSettle();
+
+        // Emerald (#10B981) used by MT1007 is hidden; own color (#3B82F6) & Amber (#F59E0B) are shown
+        expect(find.byKey(const Key('edit_color_#10B981')), findsNothing);
+        expect(find.byKey(const Key('edit_color_#3B82F6')), findsOneWidget);
+        expect(find.byKey(const Key('edit_color_#F59E0B')), findsOneWidget);
+
+        await tester.enterText(
+          find.byKey(const Key('edit_subject_instructor')),
+          'Assoc. Prof. Pham',
+        );
+        await tester.enterText(
+          find.byKey(const Key('edit_subject_email')),
+          'pham@hcmut.edu.vn',
+        );
+
+        final amberSwatch = find.byKey(const Key('edit_color_#F59E0B'));
+        await tester.ensureVisible(amberSwatch);
+        await tester.tap(amberSwatch);
+        await tester.pumpAndSettle();
+
+        final esc15Chip = find.text('15 min');
+        await tester.ensureVisible(esc15Chip);
+        await tester.tap(esc15Chip);
+        await tester.pumpAndSettle();
+
+        final saveBtn = find.byKey(const Key('edit_subject_save'));
+        await tester.ensureVisible(saveBtn);
+        await tester.tap(saveBtn);
+        await tester.pumpAndSettle();
+
+        // Both sessions of CO2003 are updated
+        final updatedSessions = provider.schedules
+            .where((s) => s.courseCode == 'CO2003')
+            .toList();
+        expect(updatedSessions.length, 2);
+        for (final s in updatedSessions) {
+          expect(s.instructor, 'Assoc. Prof. Pham');
+          expect(s.instructorEmail, 'pham@hcmut.edu.vn');
+          expect(s.colorHex, '#F59E0B');
+          expect(s.reminderEscalationMinutes, 15);
+        }
+
+        // CourseDetailModal reflects updated info
+        expect(find.text('Assoc. Prof. Pham'), findsOneWidget);
+        expect(find.text('pham@hcmut.edu.vn'), findsOneWidget);
+        expect(
+          find.text('On • 60 min before (alarm after 15 min)'),
+          findsOneWidget,
+        );
+      },
+    );
+
+    testWidgets('AddCourseModal hides used colors and saves instructorEmail', (
+      tester,
+    ) async {
+      final now = DateTime(2027, 1, 4, 8, 0);
+      final existing = ScheduleItem(
+        id: 'existing-1',
+        source: 'manual',
+        semester: '20261',
+        courseCode: 'CO2003',
+        subjectName: 'Data Structures',
+        room: 'H6-301',
+        isoWeekday: 1,
+        startTime: '09:00',
+        endTime: '10:50',
+        specificWeeks: const [1],
+        colorHex: '#3B82F6', // Blue is already in use
+        updatedAt: now,
+      );
+      final provider = ScheduleProvider(
+        session: _dummySession(),
+        initialSchedules: [existing],
+        now: now,
+        focusedDate: now,
+        enableClockTimer: false,
+      );
+
+      await tester.pumpWidget(
+        _wrapModalHost(
+          provider: provider,
+          bodyBuilder: (context) => ElevatedButton(
+            onPressed: () => AddCourseModal.show(context),
+            child: const Text('Open Add'),
+          ),
+        ),
+      );
+      await tester.tap(find.text('Open Add'));
+      await tester.pumpAndSettle();
+
+      // #3B82F6 is hidden; next color #10B981 is available
+      expect(find.byKey(const Key('add_color_#3B82F6')), findsNothing);
+      expect(find.byKey(const Key('add_color_#10B981')), findsOneWidget);
+
+      await tester.enterText(
+        find.byKey(const Key('add_subject_name_field')),
+        'Operating Systems',
+      );
+      await tester.enterText(
+        find.byKey(const Key('add_email_field')),
+        'os.lecturer@hcmut.edu.vn',
+      );
+      await tester.pumpAndSettle();
+
+      final saveBtn = find.byKey(const Key('add_course_save_button'));
+      await tester.ensureVisible(saveBtn);
+      await tester.tap(saveBtn);
+      await tester.pumpAndSettle();
+
+      final added = provider.schedules.firstWhere(
+        (s) => s.subjectName == 'Operating Systems',
+      );
+      expect(added.instructorEmail, 'os.lecturer@hcmut.edu.vn');
+      expect(added.colorHex, '#10B981');
+    });
+  });
+}

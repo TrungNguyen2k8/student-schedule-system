@@ -34,7 +34,7 @@
   "courseCode": "Mã Môn Học",
   "room": "Phòng Học",
   "campus": "Cơ Sở",
-  "groupSection": "Nhóm / Tổ",
+  "groupSection": "Nhóm",
   "instructor": "Giảng Viên",
   "credits": "Số Tín Chỉ",
   "dayOfWeek": "Thứ",
@@ -137,5 +137,15 @@
   "passwordsDoNotMatch": "Mật khẩu xác nhận không khớp",
   "newPasswordMustDiffer": "Mật khẩu mới phải khác mật khẩu hiện tại",
   "currentPasswordIncorrect": "Mật khẩu hiện tại không đúng",
-  "passwordChangedSuccess": "Đổi mật khẩu thành công."
+  "passwordChangedSuccess": "Đổi mật khẩu thành công.",
+  "edit": "Chỉnh sửa",
+  "editSubjectTitle": "Chỉnh sửa môn học",
+  "editAppliesAllSessions": "Áp dụng cho toàn bộ lịch của môn này",
+  "alarmEscalationDelay": "Tự đổ chuông nếu không để ý sau",
+  "minutesShort": "{minutes} phút",
+  "customMinutesLabel": "Tùy chỉnh (phút)",
+  "invalidMinutesRange": "Nhập từ 1 đến 120 phút",
+  "reminderSummaryOn": "Bật • Trước {leadMinutes} phút (chuông sau {escalationMinutes} phút)",
+  "reminderSummaryOff": "Tắt",
+  "noUnusedColorsHint": "Cả 20 màu đều đang được dùng"
 }

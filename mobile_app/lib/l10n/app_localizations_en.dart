@@ -117,7 +117,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get campus => 'Campus';
 
   @override
-  String get groupSection => 'Group / Section';
+  String get groupSection => 'Group';
 
   @override
   String get instructor => 'Instructor';
@@ -447,4 +447,39 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get passwordChangedSuccess => 'Password changed successfully.';
+
+  @override
+  String get edit => 'Edit';
+
+  @override
+  String get editSubjectTitle => 'Edit Subject';
+
+  @override
+  String get editAppliesAllSessions =>
+      'Applies to all sessions of this subject';
+
+  @override
+  String get alarmEscalationDelay => 'Alarm if ignored after';
+
+  @override
+  String minutesShort(int minutes) {
+    return '$minutes min';
+  }
+
+  @override
+  String get customMinutesLabel => 'Custom (min)';
+
+  @override
+  String get invalidMinutesRange => 'Enter 1 to 120 minutes';
+
+  @override
+  String reminderSummaryOn(int leadMinutes, int escalationMinutes) {
+    return 'On • $leadMinutes min before (alarm after $escalationMinutes min)';
+  }
+
+  @override
+  String get reminderSummaryOff => 'Off';
+
+  @override
+  String get noUnusedColorsHint => 'All 20 colors are in use';
 }

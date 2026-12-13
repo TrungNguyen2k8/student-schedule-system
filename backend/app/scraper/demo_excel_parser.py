@@ -250,6 +250,32 @@ def _parse_weeks_cell(raw_weeks: str) -> tuple[list[int], list[str]]:
     return sorted(weeks), invalid_tokens
 
 
+def _parse_weeks_cell_raw(
+    raw_cell: object,
+) -> tuple[list[int], list[str], str | None]:
+    """Parse raw Excel weeks cell, recovering week numbers coerced into dates."""
+    if isinstance(raw_cell, (datetime.datetime, datetime.date)):
+        candidates = [raw_cell.month, raw_cell.day]
+        year_suffix = raw_cell.year % 100
+        if 1 <= year_suffix <= 53:
+            candidates.append(year_suffix)
+        weeks = sorted({w for w in candidates if 1 <= w <= 53})
+        note = (
+            f"auto-converted Excel date cell ({raw_cell.strftime('%Y-%m-%d')}) "
+            f"to weeks {weeks}"
+        )
+        return weeks, [], note
+    if (
+        isinstance(raw_cell, (int, float))
+        and not isinstance(raw_cell, bool)
+        and float(raw_cell).is_integer()
+        and 1 <= int(raw_cell) <= 53
+    ):
+        return [int(raw_cell)], [], None
+    weeks, invalid_tokens = _parse_weeks_cell(_cell_to_str(raw_cell))
+    return weeks, invalid_tokens, None
+
+
 def parse_demo_excel(raw_bytes: bytes, semester: str) -> dict[str, Any]:
     """Parse an unofficial Excel demo timetable (.xlsx) into normalized entries."""
     if not raw_bytes:
@@ -291,7 +317,11 @@ def parse_demo_excel(raw_bytes: bytes, semester: str) -> dict[str, Any]:
         subject_raw = _get(row, "subject")
         group_raw = _get(row, "group")
         room_raw = _get(row, "room")
-        weeks_raw = _get(row, "weeks")
+        weeks_idx = col_map.get("weeks")
+        raw_weeks_cell = (
+            row[weeks_idx] if weeks_idx is not None and weeks_idx < len(row) else None
+        )
+        weeks_raw = _cell_to_str(raw_weeks_cell)
 
         if not any(
             [weekday_raw, period_raw, time_raw, subject_raw, group_raw, room_raw, weeks_raw]
@@ -340,7 +370,11 @@ def parse_demo_excel(raw_bytes: bytes, semester: str) -> dict[str, Any]:
             warnings.append(f"Row {offset}: empty subject name after parsing; skipped.")
             continue
 
-        specific_weeks, invalid_week_tokens = _parse_weeks_cell(weeks_raw)
+        specific_weeks, invalid_week_tokens, weeks_note = _parse_weeks_cell_raw(
+            raw_weeks_cell
+        )
+        if weeks_note:
+            warnings.append(f"Row {offset}: {weeks_note}.")
         if invalid_week_tokens:
             warnings.append(
                 f"Row {offset}: ignored invalid week token(s) {', '.join(invalid_week_tokens)}."

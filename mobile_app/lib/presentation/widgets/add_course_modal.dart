@@ -31,6 +31,7 @@ class _AddCourseModalState extends State<AddCourseModal> {
   final _codeController = TextEditingController();
   final _groupController = TextEditingController();
   final _instructorController = TextEditingController();
+  final _emailController = TextEditingController();
   final _creditsController = TextEditingController(text: '3.0');
   final _semesterController = TextEditingController();
   final _weeksController = TextEditingController();
@@ -51,6 +52,13 @@ class _AddCourseModalState extends State<AddCourseModal> {
     _isoWeekday = isoDate.isoWeekday;
     _weeksController.text = '${isoDate.isoWeek}';
     _semesterController.text = _defaultSemesterFor(isoDate);
+    final usedHexes = provider.usedColorHexes();
+    final freeColors = AppTheme.coursePalette
+        .where((c) => !usedHexes.contains(AppTheme.colorToHex(c)))
+        .toList();
+    _selectedColor = freeColors.isNotEmpty
+        ? freeColors.first
+        : AppTheme.coursePalette.first;
   }
 
   String _defaultSemesterFor(IsoWeekDate wd) {
@@ -70,6 +78,7 @@ class _AddCourseModalState extends State<AddCourseModal> {
     _codeController.dispose();
     _groupController.dispose();
     _instructorController.dispose();
+    _emailController.dispose();
     _creditsController.dispose();
     _semesterController.dispose();
     _weeksController.dispose();
@@ -153,6 +162,7 @@ class _AddCourseModalState extends State<AddCourseModal> {
         room: _roomController.text.trim(),
         groupSection: _groupController.text.trim(),
         instructor: _instructorController.text.trim(),
+        instructorEmail: _emailController.text.trim(),
         credits: credits,
         isoWeekday: _isoWeekday,
         startTime: _formatTime(_startTime),
@@ -178,6 +188,13 @@ class _AddCourseModalState extends State<AddCourseModal> {
     final l10n = AppLocalizations.of(context)!;
     final lang = Localizations.localeOf(context).languageCode;
     final theme = Theme.of(context);
+    final provider = context.watch<ScheduleProvider>();
+    final usedHexes = provider.usedColorHexes();
+    final freeColors = AppTheme.coursePalette
+        .where((c) => !usedHexes.contains(AppTheme.colorToHex(c)))
+        .toList();
+    final allColorsUsed = freeColors.isEmpty;
+    final displayedColors = allColorsUsed ? AppTheme.coursePalette : freeColors;
 
     return SingleChildScrollView(
       padding: EdgeInsets.fromLTRB(
@@ -282,6 +299,13 @@ class _AddCourseModalState extends State<AddCourseModal> {
               ],
             ),
             const SizedBox(height: 12),
+            TextFormField(
+              key: const Key('add_email_field'),
+              controller: _emailController,
+              keyboardType: TextInputType.emailAddress,
+              decoration: InputDecoration(labelText: l10n.email),
+            ),
+            const SizedBox(height: 12),
             DropdownButtonFormField<int>(
               initialValue: _isoWeekday,
               decoration: InputDecoration(labelText: l10n.dayOfWeek),
@@ -349,12 +373,24 @@ class _AddCourseModalState extends State<AddCourseModal> {
             const SizedBox(height: 14),
             Text(l10n.color, style: theme.textTheme.labelLarge),
             const SizedBox(height: 8),
+            if (allColorsUsed)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: Text(
+                  l10n.noUnusedColorsHint,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              ),
             Wrap(
               spacing: 10,
               runSpacing: 8,
-              children: AppTheme.coursePalette.map((c) {
+              children: displayedColors.map((c) {
+                final hex = AppTheme.colorToHex(c);
                 final isSelected = c.toARGB32() == _selectedColor.toARGB32();
                 return GestureDetector(
+                  key: Key('add_color_$hex'),
                   onTap: () => setState(() => _selectedColor = c),
                   child: Container(
                     width: 32,

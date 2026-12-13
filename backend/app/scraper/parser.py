@@ -25,6 +25,14 @@ SUBJECT_COLOR_PALETTE: tuple[str, ...] = (
     "#22C55E",  # Green
     "#A855F7",  # Purple
     "#EAB308",  # Yellow/Gold
+    "#1D4ED8",  # Royal Blue
+    "#059669",  # Deep Emerald
+    "#0891B2",  # Deep Cyan
+    "#4F46E5",  # Deep Indigo
+    "#65A30D",  # Deep Lime
+    "#7C3AED",  # Deep Violet
+    "#CA8A04",  # Deep Gold
+    "#475569",  # Slate
 )
 
 

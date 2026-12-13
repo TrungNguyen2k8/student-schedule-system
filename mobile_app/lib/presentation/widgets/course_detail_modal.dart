@@ -6,12 +6,11 @@ import 'package:student_schedule_app/core/utils/iso_calendar.dart';
 import 'package:student_schedule_app/data/models/schedule_item.dart';
 import 'package:student_schedule_app/l10n/app_localizations.dart';
 import 'package:student_schedule_app/presentation/providers/schedule_provider.dart';
+import 'package:student_schedule_app/presentation/widgets/edit_subject_modal.dart';
 
 class CourseDetailModal extends StatelessWidget {
   final SessionInstance session;
   final ScaffoldMessengerState? scaffoldMessenger;
-
-  static const List<int> leadTimeOptions = [15, 30, 45, 60, 90, 120];
 
   const CourseDetailModal({
     super.key,
@@ -108,10 +107,6 @@ class CourseDetailModal extends StatelessWidget {
     final baseColor = AppTheme.parseHexColor(liveItem.effectiveColorHex);
     final sortedWeeks = List<int>.from(liveItem.specificWeeks)..sort();
 
-    final leadOptions = leadTimeOptions.contains(pref.leadMinutes)
-        ? leadTimeOptions
-        : ([...leadTimeOptions, pref.leadMinutes]..sort());
-
     return SingleChildScrollView(
       padding: EdgeInsets.fromLTRB(
         16,
@@ -133,14 +128,26 @@ class CourseDetailModal extends StatelessWidget {
                 icon: const Icon(Icons.close),
               ),
               if (!liveItem.isDemo)
-                TextButton.icon(
-                  key: const Key('course_detail_delete'),
-                  onPressed: () => _handleDelete(context),
-                  icon: Icon(Icons.delete_outline, color: scheme.error),
-                  label: Text(
-                    l10n.delete,
-                    style: TextStyle(color: scheme.error),
-                  ),
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    TextButton.icon(
+                      key: const Key('course_detail_edit'),
+                      onPressed: () =>
+                          EditSubjectModal.show(context, item: liveItem),
+                      icon: const Icon(Icons.edit_outlined),
+                      label: Text(l10n.edit),
+                    ),
+                    TextButton.icon(
+                      key: const Key('course_detail_delete'),
+                      onPressed: () => _handleDelete(context),
+                      icon: Icon(Icons.delete_outline, color: scheme.error),
+                      label: Text(
+                        l10n.delete,
+                        style: TextStyle(color: scheme.error),
+                      ),
+                    ),
+                  ],
                 ),
             ],
           ),
@@ -210,6 +217,42 @@ class CourseDetailModal extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 16),
+          Container(
+            key: const Key('course_detail_room_section'),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            decoration: BoxDecoration(
+              color: baseColor.withValues(alpha: 0.10),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: baseColor.withValues(alpha: 0.30)),
+            ),
+            child: Row(
+              children: [
+                Icon(Icons.meeting_room_outlined, color: baseColor, size: 22),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        l10n.room,
+                        style: theme.textTheme.labelMedium?.copyWith(
+                          color: scheme.onSurfaceVariant,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        liveItem.room.trim().isNotEmpty ? liveItem.room : '-',
+                        style: theme.textTheme.titleMedium?.copyWith(
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const Divider(key: Key('course_detail_room_divider'), height: 24),
           if (liveItem.isExam) ...[
             _DetailRow(
               icon: Icons.assignment_outlined,
@@ -230,11 +273,6 @@ class CourseDetailModal extends StatelessWidget {
             value:
                 '${IsoCalendar.weekdayName(liveItem.isoWeekday, lang)}, ${liveItem.startTime} - ${liveItem.endTime}',
           ),
-          _DetailRow(
-            icon: Icons.meeting_room_outlined,
-            label: l10n.room,
-            value: liveItem.room.trim().isNotEmpty ? liveItem.room : '-',
-          ),
           if (liveItem.campus.trim().isNotEmpty)
             _DetailRow(
               icon: Icons.location_city_outlined,
@@ -248,17 +286,26 @@ class CourseDetailModal extends StatelessWidget {
                 ? liveItem.groupSection
                 : '-',
           ),
-          _DetailRow(
-            icon: Icons.person_outline,
-            label: l10n.instructor,
-            value: liveItem.instructor.trim().isNotEmpty
-                ? liveItem.instructor
-                : '-',
-          ),
+          if (!liveItem.isDemo && !liveItem.isExam) ...[
+            _DetailRow(
+              icon: Icons.person_outline,
+              label: l10n.instructor,
+              value: liveItem.instructor.trim().isNotEmpty
+                  ? liveItem.instructor
+                  : '-',
+            ),
+            _DetailRow(
+              icon: Icons.email_outlined,
+              label: l10n.email,
+              value: liveItem.instructorEmail.trim().isNotEmpty
+                  ? liveItem.instructorEmail
+                  : '-',
+            ),
+          ],
           _DetailRow(
             icon: Icons.school_outlined,
             label: l10n.credits,
-            value: liveItem.credits.toString(),
+            value: provider.effectiveCreditsFor(liveItem).toString(),
           ),
           if (liveItem.semester.trim().isNotEmpty)
             _DetailRow(
@@ -269,52 +316,25 @@ class CourseDetailModal extends StatelessWidget {
           _DetailRow(
             icon: Icons.calendar_view_week_outlined,
             label: l10n.weeksLabel,
-            value: '${session.week} (${sortedWeeks.join(', ')})',
+            value: liveItem.isExam
+                ? '${session.week}'
+                : (sortedWeeks.isNotEmpty
+                      ? sortedWeeks.join(', ')
+                      : '${session.week}'),
           ),
           if (!liveItem.isDemo) ...[
             const Divider(height: 24),
-            SwitchListTile(
-              key: const Key('subject_reminder_switch'),
-              contentPadding: EdgeInsets.zero,
-              secondary: const Icon(Icons.alarm_outlined),
-              title: Text(l10n.alarmReminder),
-              value: pref.enabled,
-              onChanged: (enabled) {
-                provider.toggleSubjectReminder(
-                  liveItem.subjectKey,
-                  enabled,
-                  pref.leadMinutes,
-                );
-              },
+            _DetailRow(
+              key: const Key('course_detail_reminder_summary'),
+              icon: Icons.alarm_outlined,
+              label: l10n.alarmReminder,
+              value: pref.enabled
+                  ? l10n.reminderSummaryOn(
+                      pref.leadMinutes,
+                      pref.escalationDelayMinutes,
+                    )
+                  : l10n.reminderSummaryOff,
             ),
-            if (pref.enabled) ...[
-              const SizedBox(height: 8),
-              Text(
-                l10n.alarmLeadTime,
-                style: theme.textTheme.labelLarge?.copyWith(
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: leadOptions.map((minutes) {
-                  final selected = pref.leadMinutes == minutes;
-                  return ChoiceChip(
-                    label: Text(l10n.minutesBefore(minutes)),
-                    selected: selected,
-                    onSelected: (_) {
-                      provider.toggleSubjectReminder(
-                        liveItem.subjectKey,
-                        true,
-                        minutes,
-                      );
-                    },
-                  );
-                }).toList(),
-              ),
-            ],
           ],
         ],
       ),
@@ -341,6 +361,7 @@ class _DetailRow extends StatelessWidget {
   final String value;
 
   const _DetailRow({
+    super.key,
     required this.icon,
     required this.label,
     required this.value,

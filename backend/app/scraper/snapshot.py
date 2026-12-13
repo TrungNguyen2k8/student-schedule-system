@@ -15,6 +15,7 @@ from app.models import Schedule, SyncLog, User, utc_now
 from app.scraper.mybk_scraper import fetch_mybk_schedules_and_exams
 from app.scraper.parser import (
     EXAM_COLOR_HEX,
+    SUBJECT_COLOR_PALETTE,
     ParsedCourse,
     ParsedExam,
     parse_mybk_exam_rows,
@@ -195,26 +196,82 @@ def sync_user_from_mybk(
                 .filter(Schedule.user_id == user.id, Schedule.source == "mybk")
                 .all()
             )
-            reminder_prefs: dict[tuple[str, str, str], tuple[bool, int]] = {}
+            saved_prefs: dict[
+                tuple[str, str, str],
+                tuple[bool, int, int, str, str, str],
+            ] = {}
+            saved_is_deleted: dict[tuple[str, str, str], bool] = {}
             for row in existing_mybk:
                 key = (row.event_type or "class", row.course_code, row.subject_name)
-                if key not in reminder_prefs or not row.is_deleted:
-                    reminder_prefs[key] = (row.reminder_enabled, row.reminder_lead_minutes)
+                if key not in saved_prefs or (saved_is_deleted[key] and not row.is_deleted):
+                    saved_prefs[key] = (
+                        row.reminder_enabled,
+                        row.reminder_lead_minutes,
+                        row.reminder_escalation_minutes,
+                        row.instructor or "",
+                        row.instructor_email or "",
+                        row.color_hex or "",
+                    )
+                    saved_is_deleted[key] = bool(row.is_deleted)
+
+            fallback_credits_by_code: dict[str, float] = {}
+            existing_non_exam = (
+                db.query(Schedule)
+                .filter(
+                    Schedule.user_id == user.id,
+                    Schedule.event_type != "exam",
+                    Schedule.is_deleted.is_(False),
+                )
+                .all()
+            )
+            for row in existing_non_exam:
+                code_key = (row.course_code or "").strip().upper()
+                if code_key and row.credits > 0 and code_key not in fallback_credits_by_code:
+                    fallback_credits_by_code[code_key] = float(row.credits)
 
             db.query(Schedule).filter(
                 Schedule.user_id == user.id,
                 Schedule.source == "mybk",
             ).delete(synchronize_session=False)
 
+            credits_by_code: dict[str, float] = {}
+            for course in courses:
+                code_key = course.course_code.strip().upper()
+                if code_key and course.credits > 0 and code_key not in credits_by_code:
+                    credits_by_code[code_key] = float(course.credits)
+
             color_by_subject: dict[str, str] = {}
             for course in courses:
-                pref_enabled, pref_lead = reminder_prefs.get(
-                    ("class", course.course_code, course.subject_name),
-                    (True, 60),
-                )
-                color_hex = subject_color_hex(
-                    course.course_code, course.subject_name, color_by_subject
-                )
+                subject_key = (course.course_code or course.subject_name).strip().upper()
+                saved = saved_prefs.get(("class", course.course_code, course.subject_name))
+                if saved is not None:
+                    (
+                        pref_enabled,
+                        pref_lead,
+                        pref_escalation,
+                        pref_instructor,
+                        pref_instructor_email,
+                        pref_color,
+                    ) = saved
+                else:
+                    pref_enabled, pref_lead, pref_escalation = True, 60, 10
+                    pref_instructor, pref_instructor_email, pref_color = "", "", ""
+
+                if pref_color:
+                    color_hex = pref_color
+                    color_by_subject.setdefault(subject_key, pref_color)
+                else:
+                    used_colors = set(color_by_subject.values())
+                    color_hex = subject_color_hex(
+                        course.course_code, course.subject_name, color_by_subject
+                    )
+                    if color_hex in used_colors:
+                        for candidate in SUBJECT_COLOR_PALETTE:
+                            if candidate not in used_colors:
+                                color_hex = candidate
+                                color_by_subject[subject_key] = candidate
+                                break
+
                 db.add(
                     Schedule(
                         user_id=user.id,
@@ -228,7 +285,8 @@ def sync_user_from_mybk(
                         room=course.room,
                         campus=course.campus,
                         group_section=course.group_section,
-                        instructor=course.instructor,
+                        instructor=pref_instructor or course.instructor,
+                        instructor_email=pref_instructor_email,
                         credits=course.credits,
                         iso_weekday=course.iso_weekday,
                         period_range=course.period_range,
@@ -238,14 +296,22 @@ def sync_user_from_mybk(
                         color_hex=color_hex,
                         reminder_enabled=pref_enabled,
                         reminder_lead_minutes=pref_lead,
+                        reminder_escalation_minutes=pref_escalation,
                         is_deleted=False,
                     )
                 )
 
             for exam in exams:
-                pref_enabled, pref_lead = reminder_prefs.get(
-                    ("exam", exam.course_code, exam.subject_name),
-                    (True, 60),
+                saved = saved_prefs.get(("exam", exam.course_code, exam.subject_name))
+                if saved is not None:
+                    pref_enabled, pref_lead, pref_escalation, _, _, _ = saved
+                else:
+                    pref_enabled, pref_lead, pref_escalation = True, 60, 10
+
+                exam_code_key = exam.course_code.strip().upper()
+                exam_credits = credits_by_code.get(
+                    exam_code_key,
+                    fallback_credits_by_code.get(exam_code_key, 0.0),
                 )
                 db.add(
                     Schedule(
@@ -260,8 +326,9 @@ def sync_user_from_mybk(
                         room=exam.room,
                         campus=exam.campus,
                         group_section=exam.group_section,
-                        instructor=exam.instructor,
-                        credits=0.0,
+                        instructor="",
+                        instructor_email="",
+                        credits=exam_credits,
                         iso_weekday=exam.iso_weekday,
                         period_range=f"{exam.duration_minutes} min",
                         start_time=exam.start_time,
@@ -270,6 +337,7 @@ def sync_user_from_mybk(
                         color_hex=EXAM_COLOR_HEX,
                         reminder_enabled=pref_enabled,
                         reminder_lead_minutes=pref_lead,
+                        reminder_escalation_minutes=pref_escalation,
                         is_deleted=False,
                     )
                 )

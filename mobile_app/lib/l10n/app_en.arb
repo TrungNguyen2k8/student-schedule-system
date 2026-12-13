@@ -45,7 +45,7 @@
   "courseCode": "Course Code",
   "room": "Room",
   "campus": "Campus",
-  "groupSection": "Group / Section",
+  "groupSection": "Group",
   "instructor": "Instructor",
   "credits": "Credits",
   "dayOfWeek": "Day of Week",
@@ -178,5 +178,26 @@
   "passwordsDoNotMatch": "Passwords do not match",
   "newPasswordMustDiffer": "New password must be different from current password",
   "currentPasswordIncorrect": "Current password is incorrect",
-  "passwordChangedSuccess": "Password changed successfully."
+  "passwordChangedSuccess": "Password changed successfully.",
+  "edit": "Edit",
+  "editSubjectTitle": "Edit Subject",
+  "editAppliesAllSessions": "Applies to all sessions of this subject",
+  "alarmEscalationDelay": "Alarm if ignored after",
+  "minutesShort": "{minutes} min",
+  "@minutesShort": {
+    "placeholders": {
+      "minutes": { "type": "int" }
+    }
+  },
+  "customMinutesLabel": "Custom (min)",
+  "invalidMinutesRange": "Enter 1 to 120 minutes",
+  "reminderSummaryOn": "On • {leadMinutes} min before (alarm after {escalationMinutes} min)",
+  "@reminderSummaryOn": {
+    "placeholders": {
+      "leadMinutes": { "type": "int" },
+      "escalationMinutes": { "type": "int" }
+    }
+  },
+  "reminderSummaryOff": "Off",
+  "noUnusedColorsHint": "All 20 colors are in use"
 }

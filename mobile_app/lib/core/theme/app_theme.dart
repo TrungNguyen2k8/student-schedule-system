@@ -19,6 +19,18 @@ class AppTheme {
     Color(0xFF6366F1), // Indigo
     Color(0xFF14B8A6), // Teal
     Color(0xFF84CC16), // Lime
+    Color(0xFF0EA5E9), // Sky
+    Color(0xFF22C55E), // Green
+    Color(0xFFA855F7), // Purple
+    Color(0xFFEAB308), // Yellow
+    Color(0xFF1D4ED8), // Deep Blue
+    Color(0xFF059669), // Deep Emerald
+    Color(0xFF0891B2), // Deep Cyan
+    Color(0xFF4F46E5), // Deep Indigo
+    Color(0xFF65A30D), // Deep Lime
+    Color(0xFF7C3AED), // Deep Violet
+    Color(0xFFCA8A04), // Deep Amber
+    Color(0xFF475569), // Slate
   ];
 
   static ThemeData get lightTheme {
@@ -87,6 +99,19 @@ class AppTheme {
         ),
       ),
     );
+  }
+
+  static final RegExp _hex6Regex = RegExp(r'^[0-9A-F]{6}$');
+
+  static String normalizeHex(String hex) {
+    var cleaned = hex.replaceAll('#', '').trim().toUpperCase();
+    if (cleaned.length == 8) {
+      cleaned = cleaned.substring(2);
+    }
+    if (cleaned.length == 6 && _hex6Regex.hasMatch(cleaned)) {
+      return '#$cleaned';
+    }
+    return '#2563EB';
   }
 
   static Color parseHexColor(String hex) {

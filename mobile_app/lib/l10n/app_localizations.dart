@@ -305,7 +305,7 @@ abstract class AppLocalizations {
   /// No description provided for @groupSection.
   ///
   /// In en, this message translates to:
-  /// **'Group / Section'**
+  /// **'Group'**
   String get groupSection;
 
   /// No description provided for @instructor.
@@ -925,6 +925,66 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Password changed successfully.'**
   String get passwordChangedSuccess;
+
+  /// No description provided for @edit.
+  ///
+  /// In en, this message translates to:
+  /// **'Edit'**
+  String get edit;
+
+  /// No description provided for @editSubjectTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Edit Subject'**
+  String get editSubjectTitle;
+
+  /// No description provided for @editAppliesAllSessions.
+  ///
+  /// In en, this message translates to:
+  /// **'Applies to all sessions of this subject'**
+  String get editAppliesAllSessions;
+
+  /// No description provided for @alarmEscalationDelay.
+  ///
+  /// In en, this message translates to:
+  /// **'Alarm if ignored after'**
+  String get alarmEscalationDelay;
+
+  /// No description provided for @minutesShort.
+  ///
+  /// In en, this message translates to:
+  /// **'{minutes} min'**
+  String minutesShort(int minutes);
+
+  /// No description provided for @customMinutesLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Custom (min)'**
+  String get customMinutesLabel;
+
+  /// No description provided for @invalidMinutesRange.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter 1 to 120 minutes'**
+  String get invalidMinutesRange;
+
+  /// No description provided for @reminderSummaryOn.
+  ///
+  /// In en, this message translates to:
+  /// **'On • {leadMinutes} min before (alarm after {escalationMinutes} min)'**
+  String reminderSummaryOn(int leadMinutes, int escalationMinutes);
+
+  /// No description provided for @reminderSummaryOff.
+  ///
+  /// In en, this message translates to:
+  /// **'Off'**
+  String get reminderSummaryOff;
+
+  /// No description provided for @noUnusedColorsHint.
+  ///
+  /// In en, this message translates to:
+  /// **'All 20 colors are in use'**
+  String get noUnusedColorsHint;
 }
 
 class _AppLocalizationsDelegate

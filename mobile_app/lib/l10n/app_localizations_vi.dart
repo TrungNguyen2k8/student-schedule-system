@@ -116,7 +116,7 @@ class AppLocalizationsVi extends AppLocalizations {
   String get campus => 'Cơ Sở';
 
   @override
-  String get groupSection => 'Nhóm / Tổ';
+  String get groupSection => 'Nhóm';
 
   @override
   String get instructor => 'Giảng Viên';
@@ -446,4 +446,38 @@ class AppLocalizationsVi extends AppLocalizations {
 
   @override
   String get passwordChangedSuccess => 'Đổi mật khẩu thành công.';
+
+  @override
+  String get edit => 'Chỉnh sửa';
+
+  @override
+  String get editSubjectTitle => 'Chỉnh sửa môn học';
+
+  @override
+  String get editAppliesAllSessions => 'Áp dụng cho toàn bộ lịch của môn này';
+
+  @override
+  String get alarmEscalationDelay => 'Tự đổ chuông nếu không để ý sau';
+
+  @override
+  String minutesShort(int minutes) {
+    return '$minutes phút';
+  }
+
+  @override
+  String get customMinutesLabel => 'Tùy chỉnh (phút)';
+
+  @override
+  String get invalidMinutesRange => 'Nhập từ 1 đến 120 phút';
+
+  @override
+  String reminderSummaryOn(int leadMinutes, int escalationMinutes) {
+    return 'Bật • Trước $leadMinutes phút (chuông sau $escalationMinutes phút)';
+  }
+
+  @override
+  String get reminderSummaryOff => 'Tắt';
+
+  @override
+  String get noUnusedColorsHint => 'Cả 20 màu đều đang được dùng';
 }

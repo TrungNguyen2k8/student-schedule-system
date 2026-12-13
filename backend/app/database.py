@@ -53,6 +53,18 @@ def migrate_sqlite_schema(db_engine: Engine) -> None:
                 conn.execute(
                     text("ALTER TABLE schedules ADD COLUMN exact_date VARCHAR(10)")
                 )
+            if "instructor_email" not in schedule_cols:
+                conn.execute(
+                    text(
+                        "ALTER TABLE schedules ADD COLUMN instructor_email VARCHAR(255) NOT NULL DEFAULT ''"
+                    )
+                )
+            if "reminder_escalation_minutes" not in schedule_cols:
+                conn.execute(
+                    text(
+                        "ALTER TABLE schedules ADD COLUMN reminder_escalation_minutes INTEGER NOT NULL DEFAULT 10"
+                    )
+                )
 
         user_cols = {
             row[1]
