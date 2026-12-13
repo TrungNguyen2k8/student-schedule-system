@@ -6,10 +6,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:provider/provider.dart';
-import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:student_schedule_app/app.dart';
 import 'package:student_schedule_app/data/local/local_db.dart';
 import 'package:student_schedule_app/data/local/secure_auth_store.dart';
+import 'package:student_schedule_app/data/models/reminder_pref.dart';
 import 'package:student_schedule_app/data/models/schedule_item.dart';
 import 'package:student_schedule_app/data/models/user_session.dart';
 import 'package:student_schedule_app/data/remote/api_client.dart';
@@ -23,6 +23,60 @@ import 'package:student_schedule_app/services/mybk_local_sync_service.dart';
 import 'package:student_schedule_app/services/server_config_service.dart';
 import 'package:student_schedule_app/services/sync_service.dart';
 import 'package:student_schedule_app/services/update_service.dart';
+
+class _InMemoryLocalDb extends LocalDb {
+  final List<ScheduleItem> _items = [];
+  final Map<String, SubjectReminderPref> _prefs = {};
+
+  @override
+  Future<List<ScheduleItem>> getSchedules(
+    String userEmail, {
+    bool includeDeleted = false,
+  }) async {
+    return List<ScheduleItem>.from(_items);
+  }
+
+  @override
+  Future<Map<String, SubjectReminderPref>> getReminderPrefs(
+    String userEmail,
+  ) async {
+    return Map<String, SubjectReminderPref>.from(_prefs);
+  }
+
+  @override
+  Future<int> getScheduleVersion(String userEmail) async => 1;
+
+  @override
+  Future<int> getServerScheduleVersion(String userEmail) async => 1;
+
+  @override
+  Future<void> setScheduleVersion(
+    String userEmail,
+    int version, {
+    DateTime? lastSyncAt,
+  }) async {}
+
+  @override
+  Future<void> setServerScheduleVersion(
+    String userEmail,
+    int version, {
+    DateTime? lastSyncAt,
+  }) async {}
+
+  @override
+  Future<List<ScheduleItem>> getDirtySchedules(String userEmail) async =>
+      const [];
+
+  @override
+  Future<void> replaceServerSchedulesPreservingPrefs(
+    String userEmail,
+    List<ScheduleItem> serverSchedules, {
+    bool preserveLocalMyBk = false,
+  }) async {}
+
+  @override
+  Future<void> close() async {}
+}
 
 class _InMemoryAuthStore extends SecureAuthStore {
   StoredCredentials? _creds;
@@ -118,16 +172,15 @@ class _TestAlarmService extends AlarmService {
   }) async {}
 }
 
-class _InMemoryMyBkSyncService extends MyBkLocalSyncService {
+class _ControlledMyBkSyncService extends MyBkLocalSyncService {
   final StoredHcmutCredentials? creds;
-  final int delayMs;
+  Completer<MyBkLocalSyncOutcome>? activeCompleter;
   int syncCalls = 0;
 
-  _InMemoryMyBkSyncService({
+  _ControlledMyBkSyncService({
     required super.localDb,
     required super.authStore,
     this.creds,
-    this.delayMs = 0,
   });
 
   @override
@@ -136,25 +189,24 @@ class _InMemoryMyBkSyncService extends MyBkLocalSyncService {
   ) async => creds;
 
   @override
-  Future<MyBkLocalSyncOutcome> syncForUser(String userEmail) async {
+  Future<MyBkLocalSyncOutcome> syncForUser(String userEmail) {
     syncCalls += 1;
-    if (delayMs > 0) {
-      await Future<void>.delayed(Duration(milliseconds: delayMs));
+    final completer = activeCompleter;
+    if (completer != null && !completer.isCompleted) {
+      return completer.future;
     }
-    return const MyBkLocalSyncOutcome(
-      synced: true,
-      changed: false,
-      coursesCount: 0,
-      examsCount: 0,
+    return Future.value(
+      const MyBkLocalSyncOutcome(
+        synced: true,
+        changed: false,
+        coursesCount: 0,
+        examsCount: 0,
+      ),
     );
   }
 }
 
 void main() {
-  setUpAll(() {
-    sqfliteFfiInit();
-  });
-
   group('Fast offline startup & AuthService', () {
     test('tryAutoLogin returns noCredentials immediately without calling server config or API', () async {
       var configCalled = 0;
@@ -205,10 +257,7 @@ void main() {
           user: cachedUser,
         );
 
-        final localDb = LocalDb(
-          databaseFactoryOverride: databaseFactoryFfi,
-          dbPathOverride: inMemoryDatabasePath,
-        );
+        final localDb = _InMemoryLocalDb();
         final authService = _DelayedAutoLoginAuthService(
           authStore: store,
           apiClient: ApiClient(
@@ -270,8 +319,6 @@ void main() {
 
         expect(find.byType(HomeScreen), findsOneWidget);
         expect(provider.isOffline, isFalse);
-
-        await localDb.close();
       },
     );
 
@@ -289,10 +336,7 @@ void main() {
           scheduleVersion: 1,
           isOffline: true,
         );
-        final localDb = LocalDb(
-          databaseFactoryOverride: databaseFactoryFfi,
-          dbPathOverride: inMemoryDatabasePath,
-        );
+        final localDb = _InMemoryLocalDb();
         final authService = _DelayedAutoLoginAuthService(
           authStore: store,
           apiClient: ApiClient(),
@@ -343,8 +387,6 @@ void main() {
           ),
           findsOneWidget,
         );
-
-        await localDb.close();
       },
     );
   });
@@ -354,11 +396,8 @@ void main() {
       'HomeScreen has no RefreshIndicator or CircularProgressIndicator, ignores horizontal swipe, and uses LinearProgressIndicator on vertical pull',
       (tester) async {
         final store = _InMemoryAuthStore();
-        final localDb = LocalDb(
-          databaseFactoryOverride: databaseFactoryFfi,
-          dbPathOverride: inMemoryDatabasePath,
-        );
-        final mybkSync = _InMemoryMyBkSyncService(
+        final localDb = _InMemoryLocalDb();
+        final mybkSync = _ControlledMyBkSyncService(
           localDb: localDb,
           authStore: store,
           creds: const StoredHcmutCredentials(
@@ -366,7 +405,6 @@ void main() {
             password: 'secret',
             semester: '20261',
           ),
-          delayMs: 120,
         );
         final provider = ScheduleProvider(
           localDb: localDb,
@@ -377,22 +415,19 @@ void main() {
           enableClockTimer: false,
         );
 
-        await tester.runAsync(() async {
-          await provider.initializeForSession(
-            const UserSession(
-              id: 1,
-              email: 'student@hcmut.edu.vn',
-              username: 'student',
-              role: 'student',
-              token: 'tok',
-              hasHcmutLinked: true,
-              scheduleVersion: 1,
-              isOffline: false,
-            ),
-            syncOnline: false,
-          );
-          await Future<void>.delayed(const Duration(milliseconds: 160));
-        });
+        await provider.initializeForSession(
+          const UserSession(
+            id: 1,
+            email: 'student@hcmut.edu.vn',
+            username: 'student',
+            role: 'student',
+            token: 'tok',
+            hasHcmutLinked: true,
+            scheduleVersion: 1,
+            isOffline: false,
+          ),
+          syncOnline: false,
+        );
 
         await tester.pumpWidget(
           ChangeNotifierProvider<ScheduleProvider>.value(
@@ -422,29 +457,35 @@ void main() {
         expect(find.byType(CircularProgressIndicator), findsNothing);
 
         // Vertical downward fling triggers pull-to-refresh and shows LinearProgressIndicator only.
+        final pullCompleter = Completer<MyBkLocalSyncOutcome>();
+        mybkSync.activeCompleter = pullCompleter;
+
         await tester.fling(
           find.byKey(const Key('day_week_page_view')),
           const Offset(0, 400),
           1000,
         );
         await tester.pump();
-        await tester.pump(const Duration(milliseconds: 30));
+        await tester.pump(const Duration(milliseconds: 50));
 
         expect(find.byKey(const Key('home_loading_bar')), findsOneWidget);
         expect(find.byType(LinearProgressIndicator), findsOneWidget);
         expect(find.byType(CircularProgressIndicator), findsNothing);
         expect(find.byType(RefreshIndicator), findsNothing);
 
-        await tester.runAsync(
-          () => Future<void>.delayed(const Duration(milliseconds: 180)),
+        pullCompleter.complete(
+          const MyBkLocalSyncOutcome(
+            synced: true,
+            changed: false,
+            coursesCount: 0,
+            examsCount: 0,
+          ),
         );
         await tester.pumpAndSettle();
 
         expect(mybkSync.syncCalls, greaterThan(initialCalls));
         expect(find.text('Schedule synchronized'), findsOneWidget);
         expect(find.byType(CircularProgressIndicator), findsNothing);
-
-        await localDb.close();
       },
     );
   });
