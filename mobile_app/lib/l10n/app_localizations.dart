@@ -101,7 +101,7 @@ abstract class AppLocalizations {
   /// No description provided for @appTitle.
   ///
   /// In en, this message translates to:
-  /// **'Student Schedule'**
+  /// **'BK Cal'**
   String get appTitle;
 
   /// No description provided for @weekLabel.
@@ -725,7 +725,7 @@ abstract class AppLocalizations {
   /// No description provided for @allowUnknownSourcesHint.
   ///
   /// In en, this message translates to:
-  /// **'Enable \"Allow from this source\" in Android Settings, then return to Student Schedule to complete the update.'**
+  /// **'Enable \"Allow from this source\" in Android Settings, then return to BK Cal to complete the update.'**
   String get allowUnknownSourcesHint;
 
   /// No description provided for @cancelDownload.
@@ -845,7 +845,7 @@ abstract class AppLocalizations {
   /// No description provided for @firstLaunchPermMessage.
   ///
   /// In en, this message translates to:
-  /// **'Allow notifications and exact alarms so Student Schedule can remind you before classes and exams, even when offline or locked.'**
+  /// **'Allow notifications and exact alarms so BK Cal can remind you before classes and exams, even when offline or locked.'**
   String get firstLaunchPermMessage;
 
   /// No description provided for @refreshStatus.

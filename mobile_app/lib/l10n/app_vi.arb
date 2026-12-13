@@ -1,6 +1,6 @@
 {
   "@@locale": "vi",
-  "appTitle": "Lịch Học Sinh Viên",
+  "appTitle": "BK Cal",
   "weekLabel": "Tuần",
   "weekWeekday": "Tuần {week}, {weekday}",
   "weekdayMon": "Thứ Hai",

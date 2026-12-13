@@ -1,6 +1,6 @@
 {
   "@@locale": "en",
-  "appTitle": "Student Schedule",
+  "appTitle": "BK Cal",
   "weekLabel": "Week",
   "weekWeekday": "Week {week}, {weekday}",
   "@weekWeekday": {
@@ -145,7 +145,7 @@
   "updateReadyTitle": "Update Ready to Install",
   "updateErrorTitle": "Update Error",
   "defaultReleaseNotes": "Includes the latest improvements and bug fixes.",
-  "allowUnknownSourcesHint": "Enable \"Allow from this source\" in Android Settings, then return to Student Schedule to complete the update.",
+  "allowUnknownSourcesHint": "Enable \"Allow from this source\" in Android Settings, then return to BK Cal to complete the update.",
   "cancelDownload": "Cancel Download",
   "later": "Later",
   "updateNow": "Update Now",
@@ -165,7 +165,7 @@
   "permStatusGranted": "Granted",
   "permStatusMissing": "Not granted",
   "firstLaunchPermTitle": "Enable Alarm & Notification Permissions",
-  "firstLaunchPermMessage": "Allow notifications and exact alarms so Student Schedule can remind you before classes and exams, even when offline or locked.",
+  "firstLaunchPermMessage": "Allow notifications and exact alarms so BK Cal can remind you before classes and exams, even when offline or locked.",
   "refreshStatus": "Refresh Status",
   "logoutConfirmMessage": "Are you sure you want to log out?",
   "logoutOfflineTitle": "Cannot Log Out",

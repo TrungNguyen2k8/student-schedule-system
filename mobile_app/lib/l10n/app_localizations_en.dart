@@ -10,7 +10,7 @@ class AppLocalizationsEn extends AppLocalizations {
   AppLocalizationsEn([String locale = 'en']) : super(locale);
 
   @override
-  String get appTitle => 'Student Schedule';
+  String get appTitle => 'BK Cal';
 
   @override
   String get weekLabel => 'Week';
@@ -344,7 +344,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get allowUnknownSourcesHint =>
-      'Enable \"Allow from this source\" in Android Settings, then return to Student Schedule to complete the update.';
+      'Enable \"Allow from this source\" in Android Settings, then return to BK Cal to complete the update.';
 
   @override
   String get cancelDownload => 'Cancel Download';
@@ -405,7 +405,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get firstLaunchPermMessage =>
-      'Allow notifications and exact alarms so Student Schedule can remind you before classes and exams, even when offline or locked.';
+      'Allow notifications and exact alarms so BK Cal can remind you before classes and exams, even when offline or locked.';
 
   @override
   String get refreshStatus => 'Refresh Status';
