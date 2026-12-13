@@ -392,6 +392,7 @@ void main() {
             ],
           }),
           200,
+          headers: {'content-type': 'application/json; charset=utf-8'},
         );
       });
 
@@ -407,7 +408,7 @@ void main() {
         preserveLocalMyBk: true,
       );
 
-      expect(outcome.syncedOnline, isTrue);
+      expect(outcome.syncedOnline, isTrue, reason: outcome.error);
       expect(outcome.changed, isTrue);
       expect(outcome.scheduleVersion, 4);
 
