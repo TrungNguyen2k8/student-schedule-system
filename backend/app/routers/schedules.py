@@ -9,7 +9,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
 from app.database import get_db
-from app.models import Schedule, User
+from app.models import DemoSchedule, Schedule, User
 from app.schemas import (
     DeleteScheduleResponse,
     ScheduleCreate,
@@ -42,14 +42,27 @@ def _get_user_schedule(db: Session, user_id: int, schedule_id: str) -> Schedule:
     return schedule
 
 
-def _list_active_schedules(db: Session, user_id: int) -> list[ScheduleOut]:
+def _list_active_schedules(db: Session, user: User) -> list[ScheduleOut]:
     rows = (
         db.query(Schedule)
-        .filter(Schedule.user_id == user_id, Schedule.is_deleted.is_(False))
+        .filter(Schedule.user_id == user.id, Schedule.is_deleted.is_(False))
         .order_by(Schedule.iso_weekday, Schedule.start_time, Schedule.subject_name)
         .all()
     )
-    return [ScheduleOut.model_validate(row) for row in rows]
+    items = [ScheduleOut.model_validate(row) for row in rows]
+    if user.role == "admin" and user.demo_enabled:
+        demo_rows = (
+            db.query(DemoSchedule)
+            .filter(DemoSchedule.user_id == user.id)
+            .order_by(
+                DemoSchedule.iso_weekday,
+                DemoSchedule.start_time,
+                DemoSchedule.subject_name,
+            )
+            .all()
+        )
+        items.extend(ScheduleOut.model_validate(row) for row in demo_rows)
+    return items
 
 
 EXAM_COLOR_HEX = "#D32F2F"
@@ -103,7 +116,7 @@ def list_schedules(
     """Return all non-deleted schedule entries and the user's schedule_version."""
     return ScheduleListResponse(
         schedule_version=current_user.schedule_version,
-        schedules=_list_active_schedules(db, current_user.id),
+        schedules=_list_active_schedules(db, current_user),
     )
 
 
@@ -191,6 +204,10 @@ def sync_schedules(
     dirty_applied = False
 
     for change in payload.dirty_changes:
+        if change.id.startswith("demo-") or (
+            change.data is not None and change.data.get("source") == "demo"
+        ):
+            continue
         existing = (
             db.query(Schedule)
             .filter(Schedule.id == change.id, Schedule.user_id == current_user.id)
@@ -240,7 +257,7 @@ def sync_schedules(
         or mybk_changed
         or payload.client_schedule_version < current_user.schedule_version
     )
-    schedules = _list_active_schedules(db, current_user.id) if changed else None
+    schedules = _list_active_schedules(db, current_user) if changed else None
 
     return SyncResponse(
         schedule_version=current_user.schedule_version,

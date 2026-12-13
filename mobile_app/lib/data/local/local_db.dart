@@ -25,7 +25,7 @@ class LocalDb {
     _db = await factory.openDatabase(
       path,
       options: OpenDatabaseOptions(
-        version: 2,
+        version: 3,
         onCreate: _onCreate,
         onUpgrade: _onUpgrade,
       ),
@@ -85,6 +85,7 @@ class LocalDb {
       CREATE TABLE sync_meta (
         user_email TEXT PRIMARY KEY,
         schedule_version INTEGER NOT NULL DEFAULT 0,
+        server_schedule_version INTEGER NOT NULL DEFAULT 0,
         last_sync_at TEXT
       )
     ''');
@@ -107,6 +108,17 @@ class LocalDb {
       if (!cols.contains('exact_date')) {
         await db.execute(
           'ALTER TABLE local_schedules ADD COLUMN exact_date TEXT',
+        );
+      }
+    }
+    if (oldVersion < 3) {
+      final metaColsInfo = await db.rawQuery('PRAGMA table_info(sync_meta)');
+      final metaCols = metaColsInfo
+          .map((r) => (r['name'] ?? '').toString())
+          .toSet();
+      if (!metaCols.contains('server_schedule_version')) {
+        await db.execute(
+          'ALTER TABLE sync_meta ADD COLUMN server_schedule_version INTEGER NOT NULL DEFAULT 0',
         );
       }
     }
@@ -201,12 +213,19 @@ class LocalDb {
 
   Future<void> replaceServerSchedulesPreservingPrefs(
     String userEmail,
-    List<ScheduleItem> serverSchedules,
-  ) async {
+    List<ScheduleItem> serverSchedules, {
+    bool preserveLocalMyBk = false,
+  }) async {
+    final deleteWhere = preserveLocalMyBk
+        ? "user_email = ? AND source != 'mybk'"
+        : 'user_email = ?';
+    final filteredSchedules = preserveLocalMyBk
+        ? serverSchedules.where((s) => s.source != 'mybk').toList()
+        : serverSchedules;
     await _replaceSchedulesWithWhere(
       userEmail: userEmail,
-      schedules: serverSchedules,
-      deleteWhere: 'user_email = ?',
+      schedules: filteredSchedules,
+      deleteWhere: deleteWhere,
     );
   }
 
@@ -247,10 +266,14 @@ class LocalDb {
       );
 
       for (final item in schedules) {
-        final pref = prefs[item.subjectKey];
+        final effectiveSource = forceSource ?? item.source;
+        final isDemoItem = effectiveSource == 'demo';
+        final pref = isDemoItem ? null : prefs[item.subjectKey];
         final merged = item.copyWith(
-          source: forceSource ?? item.source,
-          reminderEnabled: pref?.enabled ?? item.reminderEnabled,
+          source: effectiveSource,
+          reminderEnabled: isDemoItem
+              ? false
+              : (pref?.enabled ?? item.reminderEnabled),
           reminderLeadMinutes: pref?.leadMinutes ?? item.reminderLeadMinutes,
           dirty: false,
         );
@@ -261,7 +284,7 @@ class LocalDb {
           conflictAlgorithm: ConflictAlgorithm.replace,
         );
 
-        if (pref == null) {
+        if (!isDemoItem && pref == null) {
           await txn.insert(
             'subject_reminder_prefs',
             SubjectReminderPref(
@@ -299,6 +322,7 @@ class LocalDb {
     String userEmail,
     SubjectReminderPref pref,
   ) async {
+    if (pref.subjectKey.startsWith('DEMO::')) return;
     final db = await database;
     final norm = _normEmail(userEmail);
     await db.insert(
@@ -310,6 +334,7 @@ class LocalDb {
     // Reflect pref onto matching local schedule rows
     final schedules = await getSchedules(norm, includeDeleted: false);
     for (final item in schedules) {
+      if (item.isDemo) continue;
       if (item.subjectKey == pref.subjectKey) {
         await db.update(
           'local_schedules',
@@ -344,13 +369,80 @@ class LocalDb {
     int version, {
     DateTime? lastSyncAt,
   }) async {
+    await _upsertSyncMeta(
+      userEmail,
+      scheduleVersion: version,
+      lastSyncAt: lastSyncAt,
+    );
+  }
+
+  Future<int> getServerScheduleVersion(String userEmail) async {
     final db = await database;
     final norm = _normEmail(userEmail);
-    await db.insert('sync_meta', {
-      'user_email': norm,
-      'schedule_version': version,
-      'last_sync_at': lastSyncAt?.toIso8601String(),
-    }, conflictAlgorithm: ConflictAlgorithm.replace);
+    final rows = await db.query(
+      'sync_meta',
+      where: 'user_email = ?',
+      whereArgs: [norm],
+      limit: 1,
+    );
+    if (rows.isEmpty) return 0;
+    return (rows.first['server_schedule_version'] as int?) ?? 0;
+  }
+
+  Future<void> setServerScheduleVersion(
+    String userEmail,
+    int version, {
+    DateTime? lastSyncAt,
+  }) async {
+    await _upsertSyncMeta(
+      userEmail,
+      serverScheduleVersion: version,
+      lastSyncAt: lastSyncAt,
+    );
+  }
+
+  Future<void> _upsertSyncMeta(
+    String userEmail, {
+    int? scheduleVersion,
+    int? serverScheduleVersion,
+    DateTime? lastSyncAt,
+  }) async {
+    final db = await database;
+    final norm = _normEmail(userEmail);
+    final existing = await db.query(
+      'sync_meta',
+      where: 'user_email = ?',
+      whereArgs: [norm],
+      limit: 1,
+    );
+    if (existing.isEmpty) {
+      await db.insert('sync_meta', {
+        'user_email': norm,
+        'schedule_version': scheduleVersion ?? 0,
+        'server_schedule_version': serverScheduleVersion ?? 0,
+        'last_sync_at': lastSyncAt?.toIso8601String(),
+      });
+      return;
+    }
+
+    final updates = <String, Object?>{};
+    if (scheduleVersion != null) {
+      updates['schedule_version'] = scheduleVersion;
+    }
+    if (serverScheduleVersion != null) {
+      updates['server_schedule_version'] = serverScheduleVersion;
+    }
+    if (lastSyncAt != null) {
+      updates['last_sync_at'] = lastSyncAt.toIso8601String();
+    }
+    if (updates.isNotEmpty) {
+      await db.update(
+        'sync_meta',
+        updates,
+        where: 'user_email = ?',
+        whereArgs: [norm],
+      );
+    }
   }
 
   Future<void> close() async {

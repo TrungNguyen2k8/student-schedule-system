@@ -13,12 +13,15 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, Uplo
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 from openpyxl import Workbook, load_workbook
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.database import get_db
-from app.models import Schedule, UniqueLoginEmail, User
-from app.scraper.parser import parse_weekday_to_iso
+from app.models import DemoSchedule, Schedule, UniqueLoginEmail, User
+from app.schemas import ScheduleOut
+from app.scraper.demo_excel_parser import build_demo_template_xlsx, parse_demo_excel
+from app.scraper.parser import EXAM_COLOR_HEX, parse_weekday_to_iso, subject_color_hex
 from app.security import (
     create_access_token,
     decode_access_token,
@@ -121,6 +124,90 @@ def _require_admin_api(request: Request, db: Session = Depends(get_db)) -> User:
     return user
 
 
+def _default_demo_semester() -> str:
+    today = datetime.date.today()
+    year, month = today.year, today.month
+    if month >= 11:
+        return f"{year}2"
+    if 1 <= month <= 5:
+        return f"{year - 1}2"
+    if 6 <= month <= 7:
+        return f"{year - 1}3"
+    return f"{year}1"
+
+
+class DemoEntryIn(BaseModel):
+    """Validated demo schedule entry submitted from preview confirmation."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    semester: str = ""
+    course_code: str = ""
+    subject_name: str = Field(..., min_length=1, max_length=255)
+    room: str = ""
+    campus: str = ""
+    group_section: str = ""
+    instructor: str = ""
+    credits: float = 0.0
+    iso_weekday: int = Field(..., ge=1, le=7)
+    period_range: str = ""
+    start_time: str
+    end_time: str
+    specific_weeks: list[int] = Field(default_factory=list)
+    color_hex: str = "#3B82F6"
+
+    @field_validator("start_time", "end_time")
+    @classmethod
+    def _validate_hhmm(cls, value: str) -> str:
+        normalized = _normalize_hhmm(value)
+        if normalized is None:
+            raise ValueError("Time must be in HH:MM format")
+        return normalized
+
+    @field_validator("specific_weeks")
+    @classmethod
+    def _validate_weeks(cls, value: list[int]) -> list[int]:
+        return sorted({int(w) for w in value if 1 <= int(w) <= 53})
+
+
+class DemoConfirmIn(BaseModel):
+    """Payload to persist and activate a previewed demo timetable."""
+
+    semester: str = ""
+    filename: str = ""
+    entries: list[DemoEntryIn]
+
+
+class DemoToggleIn(BaseModel):
+    """Payload to enable or disable the saved demo timetable."""
+
+    enabled: bool
+
+
+def _serialize_demo_state(db: Session, admin_user: User) -> dict[str, Any]:
+    rows = (
+        db.query(DemoSchedule)
+        .filter(DemoSchedule.user_id == admin_user.id)
+        .order_by(
+            DemoSchedule.iso_weekday,
+            DemoSchedule.start_time,
+            DemoSchedule.subject_name,
+        )
+        .all()
+    )
+    entries = [ScheduleOut.model_validate(row).model_dump(mode="json") for row in rows]
+    weeks = sorted({w for row in rows for w in row.specific_weeks})
+    return {
+        "demo_enabled": bool(admin_user.demo_enabled),
+        "semester": admin_user.demo_semester,
+        "filename": admin_user.demo_filename,
+        "schedule_version": admin_user.schedule_version,
+        "entries_count": len(entries),
+        "weeks": weeks,
+        "entries": entries,
+    }
+
+
 def _build_dashboard_context(
     request: Request,
     db: Session,
@@ -145,11 +232,25 @@ def _build_dashboard_context(
         {"user": u, "schedule_count": count_by_user.get(u.id, 0)}
         for u in all_users
     ]
+    default_semester = _default_demo_semester()
+    demo_entries_count = (
+        db.query(func.count(DemoSchedule.id))
+        .filter(DemoSchedule.user_id == admin_user.id)
+        .scalar()
+        or 0
+    )
     return {
         "request": request,
         "admin_user": admin_user,
         "unique_emails": unique_emails,
         "users": users_data,
+        "total_users": len(all_users),
+        "unique_emails_count": len(unique_emails),
+        "demo_enabled": bool(admin_user.demo_enabled),
+        "demo_semester": admin_user.demo_semester or default_semester,
+        "demo_filename": admin_user.demo_filename,
+        "demo_entries_count": demo_entries_count,
+        "default_demo_semester": default_semester,
         "imported_count": imported_count,
         "import_errors": import_errors or [],
     }
@@ -473,3 +574,177 @@ async def admin_import_schedules(
         import_errors=import_errors,
     )
     return templates.TemplateResponse(request=request, name="dashboard.html", context=context)
+
+
+@router.get("/demo/template.xlsx")
+def download_demo_template_xlsx(_admin: User = Depends(_require_admin_api)):
+    """Download an example .xlsx file matching the unofficial demo timetable format."""
+    return Response(
+        content=build_demo_template_xlsx(),
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={
+            "Content-Disposition": 'attachment; filename="demo_schedule_template.xlsx"'
+        },
+    )
+
+
+@router.get("/demo/state")
+def get_demo_state(
+    admin_user: User = Depends(_require_admin_api),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Return the admin's saved demo timetable status and entries."""
+    return _serialize_demo_state(db, admin_user)
+
+
+@router.post("/demo/preview")
+async def preview_demo_excel(
+    file: UploadFile = File(...),
+    semester: str = Form(""),
+    admin_user: User = Depends(_require_admin_api),
+) -> dict[str, Any]:
+    """Parse an uploaded .xlsx demo timetable without writing to the database."""
+    filename = (file.filename or "").strip()
+    if not filename.lower().endswith(".xlsx"):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Please upload an .xlsx Excel file.",
+        )
+
+    raw_bytes = await file.read()
+    effective_semester = (
+        semester.strip() or admin_user.demo_semester or _default_demo_semester()
+    )
+
+    try:
+        parsed = parse_demo_excel(raw_bytes, effective_semester)
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(exc),
+        ) from exc
+
+    if not parsed["entries"]:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="No valid schedule entries were found in the uploaded workbook.",
+        )
+
+    return {
+        "filename": filename,
+        "semester": parsed["semester"],
+        "entries_count": len(parsed["entries"]),
+        "raw_row_count": parsed["raw_row_count"],
+        "weeks": parsed["weeks"],
+        "warnings": parsed["warnings"],
+        "entries": parsed["entries"],
+    }
+
+
+@router.post("/demo/confirm")
+def confirm_demo_schedule(
+    payload: DemoConfirmIn,
+    admin_user: User = Depends(_require_admin_api),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Persist previewed demo entries for the admin and enable demo timetable."""
+    if not payload.entries:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Cannot save an empty demo timetable.",
+        )
+
+    effective_semester = (
+        payload.semester.strip()
+        or admin_user.demo_semester
+        or _default_demo_semester()
+    )
+    effective_filename = payload.filename.strip() or "demo_schedule.xlsx"
+
+    db.query(DemoSchedule).filter(DemoSchedule.user_id == admin_user.id).delete(
+        synchronize_session=False
+    )
+
+    assigned_colors: dict[str, str] = {}
+    for entry in payload.entries:
+        raw_color = (entry.color_hex or "").strip()
+        if not raw_color or raw_color.upper() == EXAM_COLOR_HEX:
+            color_hex = subject_color_hex(
+                entry.course_code, entry.subject_name, assigned_colors
+            )
+        else:
+            color_hex = raw_color
+
+        db.add(
+            DemoSchedule(
+                user_id=admin_user.id,
+                semester=entry.semester.strip() or effective_semester,
+                course_code=entry.course_code.strip(),
+                subject_name=entry.subject_name.strip(),
+                room=entry.room.strip(),
+                campus=entry.campus.strip(),
+                group_section=entry.group_section.strip(),
+                instructor=entry.instructor.strip(),
+                credits=entry.credits,
+                iso_weekday=entry.iso_weekday,
+                period_range=entry.period_range.strip(),
+                start_time=entry.start_time,
+                end_time=entry.end_time,
+                specific_weeks_json=json.dumps(entry.specific_weeks),
+                color_hex=color_hex,
+            )
+        )
+
+    admin_user.demo_enabled = True
+    admin_user.demo_semester = effective_semester
+    admin_user.demo_filename = effective_filename
+    admin_user.schedule_version += 1
+
+    db.commit()
+    db.refresh(admin_user)
+    return _serialize_demo_state(db, admin_user)
+
+
+@router.post("/demo/toggle")
+def toggle_demo_schedule(
+    payload: DemoToggleIn,
+    admin_user: User = Depends(_require_admin_api),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Enable or disable the saved demo timetable for the admin user."""
+    if payload.enabled:
+        saved_count = (
+            db.query(func.count(DemoSchedule.id))
+            .filter(DemoSchedule.user_id == admin_user.id)
+            .scalar()
+            or 0
+        )
+        if saved_count == 0:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Cannot enable demo timetable: no saved demo entries.",
+            )
+
+    admin_user.demo_enabled = payload.enabled
+    admin_user.schedule_version += 1
+    db.commit()
+    db.refresh(admin_user)
+    return _serialize_demo_state(db, admin_user)
+
+
+@router.delete("/demo")
+def delete_demo_schedule(
+    admin_user: User = Depends(_require_admin_api),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Delete all saved demo timetable entries and disable demo mode."""
+    db.query(DemoSchedule).filter(DemoSchedule.user_id == admin_user.id).delete(
+        synchronize_session=False
+    )
+    admin_user.demo_enabled = False
+    admin_user.demo_semester = None
+    admin_user.demo_filename = None
+    admin_user.schedule_version += 1
+    db.commit()
+    db.refresh(admin_user)
+    return _serialize_demo_state(db, admin_user)

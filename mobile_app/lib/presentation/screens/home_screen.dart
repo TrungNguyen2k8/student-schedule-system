@@ -86,7 +86,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       _updateService?.refreshInstallPermissionOnResume();
-      context.read<ScheduleProvider>().syncDirectlyWithMyBk();
+      context.read<ScheduleProvider>().refreshOnResume();
     }
   }
 
@@ -107,12 +107,22 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     final messenger = ScaffoldMessenger.of(context);
 
     if (provider.hasMyBkLocalSync) {
+      final serverSynced = await provider.syncWithServer(runMybkScrape: false);
+      if (!mounted) return;
       final creds = await provider.getLocalHcmutCredentials();
       if (!mounted) return;
       if (creds == null) {
         messenger
           ..hideCurrentSnackBar()
-          ..showSnackBar(SnackBar(content: Text(l10n.hcmutNotLinked)));
+          ..showSnackBar(
+            SnackBar(
+              content: Text(
+                (serverSynced && !provider.isOffline)
+                    ? l10n.syncSuccess
+                    : l10n.hcmutNotLinked,
+              ),
+            ),
+          );
         return;
       }
 

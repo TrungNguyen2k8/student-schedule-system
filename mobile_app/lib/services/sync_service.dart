@@ -64,8 +64,9 @@ class SyncService {
   Future<SyncOutcome> syncWithServer(
     String userEmail, {
     bool runMybkScrape = true,
+    bool preserveLocalMyBk = false,
   }) async {
-    final localVersion = await _localDb.getScheduleVersion(userEmail);
+    final localVersion = await _localDb.getServerScheduleVersion(userEmail);
     final beforeUrl = await _resolveServerUrl();
     final token = await _authStore.getToken();
 
@@ -81,7 +82,12 @@ class SyncService {
     }
 
     try {
-      final dirtyItems = await _localDb.getDirtySchedules(userEmail);
+      final allDirtyItems = await _localDb.getDirtySchedules(userEmail);
+      final dirtyItems = allDirtyItems.where((item) {
+        if (item.isDemo) return false;
+        if (preserveLocalMyBk && item.source == 'mybk') return false;
+        return true;
+      }).toList();
       final dirtyChanges = dirtyItems.map((item) {
         if (item.isDeleted) {
           return <String, dynamic>{'id': item.id, 'action': 'delete'};
@@ -122,6 +128,7 @@ class SyncService {
         await _localDb.replaceServerSchedulesPreservingPrefs(
           userEmail,
           response.schedules!,
+          preserveLocalMyBk: preserveLocalMyBk,
         );
       } else if (dirtyItems.isNotEmpty) {
         for (final item in dirtyItems) {
@@ -133,7 +140,7 @@ class SyncService {
         }
       }
 
-      await _localDb.setScheduleVersion(
+      await _localDb.setServerScheduleVersion(
         userEmail,
         response.scheduleVersion,
         lastSyncAt: response.lastSyncAt ?? DateTime.now(),

@@ -29,31 +29,50 @@ def configure_sqlite_pragmas(db_engine: Engine) -> None:
 
 
 def migrate_sqlite_schema(db_engine: Engine) -> None:
-    """Ensure newly added columns exist on pre-existing SQLite schedule tables."""
+    """Ensure newly added columns exist on pre-existing SQLite tables."""
     if db_engine.dialect.name != "sqlite":
         return
 
     with db_engine.begin() as conn:
-        cols = {
+        schedule_cols = {
             row[1]
             for row in conn.execute(text("PRAGMA table_info(schedules)")).fetchall()
         }
-        if not cols:
-            return
-        if "event_type" not in cols:
-            conn.execute(
-                text(
-                    "ALTER TABLE schedules ADD COLUMN event_type VARCHAR(20) NOT NULL DEFAULT 'class'"
+        if schedule_cols:
+            if "event_type" not in schedule_cols:
+                conn.execute(
+                    text(
+                        "ALTER TABLE schedules ADD COLUMN event_type VARCHAR(20) NOT NULL DEFAULT 'class'"
+                    )
                 )
-            )
-        if "exam_type" not in cols:
-            conn.execute(
-                text("ALTER TABLE schedules ADD COLUMN exam_type VARCHAR(20)")
-            )
-        if "exact_date" not in cols:
-            conn.execute(
-                text("ALTER TABLE schedules ADD COLUMN exact_date VARCHAR(10)")
-            )
+            if "exam_type" not in schedule_cols:
+                conn.execute(
+                    text("ALTER TABLE schedules ADD COLUMN exam_type VARCHAR(20)")
+                )
+            if "exact_date" not in schedule_cols:
+                conn.execute(
+                    text("ALTER TABLE schedules ADD COLUMN exact_date VARCHAR(10)")
+                )
+
+        user_cols = {
+            row[1]
+            for row in conn.execute(text("PRAGMA table_info(users)")).fetchall()
+        }
+        if user_cols:
+            if "demo_enabled" not in user_cols:
+                conn.execute(
+                    text(
+                        "ALTER TABLE users ADD COLUMN demo_enabled BOOLEAN NOT NULL DEFAULT 0"
+                    )
+                )
+            if "demo_semester" not in user_cols:
+                conn.execute(
+                    text("ALTER TABLE users ADD COLUMN demo_semester VARCHAR(20)")
+                )
+            if "demo_filename" not in user_cols:
+                conn.execute(
+                    text("ALTER TABLE users ADD COLUMN demo_filename VARCHAR(255)")
+                )
 
 
 def create_db_engine(database_url: str) -> Engine:

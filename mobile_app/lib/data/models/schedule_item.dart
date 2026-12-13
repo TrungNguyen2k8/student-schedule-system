@@ -5,7 +5,7 @@ import 'package:student_schedule_app/core/utils/iso_calendar.dart';
 
 class ScheduleItem {
   final String id;
-  final String source; // 'mybk' | 'manual' | 'admin_import'
+  final String source; // 'mybk' | 'manual' | 'admin_import' | 'demo'
   final String eventType; // 'class' | 'exam'
   final String? examType; // 'GK' | 'CK' | null
   final String? exactDate; // 'YYYY-MM-DD' | null
@@ -57,11 +57,15 @@ class ScheduleItem {
   });
 
   bool get isExam => eventType == 'exam';
+  bool get isDemo => source == 'demo';
 
   String get displayTitle {
     final badge = examType?.trim().toUpperCase();
     if (isExam && badge != null && badge.isNotEmpty) {
       return '[$badge] $subjectName';
+    }
+    if (isDemo) {
+      return '[Demo] $subjectName';
     }
     return subjectName;
   }
@@ -79,6 +83,9 @@ class ScheduleItem {
 
   String get subjectKey {
     final base = buildSubjectKey(courseCode, subjectName);
+    if (isDemo) {
+      return 'DEMO::$base';
+    }
     return isExam ? 'EXAM::$base' : base;
   }
 
@@ -226,6 +233,7 @@ class ScheduleItem {
         }
       }
     }
+    final source = (json['source'] ?? 'manual').toString();
     final eventType = (json['event_type'] ?? 'class').toString() == 'exam'
         ? 'exam'
         : 'class';
@@ -233,7 +241,7 @@ class ScheduleItem {
 
     return ScheduleItem(
       id: (json['id'] ?? '').toString(),
-      source: (json['source'] ?? 'manual').toString(),
+      source: source,
       eventType: eventType,
       examType: json['exam_type']?.toString(),
       exactDate: json['exact_date']?.toString(),
@@ -255,9 +263,12 @@ class ScheduleItem {
       endTime: (json['end_time'] ?? '08:00').toString(),
       specificWeeks: weeks,
       colorHex: eventType == 'exam' ? AppTheme.examColorHex : rawColor,
-      reminderEnabled: json['reminder_enabled'] == null
-          ? true
-          : (json['reminder_enabled'] == true || json['reminder_enabled'] == 1),
+      reminderEnabled: source == 'demo'
+          ? false
+          : (json['reminder_enabled'] == null
+                ? true
+                : (json['reminder_enabled'] == true ||
+                      json['reminder_enabled'] == 1)),
       reminderLeadMinutes: (json['reminder_lead_minutes'] is int)
           ? json['reminder_lead_minutes'] as int
           : int.tryParse((json['reminder_lead_minutes'] ?? '60').toString()) ??
@@ -394,6 +405,7 @@ class SessionInstance {
   String? get examType => schedule.examType;
   String? get exactDate => schedule.exactDate;
   bool get isExam => schedule.isExam;
+  bool get isDemo => schedule.isDemo;
   String get subjectName => schedule.subjectName;
   String get displayTitle => schedule.displayTitle;
   String get courseCode => schedule.courseCode;

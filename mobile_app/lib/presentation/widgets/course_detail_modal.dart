@@ -132,12 +132,16 @@ class CourseDetailModal extends StatelessWidget {
                 tooltip: l10n.close,
                 icon: const Icon(Icons.close),
               ),
-              TextButton.icon(
-                key: const Key('course_detail_delete'),
-                onPressed: () => _handleDelete(context),
-                icon: Icon(Icons.delete_outline, color: scheme.error),
-                label: Text(l10n.delete, style: TextStyle(color: scheme.error)),
-              ),
+              if (!liveItem.isDemo)
+                TextButton.icon(
+                  key: const Key('course_detail_delete'),
+                  onPressed: () => _handleDelete(context),
+                  icon: Icon(Icons.delete_outline, color: scheme.error),
+                  label: Text(
+                    l10n.delete,
+                    style: TextStyle(color: scheme.error),
+                  ),
+                ),
             ],
           ),
           const SizedBox(height: 4),
@@ -157,11 +161,40 @@ class CourseDetailModal extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      liveItem.displayTitle,
-                      style: theme.textTheme.titleLarge?.copyWith(
-                        fontWeight: FontWeight.bold,
-                      ),
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.center,
+                      children: [
+                        Expanded(
+                          child: Text(
+                            liveItem.displayTitle,
+                            style: theme.textTheme.titleLarge?.copyWith(
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                        ),
+                        if (liveItem.isDemo) ...[
+                          const SizedBox(width: 8),
+                          Container(
+                            key: const Key('course_detail_demo_badge'),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 3,
+                            ),
+                            decoration: BoxDecoration(
+                              color: scheme.secondaryContainer,
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(color: scheme.outlineVariant),
+                            ),
+                            child: Text(
+                              'Demo',
+                              style: theme.textTheme.labelSmall?.copyWith(
+                                color: scheme.onSecondaryContainer,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ],
                     ),
                     if (liveItem.courseCode.trim().isNotEmpty)
                       Text(
@@ -238,48 +271,50 @@ class CourseDetailModal extends StatelessWidget {
             label: l10n.weeksLabel,
             value: '${session.week} (${sortedWeeks.join(', ')})',
           ),
-          const Divider(height: 24),
-          SwitchListTile(
-            key: const Key('subject_reminder_switch'),
-            contentPadding: EdgeInsets.zero,
-            secondary: const Icon(Icons.alarm_outlined),
-            title: Text(l10n.alarmReminder),
-            value: pref.enabled,
-            onChanged: (enabled) {
-              provider.toggleSubjectReminder(
-                liveItem.subjectKey,
-                enabled,
-                pref.leadMinutes,
-              );
-            },
-          ),
-          if (pref.enabled) ...[
-            const SizedBox(height: 8),
-            Text(
-              l10n.alarmLeadTime,
-              style: theme.textTheme.labelLarge?.copyWith(
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-            const SizedBox(height: 8),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: leadOptions.map((minutes) {
-                final selected = pref.leadMinutes == minutes;
-                return ChoiceChip(
-                  label: Text(l10n.minutesBefore(minutes)),
-                  selected: selected,
-                  onSelected: (_) {
-                    provider.toggleSubjectReminder(
-                      liveItem.subjectKey,
-                      true,
-                      minutes,
-                    );
-                  },
+          if (!liveItem.isDemo) ...[
+            const Divider(height: 24),
+            SwitchListTile(
+              key: const Key('subject_reminder_switch'),
+              contentPadding: EdgeInsets.zero,
+              secondary: const Icon(Icons.alarm_outlined),
+              title: Text(l10n.alarmReminder),
+              value: pref.enabled,
+              onChanged: (enabled) {
+                provider.toggleSubjectReminder(
+                  liveItem.subjectKey,
+                  enabled,
+                  pref.leadMinutes,
                 );
-              }).toList(),
+              },
             ),
+            if (pref.enabled) ...[
+              const SizedBox(height: 8),
+              Text(
+                l10n.alarmLeadTime,
+                style: theme.textTheme.labelLarge?.copyWith(
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: leadOptions.map((minutes) {
+                  final selected = pref.leadMinutes == minutes;
+                  return ChoiceChip(
+                    label: Text(l10n.minutesBefore(minutes)),
+                    selected: selected,
+                    onSelected: (_) {
+                      provider.toggleSubjectReminder(
+                        liveItem.subjectKey,
+                        true,
+                        minutes,
+                      );
+                    },
+                  );
+                }).toList(),
+              ),
+            ],
           ],
         ],
       ),

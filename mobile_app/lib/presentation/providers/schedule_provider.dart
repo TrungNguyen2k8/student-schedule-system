@@ -424,11 +424,22 @@ class ScheduleProvider extends ChangeNotifier {
     }
   }
 
-  Future<void> syncWithServer({bool runMybkScrape = true}) async {
+  Future<void> refreshOnResume() async {
+    if (_disposed || _session == null) return;
+    if (_syncService != null) {
+      await syncWithServer(runMybkScrape: false);
+    }
+    if (_disposed || _session == null) return;
+    if (_mybkLocalSyncService != null) {
+      await syncDirectlyWithMyBk();
+    }
+  }
+
+  Future<bool> syncWithServer({bool runMybkScrape = true}) async {
     final sync = _syncService;
     final user = _session;
-    if (sync == null || user == null) return;
-    if (_isSyncing) return;
+    if (sync == null || user == null) return false;
+    if (_isSyncing) return false;
 
     final epochAtStart = _mutationEpoch;
     _isSyncing = true;
@@ -439,9 +450,10 @@ class ScheduleProvider extends ChangeNotifier {
       final outcome = await sync.syncWithServer(
         user.email,
         runMybkScrape: runMybkScrape,
+        preserveLocalMyBk: hasMyBkLocalSync,
       );
 
-      if (_disposed || _session == null) return;
+      if (_disposed || _session == null) return false;
 
       if (_mutationEpoch == epochAtStart) {
         _schedules = outcome.schedules;
@@ -458,12 +470,13 @@ class ScheduleProvider extends ChangeNotifier {
         );
         _lastSyncError = outcome.mybkError ?? outcome.error;
         await _rescheduleAlarms();
+        return outcome.syncedOnline;
       } else {
         // Local mutations happened while sync was in flight; trigger follow-up sync.
         _isSyncing = false;
         if (!_disposed) notifyListeners();
         unawaited(syncWithServer(runMybkScrape: false));
-        return;
+        return outcome.syncedOnline;
       }
     } finally {
       _isSyncing = false;
@@ -611,6 +624,15 @@ class ScheduleProvider extends ChangeNotifier {
     bool enabled,
     int leadMinutes,
   ) async {
+    if (subjectKey.startsWith('DEMO::')) return;
+    final hasDemoMatch = _schedules.any(
+      (item) => item.isDemo && item.subjectKey == subjectKey,
+    );
+    final hasNonDemoMatch = _schedules.any(
+      (item) => !item.isDemo && item.subjectKey == subjectKey,
+    );
+    if (hasDemoMatch && !hasNonDemoMatch) return;
+
     _mutationEpoch++;
     final nowTs = DateTime.now();
     final pref = SubjectReminderPref(
@@ -623,7 +645,7 @@ class ScheduleProvider extends ChangeNotifier {
       ..[subjectKey] = pref;
 
     _schedules = _schedules.map((item) {
-      if (item.subjectKey == subjectKey) {
+      if (!item.isDemo && item.subjectKey == subjectKey) {
         return item.copyWith(
           reminderEnabled: enabled,
           reminderLeadMinutes: leadMinutes,
@@ -664,7 +686,12 @@ class ScheduleProvider extends ChangeNotifier {
   Future<void> _rescheduleAlarms() async {
     final alarm = _alarmService;
     if (alarm == null) return;
-    await alarm.rescheduleUpcomingAlarms(_schedules, _reminderPrefs, now: _now);
+    final alarmEligible = _schedules.where((s) => !s.isDemo).toList();
+    await alarm.rescheduleUpcomingAlarms(
+      alarmEligible,
+      _reminderPrefs,
+      now: _now,
+    );
   }
 
   @override

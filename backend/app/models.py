@@ -32,6 +32,10 @@ class User(Base):
     hcmut_password_enc: Mapped[str | None] = mapped_column(Text, nullable=True)
     hcmut_semester: Mapped[str | None] = mapped_column(String(20), nullable=True)
 
+    demo_enabled: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    demo_semester: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    demo_filename: Mapped[str | None] = mapped_column(String(255), nullable=True)
+
     schedule_version: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
     last_sync_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now, nullable=False)
@@ -41,6 +45,9 @@ class User(Base):
 
     schedules: Mapped[list["Schedule"]] = relationship(
         "Schedule", back_populates="user", cascade="all, delete-orphan"
+    )
+    demo_schedules: Mapped[list["DemoSchedule"]] = relationship(
+        "DemoSchedule", back_populates="user", cascade="all, delete-orphan"
     )
     sync_logs: Mapped[list["SyncLog"]] = relationship(
         "SyncLog", back_populates="user", cascade="all, delete-orphan"
@@ -63,6 +70,20 @@ class UniqueLoginEmail(Base):
     last_login_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now, nullable=False)
     login_count: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
     last_device_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
+
+
+def _parse_weeks_json(raw: str) -> list[int]:
+    if not raw:
+        return []
+    try:
+        data = json.loads(raw)
+        return [int(w) for w in data]
+    except (ValueError, TypeError):
+        return []
+
+
+def _dump_weeks_json(weeks: list[int]) -> str:
+    return json.dumps([int(w) for w in weeks])
 
 
 class Schedule(Base):
@@ -106,17 +127,83 @@ class Schedule(Base):
     @property
     def specific_weeks(self) -> list[int]:
         """Return parsed integer ISO week numbers from specific_weeks_json."""
-        if not self.specific_weeks_json:
-            return []
-        try:
-            data = json.loads(self.specific_weeks_json)
-            return [int(w) for w in data]
-        except (ValueError, TypeError):
-            return []
+        return _parse_weeks_json(self.specific_weeks_json)
 
     @specific_weeks.setter
     def specific_weeks(self, weeks: list[int]) -> None:
-        self.specific_weeks_json = json.dumps([int(w) for w in weeks])
+        self.specific_weeks_json = _dump_weeks_json(weeks)
+
+
+class DemoSchedule(Base):
+    """Unofficial Excel demo timetable entry owned by an administrator."""
+
+    __tablename__ = "demo_schedules"
+
+    id: Mapped[str] = mapped_column(
+        String(50), primary_key=True, default=lambda: f"demo-{uuid.uuid4().hex[:28]}"
+    )
+    user_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    semester: Mapped[str] = mapped_column(String(20), default="", nullable=False)
+    course_code: Mapped[str] = mapped_column(String(50), default="", nullable=False)
+    subject_name: Mapped[str] = mapped_column(String(255), nullable=False)
+    room: Mapped[str] = mapped_column(String(100), default="", nullable=False)
+    campus: Mapped[str] = mapped_column(String(100), default="", nullable=False)
+    group_section: Mapped[str] = mapped_column(String(50), default="", nullable=False)
+    instructor: Mapped[str] = mapped_column(String(255), default="", nullable=False)
+    credits: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    iso_weekday: Mapped[int] = mapped_column(Integer, nullable=False)
+    period_range: Mapped[str] = mapped_column(String(50), default="", nullable=False)
+    start_time: Mapped[str] = mapped_column(String(10), nullable=False)
+    end_time: Mapped[str] = mapped_column(String(10), nullable=False)
+    specific_weeks_json: Mapped[str] = mapped_column(Text, default="[]", nullable=False)
+    color_hex: Mapped[str] = mapped_column(String(20), default="#3B82F6", nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime, default=utc_now, onupdate=utc_now, nullable=False
+    )
+
+    user: Mapped["User"] = relationship("User", back_populates="demo_schedules")
+
+    @property
+    def specific_weeks(self) -> list[int]:
+        """Return parsed integer ISO week numbers from specific_weeks_json."""
+        return _parse_weeks_json(self.specific_weeks_json)
+
+    @specific_weeks.setter
+    def specific_weeks(self, weeks: list[int]) -> None:
+        self.specific_weeks_json = _dump_weeks_json(weeks)
+
+    @property
+    def source(self) -> str:
+        """Identify row as an admin-only demo schedule entry."""
+        return "demo"
+
+    @property
+    def event_type(self) -> str:
+        """Demo timetable entries are always rendered as class sessions."""
+        return "class"
+
+    @property
+    def exam_type(self) -> str | None:
+        return None
+
+    @property
+    def exact_date(self) -> str | None:
+        return None
+
+    @property
+    def reminder_enabled(self) -> bool:
+        """Demo timetable entries never trigger alarms."""
+        return False
+
+    @property
+    def reminder_lead_minutes(self) -> int:
+        return 60
+
+    @property
+    def is_deleted(self) -> bool:
+        return False
 
 
 class SyncLog(Base):

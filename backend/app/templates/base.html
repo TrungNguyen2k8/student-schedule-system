@@ -1,25 +1,40 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="vi">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>{% block title %}Student Schedule Admin{% endblock %}</title>
   <link rel="stylesheet" href="/static/admin.css">
+  {% block head %}{% endblock %}
 </head>
 <body>
   <header class="topbar">
-    <div class="topbar-brand">Student Schedule System — Admin</div>
-    {% if admin_user %}
-    <div class="topbar-actions">
-      <span>{{ admin_user.email }}</span>
-      <form method="post" action="/admin/logout" style="margin: 0;">
-        <button type="submit" class="btn btn-secondary">Logout</button>
-      </form>
+    <div class="topbar-inner">
+      <a href="/admin" class="topbar-brand">
+        <span class="brand-mark" aria-hidden="true">BK</span>
+        <span class="brand-text">
+          <span class="brand-title">Student Schedule System</span>
+          <span class="brand-sub">Admin Console</span>
+        </span>
+      </a>
+      {% if admin_user %}
+      <div class="topbar-actions">
+        <span class="admin-email-badge" title="{{ admin_user.email }}">
+          <span class="status-dot" aria-hidden="true"></span>
+          {{ admin_user.email }}
+        </span>
+        <form method="post" action="/admin/logout" class="inline-form">
+          <button type="submit" class="btn btn-topbar">Logout</button>
+        </form>
+      </div>
+      {% endif %}
     </div>
-    {% endif %}
   </header>
+
   <main class="container">
     {% block content %}{% endblock %}
   </main>
+
+  {% block scripts %}{% endblock %}
 </body>
 </html>
