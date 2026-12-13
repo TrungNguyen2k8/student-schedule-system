@@ -498,6 +498,7 @@ void main() {
         // Open EditSubjectModal for exam
         await tester.tap(editBtn);
         await tester.pumpAndSettle();
+        expect(find.byType(EditSubjectModal), findsOneWidget);
 
         expect(find.byKey(const Key('edit_subject_instructor')), findsNothing);
         expect(find.byKey(const Key('edit_subject_email')), findsNothing);
@@ -664,6 +665,7 @@ void main() {
         // Open EditSubjectModal
         await tester.tap(editBtn);
         await tester.pumpAndSettle();
+        expect(find.byType(EditSubjectModal), findsOneWidget);
 
         // Emerald (#10B981) used by MT1007 is hidden; own color (#3B82F6) & Amber (#F59E0B) are shown
         expect(find.byKey(const Key('edit_color_#10B981')), findsNothing);
