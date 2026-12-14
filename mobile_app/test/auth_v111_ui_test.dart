@@ -541,18 +541,6 @@ void main() {
 
         expect(find.byType(AccountProfileScreen), findsOneWidget);
 
-        // Generate Web Login Code & tap to copy
-        final genBtn = find.byKey(const Key('generate_web_code_button'));
-        await tester.ensureVisible(genBtn);
-        await tester.tap(genBtn);
-        await tester.pump();
-        expect(find.text('482910'), findsOneWidget);
-        expect(find.textContaining('03:00'), findsOneWidget);
-
-        await tester.tap(find.byKey(const Key('web_login_code_copy_area')));
-        await tester.pump();
-        expect(find.text('Copied to clipboard'), findsOneWidget);
-
         // Pick avatar -> MemoryImage appears
         final changeAvatarBtn = find.byKey(
           const Key('profile_change_avatar_button'),
@@ -569,7 +557,22 @@ void main() {
         );
         expect(avatarWidget.backgroundImage, isA<MemoryImage>());
 
-        // Edit full name & Save -> calls updateProfile, updates provider, pops with SnackBar
+        // Generate Web Login Code, verify countdown tick, & tap to copy
+        final genBtn = find.byKey(const Key('generate_web_code_button'));
+        await tester.ensureVisible(genBtn);
+        await tester.tap(genBtn);
+        await tester.pump();
+        expect(find.text('482910'), findsOneWidget);
+        expect(find.textContaining('03:00'), findsOneWidget);
+
+        await tester.pump(const Duration(seconds: 1));
+        expect(find.textContaining('02:59'), findsOneWidget);
+
+        await tester.tap(find.byKey(const Key('web_login_code_copy_area')));
+        await tester.pump();
+        expect(find.text('Copied to clipboard'), findsOneWidget);
+
+        // Edit full name & Save -> calls updateProfile, updates provider, pops with SnackBar (and disposes timer)
         final nameField = find.byKey(const Key('profile_full_name_field'));
         await tester.ensureVisible(nameField);
         await tester.enterText(nameField, 'Tran Thi B');

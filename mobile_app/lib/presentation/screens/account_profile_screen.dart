@@ -303,295 +303,304 @@ class _AccountProfileScreenState extends State<AccountProfileScreen> {
       body: SafeArea(
         child: Form(
           key: _formKey,
-          child: ListView(
+          child: SingleChildScrollView(
             padding: const EdgeInsets.all(20),
-            children: [
-              GestureDetector(
-                key: const Key('profile_top_card'),
-                onTap: !canInteract
-                    ? null
-                    : () {
-                        _devTapCount += 1;
-                        if (_devTapCount >= 5) {
-                          _devTapCount = 0;
-                          _openDeveloperServerDialog();
-                        }
-                      },
-                child: Card(
-                  child: Padding(
-                    padding: const EdgeInsets.all(20),
-                    child: Column(
-                      children: [
-                        UserAvatar(
-                          avatarUrl: _avatarUrl,
-                          displayName: avatarDisplayName,
-                          radius: 44,
-                        ),
-                        const SizedBox(height: 12),
-                        Text(
-                          avatarDisplayName,
-                          textAlign: TextAlign.center,
-                          style: theme.textTheme.titleMedium?.copyWith(
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                        const SizedBox(height: 6),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 10,
-                            vertical: 4,
-                          ),
-                          decoration: BoxDecoration(
-                            color: scheme.secondaryContainer,
-                            borderRadius: BorderRadius.circular(999),
-                          ),
-                          child: Text(
-                            providerLabel,
-                            style: theme.textTheme.labelMedium?.copyWith(
-                              color: scheme.onSecondaryContainer,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(height: 14),
-                        Wrap(
-                          spacing: 10,
-                          runSpacing: 8,
-                          alignment: WrapAlignment.center,
-                          children: [
-                            OutlinedButton.icon(
-                              key: const Key('profile_change_avatar_button'),
-                              onPressed:
-                                  (!canInteract || _pickingAvatar || _saving)
-                                  ? null
-                                  : _pickAvatar,
-                              icon: _pickingAvatar
-                                  ? const SizedBox(
-                                      width: 16,
-                                      height: 16,
-                                      child: CircularProgressIndicator(
-                                        strokeWidth: 2,
-                                      ),
-                                    )
-                                  : const Icon(
-                                      Icons.photo_camera_outlined,
-                                      size: 18,
-                                    ),
-                              label: Text(l10n.changeAvatar),
-                            ),
-                            TextButton.icon(
-                              key: const Key('profile_remove_avatar_button'),
-                              onPressed:
-                                  (!canInteract ||
-                                      _avatarUrl.isEmpty ||
-                                      _saving)
-                                  ? null
-                                  : _removeAvatar,
-                              icon: const Icon(Icons.delete_outline, size: 18),
-                              label: Text(l10n.removeAvatar),
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-              if (_errorMessage != null) ...[
-                const SizedBox(height: 16),
-                Container(
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: scheme.errorContainer,
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Text(
-                    _errorMessage!,
-                    style: TextStyle(color: scheme.onErrorContainer),
-                  ),
-                ),
-              ],
-              const SizedBox(height: 16),
-              TextFormField(
-                key: const Key('profile_full_name_field'),
-                controller: _fullNameController,
-                enabled: canInteract && !_saving,
-                textInputAction: TextInputAction.done,
-                maxLength: 120,
-                decoration: InputDecoration(
-                  labelText: l10n.fullName,
-                  hintText: l10n.fullNameHint,
-                  prefixIcon: const Icon(Icons.badge_outlined),
-                  counterText: '',
-                ),
-                validator: (value) {
-                  final trimmed = value?.trim() ?? '';
-                  if (trimmed.isEmpty) {
-                    return l10n.requiredField;
-                  }
-                  return null;
-                },
-              ),
-              const SizedBox(height: 16),
-              FilledButton.icon(
-                key: const Key('profile_save_button'),
-                onPressed: (!canInteract || _saving) ? null : _saveProfile,
-                style: FilledButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(vertical: 14),
-                ),
-                icon: _saving
-                    ? const SizedBox(
-                        width: 18,
-                        height: 18,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : const Icon(Icons.save_outlined),
-                label: Text(l10n.save),
-              ),
-              const SizedBox(height: 16),
-              Card(
-                child: Column(
-                  children: [
-                    ListTile(
-                      leading: const Icon(Icons.email_outlined),
-                      title: Text(l10n.email),
-                      subtitle: Text(session?.email ?? ''),
-                    ),
-                    const Divider(height: 1),
-                    ListTile(
-                      leading: const Icon(Icons.alternate_email),
-                      title: Text(l10n.username),
-                      subtitle: Text(
-                        (session?.username.isNotEmpty ?? false)
-                            ? '@${session!.username}'
-                            : '',
-                      ),
-                    ),
-                    const Divider(height: 1),
-                    ListTile(
-                      leading: const Icon(Icons.verified_user_outlined),
-                      title: Text(l10n.accountType),
-                      subtitle: Text(providerLabel),
-                    ),
-                    const Divider(height: 1),
-                    ListTile(
-                      leading: const Icon(Icons.shield_outlined),
-                      title: Text(l10n.roleLabel),
-                      subtitle: Text(session?.role ?? ''),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 16),
-              Card(
-                child: Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Row(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                GestureDetector(
+                  key: const Key('profile_top_card'),
+                  onTap: !canInteract
+                      ? null
+                      : () {
+                          _devTapCount += 1;
+                          if (_devTapCount >= 5) {
+                            _devTapCount = 0;
+                            _openDeveloperServerDialog();
+                          }
+                        },
+                  child: Card(
+                    child: Padding(
+                      padding: const EdgeInsets.all(20),
+                      child: Column(
                         children: [
-                          Icon(Icons.qr_code_2_rounded, color: scheme.primary),
-                          const SizedBox(width: 10),
-                          Expanded(
+                          UserAvatar(
+                            avatarUrl: _avatarUrl,
+                            displayName: avatarDisplayName,
+                            radius: 44,
+                          ),
+                          const SizedBox(height: 12),
+                          Text(
+                            avatarDisplayName,
+                            textAlign: TextAlign.center,
+                            style: theme.textTheme.titleMedium?.copyWith(
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 4,
+                            ),
+                            decoration: BoxDecoration(
+                              color: scheme.secondaryContainer,
+                              borderRadius: BorderRadius.circular(999),
+                            ),
                             child: Text(
-                              l10n.webLoginCodeTitle,
-                              style: theme.textTheme.titleMedium?.copyWith(
-                                fontWeight: FontWeight.bold,
+                              providerLabel,
+                              style: theme.textTheme.labelMedium?.copyWith(
+                                color: scheme.onSecondaryContainer,
+                                fontWeight: FontWeight.w600,
                               ),
                             ),
+                          ),
+                          const SizedBox(height: 14),
+                          Wrap(
+                            spacing: 10,
+                            runSpacing: 8,
+                            alignment: WrapAlignment.center,
+                            children: [
+                              OutlinedButton.icon(
+                                key: const Key('profile_change_avatar_button'),
+                                onPressed:
+                                    (!canInteract || _pickingAvatar || _saving)
+                                    ? null
+                                    : _pickAvatar,
+                                icon: _pickingAvatar
+                                    ? const SizedBox(
+                                        width: 16,
+                                        height: 16,
+                                        child: CircularProgressIndicator(
+                                          strokeWidth: 2,
+                                        ),
+                                      )
+                                    : const Icon(
+                                        Icons.photo_camera_outlined,
+                                        size: 18,
+                                      ),
+                                label: Text(l10n.changeAvatar),
+                              ),
+                              TextButton.icon(
+                                key: const Key('profile_remove_avatar_button'),
+                                onPressed:
+                                    (!canInteract ||
+                                        _avatarUrl.isEmpty ||
+                                        _saving)
+                                    ? null
+                                    : _removeAvatar,
+                                icon: const Icon(
+                                  Icons.delete_outline,
+                                  size: 18,
+                                ),
+                                label: Text(l10n.removeAvatar),
+                              ),
+                            ],
                           ),
                         ],
                       ),
-                      const SizedBox(height: 6),
-                      Text(
-                        l10n.webLoginCodeHint,
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: scheme.onSurfaceVariant,
+                    ),
+                  ),
+                ),
+                if (_errorMessage != null) ...[
+                  const SizedBox(height: 16),
+                  Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: scheme.errorContainer,
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Text(
+                      _errorMessage!,
+                      style: TextStyle(color: scheme.onErrorContainer),
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 16),
+                TextFormField(
+                  key: const Key('profile_full_name_field'),
+                  controller: _fullNameController,
+                  enabled: canInteract && !_saving,
+                  textInputAction: TextInputAction.done,
+                  maxLength: 120,
+                  decoration: InputDecoration(
+                    labelText: l10n.fullName,
+                    hintText: l10n.fullNameHint,
+                    prefixIcon: const Icon(Icons.badge_outlined),
+                    counterText: '',
+                  ),
+                  validator: (value) {
+                    final trimmed = value?.trim() ?? '';
+                    if (trimmed.isEmpty) {
+                      return l10n.requiredField;
+                    }
+                    return null;
+                  },
+                ),
+                const SizedBox(height: 16),
+                FilledButton.icon(
+                  key: const Key('profile_save_button'),
+                  onPressed: (!canInteract || _saving) ? null : _saveProfile,
+                  style: FilledButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(vertical: 14),
+                  ),
+                  icon: _saving
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.save_outlined),
+                  label: Text(l10n.save),
+                ),
+                const SizedBox(height: 16),
+                Card(
+                  child: Column(
+                    children: [
+                      ListTile(
+                        leading: const Icon(Icons.email_outlined),
+                        title: Text(l10n.email),
+                        subtitle: Text(session?.email ?? ''),
+                      ),
+                      const Divider(height: 1),
+                      ListTile(
+                        leading: const Icon(Icons.alternate_email),
+                        title: Text(l10n.username),
+                        subtitle: Text(
+                          (session?.username.isNotEmpty ?? false)
+                              ? '@${session!.username}'
+                              : '',
                         ),
                       ),
-                      if (_webCode != null) ...[
-                        const SizedBox(height: 14),
-                        InkWell(
-                          key: const Key('web_login_code_copy_area'),
-                          onTap: _copyWebCode,
-                          borderRadius: BorderRadius.circular(12),
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(
-                              vertical: 14,
-                              horizontal: 16,
-                            ),
-                            decoration: BoxDecoration(
-                              color: scheme.primaryContainer.withValues(
-                                alpha: 0.45,
-                              ),
-                              borderRadius: BorderRadius.circular(12),
-                              border: Border.all(
-                                color: scheme.primary.withValues(alpha: 0.35),
-                              ),
-                            ),
-                            child: Column(
-                              children: [
-                                Row(
-                                  mainAxisAlignment: MainAxisAlignment.center,
-                                  children: [
-                                    Text(
-                                      _webCode!,
-                                      style: theme.textTheme.headlineMedium
-                                          ?.copyWith(
-                                            fontWeight: FontWeight.bold,
-                                            letterSpacing: 6,
-                                            color: scheme.primary,
-                                          ),
-                                    ),
-                                    const SizedBox(width: 8),
-                                    Icon(
-                                      Icons.copy_rounded,
-                                      size: 20,
-                                      color: scheme.primary,
-                                    ),
-                                  ],
-                                ),
-                                const SizedBox(height: 6),
-                                Text(
-                                  _remainingSeconds > 0
-                                      ? '${l10n.codeExpiresIn(_formatCountdown(_remainingSeconds))} • ${l10n.tapCodeToCopy}'
-                                      : l10n.codeExpired,
-                                  textAlign: TextAlign.center,
-                                  style: theme.textTheme.bodySmall?.copyWith(
-                                    color: _remainingSeconds > 0
-                                        ? scheme.onSurfaceVariant
-                                        : scheme.error,
-                                    fontWeight: FontWeight.w500,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ],
-                      const SizedBox(height: 14),
-                      FilledButton.tonalIcon(
-                        key: const Key('generate_web_code_button'),
-                        onPressed: (!canInteract || _generatingCode)
-                            ? null
-                            : _generateWebCode,
-                        icon: _generatingCode
-                            ? const SizedBox(
-                                width: 18,
-                                height: 18,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                ),
-                              )
-                            : const Icon(Icons.key_outlined),
-                        label: Text(l10n.generateWebCode),
+                      const Divider(height: 1),
+                      ListTile(
+                        leading: const Icon(Icons.verified_user_outlined),
+                        title: Text(l10n.accountType),
+                        subtitle: Text(providerLabel),
+                      ),
+                      const Divider(height: 1),
+                      ListTile(
+                        leading: const Icon(Icons.shield_outlined),
+                        title: Text(l10n.roleLabel),
+                        subtitle: Text(session?.role ?? ''),
                       ),
                     ],
                   ),
                 ),
-              ),
-            ],
+                const SizedBox(height: 16),
+                Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Row(
+                          children: [
+                            Icon(
+                              Icons.qr_code_2_rounded,
+                              color: scheme.primary,
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Text(
+                                l10n.webLoginCodeTitle,
+                                style: theme.textTheme.titleMedium?.copyWith(
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          l10n.webLoginCodeHint,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: scheme.onSurfaceVariant,
+                          ),
+                        ),
+                        if (_webCode != null) ...[
+                          const SizedBox(height: 14),
+                          InkWell(
+                            key: const Key('web_login_code_copy_area'),
+                            onTap: _copyWebCode,
+                            borderRadius: BorderRadius.circular(12),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                vertical: 14,
+                                horizontal: 16,
+                              ),
+                              decoration: BoxDecoration(
+                                color: scheme.primaryContainer.withValues(
+                                  alpha: 0.45,
+                                ),
+                                borderRadius: BorderRadius.circular(12),
+                                border: Border.all(
+                                  color: scheme.primary.withValues(alpha: 0.35),
+                                ),
+                              ),
+                              child: Column(
+                                children: [
+                                  Row(
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    children: [
+                                      Text(
+                                        _webCode!,
+                                        style: theme.textTheme.headlineMedium
+                                            ?.copyWith(
+                                              fontWeight: FontWeight.bold,
+                                              letterSpacing: 6,
+                                              color: scheme.primary,
+                                            ),
+                                      ),
+                                      const SizedBox(width: 8),
+                                      Icon(
+                                        Icons.copy_rounded,
+                                        size: 20,
+                                        color: scheme.primary,
+                                      ),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 6),
+                                  Text(
+                                    _remainingSeconds > 0
+                                        ? '${l10n.codeExpiresIn(_formatCountdown(_remainingSeconds))} • ${l10n.tapCodeToCopy}'
+                                        : l10n.codeExpired,
+                                    textAlign: TextAlign.center,
+                                    style: theme.textTheme.bodySmall?.copyWith(
+                                      color: _remainingSeconds > 0
+                                          ? scheme.onSurfaceVariant
+                                          : scheme.error,
+                                      fontWeight: FontWeight.w500,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ],
+                        const SizedBox(height: 14),
+                        FilledButton.tonalIcon(
+                          key: const Key('generate_web_code_button'),
+                          onPressed: (!canInteract || _generatingCode)
+                              ? null
+                              : _generateWebCode,
+                          icon: _generatingCode
+                              ? const SizedBox(
+                                  width: 18,
+                                  height: 18,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                  ),
+                                )
+                              : const Icon(Icons.key_outlined),
+                          label: Text(l10n.generateWebCode),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),
