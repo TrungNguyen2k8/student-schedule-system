@@ -1,0 +1,63 @@
+import { Hono } from "hono";
+import { cors } from "hono/cors";
+import { HTTPException } from "hono/http-exception";
+import { adminRoutes } from "./routes/admin";
+import { authRoutes } from "./routes/auth";
+import { scheduleRoutes } from "./routes/schedules";
+import { seedInitialAdmin } from "./security";
+import { ADMIN_CSS, ADMIN_DEMO_JS } from "./static_assets";
+import type { AppEnv } from "./types";
+
+const app = new Hono<AppEnv>();
+
+app.use(
+  "*",
+  cors({
+    origin: "*",
+    allowMethods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allowHeaders: ["Authorization", "Content-Type", "ngrok-skip-browser-warning"],
+    credentials: true,
+  })
+);
+
+app.use("/api/*", async (c, next) => {
+  await seedInitialAdmin(c.env);
+  await next();
+});
+
+app.use("/admin*", async (c, next) => {
+  await seedInitialAdmin(c.env);
+  await next();
+});
+
+app.get("/health", (c) => c.json({ status: "ok" }, 200));
+
+app.get("/static/admin.css", (c) =>
+  c.text(ADMIN_CSS, 200, {
+    "Content-Type": "text/css; charset=utf-8",
+    "Cache-Control": "public, max-age=3600",
+  })
+);
+
+app.get("/static/admin_demo.js", (c) =>
+  c.text(ADMIN_DEMO_JS, 200, {
+    "Content-Type": "application/javascript; charset=utf-8",
+    "Cache-Control": "public, max-age=3600",
+  })
+);
+
+app.route("/api/auth", authRoutes);
+app.route("/api/schedules", scheduleRoutes);
+app.route("/", adminRoutes);
+
+app.notFound((c) => c.json({ detail: "Not found" }, 404));
+
+app.onError((err, c) => {
+  if (err instanceof HTTPException) {
+    return c.json({ detail: err.message || "Request error" }, err.status);
+  }
+  console.error("Unhandled worker error:", err);
+  return c.json({ detail: "Internal server error" }, 500);
+});
+
+export default app;

@@ -1,0 +1,3 @@
+user_email,semester,course_code,subject_name,room,group_section,instructor,credits,day_of_week,periods,start_time,end_time,specific_weeks
+student@hcmut.edu.vn,20261,MT1019,Giai tich 1,B4-305,CC02,Nguyen Van A,4,2,10 - 12,15:00,17:50,35|36|37|38
+student@hcmut.edu.vn,20261,PH1011,Vat ly - Co hoc,B8-304,CC03,,4,CN,4 - 6,09:00,11:50,35|37|39

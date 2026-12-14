@@ -37,3 +37,12 @@ local.properties
 .vscode/
 .DS_Store
 Thumbs.db
+
+# Cloudflare Workers Backend & D1 Backups
+cloudflare_backend/node_modules/
+cloudflare_backend/.wrangler/
+cloudflare_backend/dist/
+cloudflare_backend/.dev.vars
+cloudflare_backend/*.sql
+!cloudflare_backend/migrations/*.sql
+backend/data/backups/
