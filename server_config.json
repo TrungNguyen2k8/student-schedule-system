@@ -1,5 +1,5 @@
 {
-    "server_url":  "https://specialized-somehow-minds-occasionally.trycloudflare.com",
-    "updated_at":  "2026-12-13T12:34:40Z",
-    "mode":  "cloudflared"
+    "server_url":  "https://bkcal-api.bkcal.workers.dev",
+    "updated_at":  "2026-12-14T14:51:37Z",
+    "mode":  "cloudflare-workers"
 }
