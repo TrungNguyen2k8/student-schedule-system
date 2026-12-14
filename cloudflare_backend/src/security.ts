@@ -215,6 +215,232 @@ export async function decodeAccessToken(
   return payload;
 }
 
+/**
+ * Sign a short-lived HMAC-SHA256 token (distinct 2-part format from access JWTs).
+ */
+export async function signShortToken(
+  payload: Record<string, unknown>,
+  secret: string,
+  ttlSeconds: number
+): Promise<string> {
+  const nowSec = Math.floor(Date.now() / 1000);
+  const fullPayload = {
+    ...payload,
+    iat: nowSec,
+    exp: nowSec + Math.max(1, Math.floor(ttlSeconds)),
+  };
+  const payloadB64 = utf8ToBase64Url(JSON.stringify(fullPayload));
+  const key = await importHmacKey(secret, ["sign"]);
+  const sig = await crypto.subtle.sign("HMAC", key, encoder.encode(payloadB64));
+  return `${payloadB64}.${bytesToBase64Url(new Uint8Array(sig))}`;
+}
+
+/**
+ * Verify and decode a short-lived HMAC-SHA256 token. Throws if invalid or expired.
+ */
+export async function verifyShortToken<T = Record<string, unknown>>(
+  token: string,
+  secret: string
+): Promise<T> {
+  const parts = token.split(".");
+  if (parts.length !== 2) {
+    throw new Error("Invalid short token format");
+  }
+  const [payloadB64, sigB64] = parts;
+  const key = await importHmacKey(secret, ["verify"]);
+  const sigBytes = base64UrlToBytes(sigB64);
+  const valid = await crypto.subtle.verify(
+    "HMAC",
+    key,
+    sigBytes as BufferSource,
+    encoder.encode(payloadB64)
+  );
+  if (!valid) {
+    throw new Error("Invalid short token signature");
+  }
+  const payload = JSON.parse(base64UrlToUtf8(payloadB64)) as Record<string, unknown>;
+  const nowSec = Math.floor(Date.now() / 1000);
+  if (typeof payload.exp !== "number" || nowSec >= payload.exp) {
+    throw new Error("Short token expired");
+  }
+  return payload as T;
+}
+
+/**
+ * Derive a unique username from an email's local part ([a-z0-9._-], fallback 'user', max 90 chars).
+ */
+export async function deriveUniqueUsername(
+  db: D1Database,
+  email: string,
+  excludeUserId?: number
+): Promise<string> {
+  const localPart = email.trim().toLowerCase().split("@")[0] || "";
+  const sanitized = localPart.replace(/[^a-z0-9._-]/g, "").slice(0, 90);
+  const base = sanitized || "user";
+
+  for (let suffix = 1; suffix < 10000; suffix++) {
+    const candidate =
+      suffix === 1
+        ? base
+        : `${base.slice(0, Math.max(1, 90 - String(suffix).length - 1))}_${suffix}`;
+    const existing =
+      excludeUserId !== undefined
+        ? await db
+            .prepare("SELECT id FROM users WHERE username = ? AND id != ? LIMIT 1")
+            .bind(candidate, excludeUserId)
+            .first<{ id: number }>()
+        : await db
+            .prepare("SELECT id FROM users WHERE username = ? LIMIT 1")
+            .bind(candidate)
+            .first<{ id: number }>();
+    if (!existing) {
+      return candidate;
+    }
+  }
+  return `${base.slice(0, 75)}_${crypto.randomUUID().slice(0, 8)}`;
+}
+
+export interface GooglePendingPayload {
+  sub: string;
+  email: string;
+  name?: string;
+  picture?: string;
+  device_id?: string | null;
+  exp: number;
+}
+
+/**
+ * Upsert a user from verified Google onboarding payload and full_name.
+ */
+export async function completeGoogleUserUpsert(
+  db: D1Database,
+  pending: GooglePendingPayload,
+  fullName: string
+): Promise<UserRow | null> {
+  const email = (pending.email || "").trim().toLowerCase();
+  const sub = (pending.sub || "").trim();
+  const picture = validateAvatarUrl(pending.picture ?? "") ?? "";
+  if (!email || !sub) {
+    return null;
+  }
+
+  const existing = await db
+    .prepare("SELECT * FROM users WHERE google_sub = ? OR LOWER(email) = ? LIMIT 1")
+    .bind(sub, email)
+    .first<UserRow>();
+
+  const now = utcNowIso();
+
+  if (existing) {
+    const isPrivileged = existing.role === "admin" || existing.role === "contributor";
+    const nextRole = isPrivileged ? existing.role : "student";
+    const nextProvider = isPrivileged ? existing.auth_provider : "google";
+    const nextAvatar = existing.avatar_url || picture;
+    const nextSub = existing.google_sub || sub;
+    const nextUsername =
+      existing.username || (await deriveUniqueUsername(db, email, existing.id));
+
+    const updated = await db
+      .prepare(
+        `UPDATE users
+         SET username = ?, full_name = ?, avatar_url = ?, google_sub = ?,
+             role = ?, auth_provider = ?, updated_at = ?
+         WHERE id = ?
+         RETURNING *`
+      )
+      .bind(
+        nextUsername,
+        fullName,
+        nextAvatar,
+        nextSub,
+        nextRole,
+        nextProvider,
+        now,
+        existing.id
+      )
+      .first<UserRow>();
+    return updated ?? null;
+  }
+
+  const username = await deriveUniqueUsername(db, email);
+  const created = await db
+    .prepare(
+      `INSERT INTO users (
+         email, username, password_hash, role, full_name, avatar_url,
+         auth_provider, google_sub, demo_enabled, demo_show_badge,
+         schedule_version, created_at, updated_at
+       ) VALUES (?, ?, '', 'student', ?, ?, 'google', ?, 0, 1, 1, ?, ?)
+       RETURNING *`
+    )
+    .bind(email, username, fullName, picture, sub, now, now)
+    .first<UserRow>();
+  return created ?? null;
+}
+
+/**
+ * Atomically redeem a 6-digit web login code and return the associated user, or null if invalid/expired.
+ */
+export async function redeemWebLoginCode(
+  db: D1Database,
+  rawCode: string
+): Promise<UserRow | null> {
+  const code = rawCode.trim();
+  if (!/^\d{6}$/.test(code)) {
+    return null;
+  }
+  const now = utcNowIso();
+  const redeemed = await db
+    .prepare(
+      `UPDATE web_login_codes
+       SET used_at = ?
+       WHERE code = ? AND used_at IS NULL AND expires_at > ?
+       RETURNING user_id`
+    )
+    .bind(now, code, now)
+    .first<{ user_id: number }>();
+
+  if (!redeemed) {
+    return null;
+  }
+
+  const user = await db
+    .prepare("SELECT * FROM users WHERE id = ? LIMIT 1")
+    .bind(redeemed.user_id)
+    .first<UserRow>();
+  return user ?? null;
+}
+
+const DATA_IMAGE_URL_RE = /^data:image\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$/i;
+
+/**
+ * Validate an avatar URL: allows '', https://... (<=2048 chars), or data:image/(jpeg|jpg|png|webp);base64,... (<=140000 chars).
+ * Returns normalized string if valid, or null if invalid.
+ */
+export function validateAvatarUrl(raw: unknown): string | null {
+  if (typeof raw !== "string") {
+    return null;
+  }
+  const trimmed = raw.trim();
+  if (trimmed === "") {
+    return "";
+  }
+  if (trimmed.startsWith("https://")) {
+    if (trimmed.length > 2048 || /[\s\x00-\x1f]/.test(trimmed)) {
+      return null;
+    }
+    try {
+      const parsed = new URL(trimmed);
+      return parsed.protocol === "https:" ? trimmed : null;
+    } catch {
+      return null;
+    }
+  }
+  if (DATA_IMAGE_URL_RE.test(trimmed)) {
+    return trimmed.length <= 140000 ? trimmed : null;
+  }
+  return null;
+}
+
 async function importAesGcmKey(env: Pick<Env, "HCMUT_ENCRYPTION_KEY" | "JWT_SECRET">): Promise<CryptoKey> {
   const material = env.HCMUT_ENCRYPTION_KEY || env.JWT_SECRET;
   if (!material) {
@@ -393,8 +619,13 @@ export function serializeUser(row: UserRow): UserOut {
     id: Number(row.id),
     email: row.email,
     username: row.username,
+    full_name: row.full_name ?? "",
+    avatar_url: row.avatar_url ?? "",
+    auth_provider: row.auth_provider ?? "sso",
     role: row.role,
-    has_hcmut_linked: Boolean(row.hcmut_username && row.hcmut_password_enc),
+    has_hcmut_linked: Boolean(
+      row.hcmut_username && (row.hcmut_password_enc || row.auth_provider === "hcmut")
+    ),
     hcmut_username: row.hcmut_username ?? null,
     hcmut_semester: row.hcmut_semester ?? null,
     schedule_version: Number(row.schedule_version ?? 1),

@@ -200,6 +200,7 @@
 
   const toggleInput = document.getElementById("demo-toggle-input");
   const toggleLabel = document.getElementById("demo-toggle-label");
+  const showBadgeInput = document.getElementById("demo-show-badge-input");
   const activePill = document.getElementById("demo-active-pill");
   const btnViewSaved = document.getElementById("btn-view-saved-demo");
   const btnDeleteDemo = document.getElementById("btn-delete-demo");
@@ -238,6 +239,7 @@
   const state = {
     saved: {
       demo_enabled: manager.dataset.demoEnabled === "true",
+      show_demo_badge: manager.dataset.demoShowBadge !== "false",
       semester: manager.dataset.demoSemester || null,
       filename: manager.dataset.demoFilename || null,
       entries_count: 0,
@@ -290,10 +292,14 @@
   function updateStatusChrome() {
     const saved = state.saved;
     const enabled = Boolean(saved.demo_enabled);
+    const showBadge = saved.show_demo_badge !== false;
     const hasSaved = (saved.entries_count || 0) > 0 || Boolean(saved.filename);
 
     toggleInput.checked = enabled;
-    toggleLabel.textContent = enabled ? "Demo Đang Bật" : "Demo Đang Tắt";
+    toggleLabel.textContent = enabled ? "Đang Bật Đồng Bộ" : "Đang Tắt Đồng Bộ";
+    if (showBadgeInput) {
+      showBadgeInput.checked = showBadge;
+    }
 
     if (kpiBadge) {
       kpiBadge.className = `badge ${enabled ? "badge-emerald" : "badge-off"}`;
@@ -308,7 +314,7 @@
           ? `${saved.filename} · HK ${saved.semester}`
           : saved.filename;
       } else {
-        kpiMeta.textContent = "Chưa có thời khóa biểu Demo";
+        kpiMeta.textContent = "Chưa có thời khóa biểu Excel";
       }
     }
 
@@ -316,7 +322,7 @@
       const semPrefix = saved.semester ? `HK ${saved.semester} · ` : "";
       activePill.textContent = `${semPrefix}${saved.filename} (${saved.entries_count || 0} lớp)`;
     } else {
-      activePill.textContent = "Chưa lưu lịch Demo";
+      activePill.textContent = "Chưa lưu lịch Excel";
     }
 
     btnDeleteDemo.disabled = !hasSaved;
@@ -555,7 +561,7 @@
         ? "mode-banner mode-banner-saved-active"
         : "mode-banner mode-banner-saved-off";
       modeBanner.innerHTML = `
-        <span>Chế độ: <strong>Lịch Demo đang lưu</strong> (${enabled ? "Đang bật đồng bộ" : "Đang tắt đồng bộ"})</span>
+        <span>Chế độ: <strong>Thời khóa biểu đang lưu</strong> (${enabled ? "Đang bật đồng bộ" : "Đang tắt đồng bộ"})</span>
         <span>${escapeHtml(activeData.filename || "—")} · HK ${escapeHtml(activeData.semester || "—")} · ${entries.length} lớp</span>
       `;
       draftActionsEl.classList.add("hidden");
@@ -723,7 +729,7 @@
       state.selectedWeek = weeks.length > 0 ? weeks[0] : null;
       renderPreview();
       showFeedback(
-        `Đã phân tích ${preview.entries_count} lớp học từ "${preview.filename}". Kiểm tra lịch bên dưới rồi bấm "Xác nhận & Bật Demo".`,
+        `Đã phân tích ${preview.entries_count} lớp học từ "${preview.filename}". Kiểm tra lịch bên dưới rồi bấm "Xác nhận & Lưu TKB".`,
         "info"
       );
     } catch (err) {
@@ -748,12 +754,14 @@
     btnConfirmDemo.textContent = "Đang lưu...";
 
     try {
+      const showDemoBadge = showBadgeInput ? showBadgeInput.checked : true;
       const updated = await apiJson("/admin/demo/confirm", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           semester,
           filename: state.draft.filename || "demo.xlsx",
+          show_demo_badge: showDemoBadge,
           entries,
         }),
       });
@@ -763,7 +771,7 @@
       updateStatusChrome();
       renderPreview();
       showFeedback(
-        `Đã lưu và bật thời khóa biểu Demo (${updated.entries_count} lớp, HK ${updated.semester || "—"}).`,
+        `Đã lưu và bật đồng bộ thời khóa biểu (${updated.entries_count} lớp, HK ${updated.semester || "—"}).`,
         "success"
       );
     } catch (err) {
@@ -827,8 +835,8 @@
       }
       showFeedback(
         desired
-          ? "Đã bật đồng bộ thời khóa biểu Demo cho tài khoản Admin."
-          : "Đã tắt đồng bộ thời khóa biểu Demo (dữ liệu vẫn được giữ lại).",
+          ? "Đã bật đồng bộ thời khóa biểu Excel cho tài khoản của bạn."
+          : "Đã tắt đồng bộ thời khóa biểu Excel (dữ liệu vẫn được giữ lại).",
         "success"
       );
     } catch (err) {
@@ -839,6 +847,45 @@
       toggleInput.disabled = false;
     }
   });
+
+  // Toggle Show [Demo] Badge
+  if (showBadgeInput) {
+    showBadgeInput.addEventListener("change", async () => {
+      const desiredBadge = showBadgeInput.checked;
+      const hasSaved =
+        (state.saved.entries_count || 0) > 0 || Boolean(state.saved.filename);
+      if (!hasSaved) {
+        state.saved.show_demo_badge = desiredBadge;
+        return;
+      }
+
+      showBadgeInput.disabled = true;
+      try {
+        const updated = await apiJson("/admin/demo/badge", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ show_demo_badge: desiredBadge }),
+        });
+        state.saved = updated;
+        updateStatusChrome();
+        if (state.mode === "saved") {
+          renderPreview();
+        }
+        showFeedback(
+          desiredBadge
+            ? "Đã bật nhãn [Demo] cho thời khóa biểu Excel."
+            : "Đã tắt nhãn [Demo] — lịch được lưu như lịch chính thức có nhắc nhở.",
+          "success"
+        );
+      } catch (err) {
+        showBadgeInput.checked = !desiredBadge;
+        updateStatusChrome();
+        showFeedback(err.message, "error");
+      } finally {
+        showBadgeInput.disabled = false;
+      }
+    });
+  }
 
   // Delete Demo
   btnDeleteDemo.addEventListener("click", async () => {
@@ -941,6 +988,145 @@
       const q = searchInput.value.trim().toLowerCase();
       filterTable("unique-emails-table", "unique-emails-visible-count", q);
       filterTable("registered-users-table", "registered-users-visible-count", q);
+    });
+  }
+
+  // Contributor Management (Admin-only)
+  const contributorForm = document.getElementById("create-contributor-form");
+  const contributorFeedback = document.getElementById("contributor-feedback");
+  const registeredUsersTable = document.getElementById("registered-users-table");
+
+  function showContributorFeedback(message, isError) {
+    if (!contributorFeedback) return;
+    if (!message) {
+      contributorFeedback.className = "alert hidden";
+      contributorFeedback.textContent = "";
+      return;
+    }
+    contributorFeedback.className = `alert ${isError ? "alert-error" : "alert-success"}`;
+    contributorFeedback.textContent = message;
+  }
+
+  if (contributorForm) {
+    contributorForm.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const emailEl = document.getElementById("contrib-email");
+      const nameEl = document.getElementById("contrib-full-name");
+      const pwEl = document.getElementById("contrib-password");
+      const submitBtn = document.getElementById("btn-create-contributor");
+      if (!emailEl || !nameEl || !pwEl) return;
+
+      const prevText = submitBtn ? submitBtn.textContent : "";
+      if (submitBtn) {
+        submitBtn.disabled = true;
+        submitBtn.textContent = "Đang tạo...";
+      }
+      showContributorFeedback("", false);
+
+      try {
+        const res = await apiJson("/admin/contributors", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            email: emailEl.value.trim(),
+            full_name: nameEl.value.trim(),
+            password: pwEl.value,
+          }),
+        });
+        const u = res.user;
+        if (registeredUsersTable && u) {
+          const tbody = registeredUsersTable.querySelector("tbody");
+          if (tbody) {
+            const emptyRow = tbody.querySelector(".empty-state-row");
+            if (emptyRow) emptyRow.remove();
+            const tr = document.createElement("tr");
+            tr.dataset.search = `${u.username} ${u.full_name} ${u.email} ${u.role} ${u.auth_provider}`;
+            tr.innerHTML = `
+              <td class="cell-strong">${escapeHtml(u.username)}</td>
+              <td>${escapeHtml(u.full_name || "—")}</td>
+              <td>${escapeHtml(u.email)}</td>
+              <td><span class="badge">${escapeHtml(u.auth_provider || "sso")}</span></td>
+              <td><span class="badge badge-emerald">${escapeHtml(u.role)}</span></td>
+              <td><span class="muted">Not linked</span></td>
+              <td><span class="badge">0</span></td>
+              <td><button type="button" class="btn btn-secondary btn-sm btn-toggle-role" data-user-id="${escapeHtml(u.id)}" data-next-role="student">Hạ về Student</button></td>
+            `;
+            tbody.appendChild(tr);
+          }
+        }
+        contributorForm.reset();
+        showContributorFeedback(
+          `Đã tạo tài khoản Contributor "${u ? u.email : ""}" thành công.`,
+          false
+        );
+      } catch (err) {
+        showContributorFeedback(err.message, true);
+      } finally {
+        if (submitBtn) {
+          submitBtn.disabled = false;
+          submitBtn.textContent = prevText;
+        }
+      }
+    });
+  }
+
+  if (registeredUsersTable) {
+    registeredUsersTable.addEventListener("click", async (event) => {
+      const btn = event.target.closest(".btn-toggle-role");
+      if (!btn) return;
+      const userId = btn.dataset.userId;
+      const nextRole = btn.dataset.nextRole;
+      if (!userId || !nextRole) return;
+
+      let password = "";
+      if (nextRole === "contributor") {
+        const prompted = window.prompt(
+          "Nhập mật khẩu SSO cho Contributor (bỏ trống nếu giữ mật khẩu hiện tại):",
+          ""
+        );
+        if (prompted === null) return;
+        password = prompted;
+      } else {
+        const confirmed = window.confirm(
+          "Xác nhận hạ tài khoản này về Student?"
+        );
+        if (!confirmed) return;
+      }
+
+      btn.disabled = true;
+      try {
+        const res = await apiJson(`/admin/users/${encodeURIComponent(userId)}/role`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(
+            password ? { role: nextRole, password } : { role: nextRole }
+          ),
+        });
+        const updatedRole = res.user ? res.user.role : nextRole;
+        const row = btn.closest("tr");
+        if (row) {
+          const roleCell = row.children[4];
+          if (roleCell) {
+            const cls = updatedRole === "contributor" ? "badge-emerald" : "";
+            roleCell.innerHTML = `<span class="badge ${cls}">${escapeHtml(updatedRole)}</span>`;
+          }
+          if (updatedRole === "contributor") {
+            btn.dataset.nextRole = "student";
+            btn.textContent = "Hạ về Student";
+          } else {
+            btn.dataset.nextRole = "contributor";
+            btn.textContent = "Cấp Contributor";
+          }
+        }
+        showContributorFeedback(
+          `Đã cập nhật quyền thành "${updatedRole}".`,
+          false
+        );
+      } catch (err) {
+        showContributorFeedback(err.message, true);
+      } finally {
+        btn.disabled = false;
+      }
     });
   }
 

@@ -129,10 +129,13 @@
 
   const toggleInput = document.getElementById("demo-toggle-input");
   const toggleLabel = document.getElementById("demo-toggle-label");
+  const showBadgeInput = document.getElementById("demo-show-badge-input");
   const activePill = document.getElementById("demo-active-pill");
   const btnViewSaved = document.getElementById("btn-view-saved-demo");
   const btnDeleteDemo = document.getElementById("btn-delete-demo");
   const feedbackEl = document.getElementById("demo-feedback");
+  const contribForm = document.getElementById("contributor-create-form");
+  const contribFeedbackEl = document.getElementById("contributor-feedback");
 
   const previewForm = document.getElementById("demo-preview-form");
   const dropzone = document.getElementById("demo-dropzone");
@@ -167,6 +170,7 @@
   const state = {
     saved: {
       demo_enabled: manager.dataset.demoEnabled === "true",
+      show_demo_badge: manager.dataset.showDemoBadge !== "false",
       semester: manager.dataset.demoSemester || null,
       filename: manager.dataset.demoFilename || null,
       entries_count: 0,
@@ -222,7 +226,10 @@
     const hasSaved = (saved.entries_count || 0) > 0 || Boolean(saved.filename);
 
     toggleInput.checked = enabled;
-    toggleLabel.textContent = enabled ? "Demo Đang Bật" : "Demo Đang Tắt";
+    toggleLabel.textContent = enabled ? "Đồng bộ Đang Bật" : "Đồng bộ Đang Tắt";
+    if (showBadgeInput && state.mode !== "draft") {
+      showBadgeInput.checked = saved.show_demo_badge !== false;
+    }
 
     if (kpiBadge) {
       kpiBadge.className = `badge ${enabled ? "badge-emerald" : "badge-off"}`;
@@ -677,6 +684,7 @@
         body: JSON.stringify({
           semester,
           filename: state.draft.filename || "demo.xlsx",
+          show_demo_badge: showBadgeInput ? showBadgeInput.checked : true,
           entries,
         }),
       });
@@ -750,8 +758,8 @@
       }
       showFeedback(
         desired
-          ? "Đã bật đồng bộ thời khóa biểu Demo cho tài khoản Admin."
-          : "Đã tắt đồng bộ thời khóa biểu Demo (dữ liệu vẫn được giữ lại).",
+          ? "Đã bật đồng bộ thời khóa biểu cho tài khoản của bạn."
+          : "Đã tắt đồng bộ thời khóa biểu (dữ liệu vẫn được giữ lại).",
         "success"
       );
     } catch (err) {
@@ -762,6 +770,40 @@
       toggleInput.disabled = false;
     }
   });
+
+  if (showBadgeInput) {
+    showBadgeInput.addEventListener("change", async () => {
+      const desired = showBadgeInput.checked;
+      if (state.mode === "draft") {
+        return;
+      }
+      showBadgeInput.disabled = true;
+      try {
+        const updated = await apiJson("/admin/demo/badge", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ show_demo_badge: desired }),
+        });
+        state.saved = updated;
+        updateStatusChrome();
+        if (state.mode === "saved") {
+          renderPreview();
+        }
+        showFeedback(
+          desired
+            ? "Đã bật nhãn [Demo] cho các lớp nhập từ Excel."
+            : "Đã chuyển các lớp nhập từ Excel thành môn học thường (có nhắc nhở).",
+          "success"
+        );
+      } catch (err) {
+        showBadgeInput.checked = !desired;
+        updateStatusChrome();
+        showFeedback(err.message, "error");
+      } finally {
+        showBadgeInput.disabled = false;
+      }
+    });
+  }
 
   // Delete Demo
   btnDeleteDemo.addEventListener("click", async () => {
@@ -866,6 +908,51 @@
       filterTable("registered-users-table", "registered-users-visible-count", q);
     });
   }
+
+  if (contribForm) {
+    contribForm.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const email = document.getElementById("contrib-email").value.trim();
+      const fullName = document.getElementById("contrib-full-name").value.trim();
+      const password = document.getElementById("contrib-password").value;
+      if (contribFeedbackEl) {
+        contribFeedbackEl.className = "alert hidden";
+      }
+      try {
+        await apiJson("/admin/contributors", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ email, full_name: fullName, password }),
+        });
+        window.location.reload();
+      } catch (err) {
+        if (contribFeedbackEl) {
+          contribFeedbackEl.className = "alert alert-error";
+          contribFeedbackEl.textContent = err.message;
+        }
+      }
+    });
+  }
+
+  document.querySelectorAll(".btn-toggle-role").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const userId = btn.dataset.userId;
+      const nextRole = btn.dataset.nextRole;
+      if (!userId || !nextRole) return;
+      btn.disabled = true;
+      try {
+        await apiJson(`/admin/users/${encodeURIComponent(userId)}/role`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ role: nextRole }),
+        });
+        window.location.reload();
+      } catch (err) {
+        btn.disabled = false;
+        showFeedback(err.message, "error");
+      }
+    });
+  });
 
   // Initial Hydration
   loadSavedState({ openPreviewIfPresent: true });

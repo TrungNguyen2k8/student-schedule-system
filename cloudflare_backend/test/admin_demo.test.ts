@@ -2,12 +2,14 @@
 import { applyD1Migrations, env, SELF, type D1Migration } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
 import { EXAM_COLOR_HEX, SUBJECT_COLOR_PALETTE } from "../src/colors";
+import { signShortToken } from "../src/security";
 import type {
   DemoScheduleRow,
   Env,
   ScheduleOut,
   ScheduleRow,
   UniqueLoginEmailRow,
+  UserOut,
   UserRow,
 } from "../src/types";
 
@@ -57,20 +59,31 @@ async function registerStudent(email: string, username: string) {
   };
 }
 
-describe("Admin Console, Demo Timetable & Bulk Import", () => {
+describe("Web Portal, Admin Console, Demo Timetable & Bulk Import", () => {
   beforeEach(async () => {
     await applyD1Migrations(testEnv.DB, testEnv.TEST_MIGRATIONS);
   });
 
-  it("enforces /admin auth guards (303 redirect unauth, 403 for student) and /admin/login cookie + admin-web email", async () => {
-    // 1. Unauthenticated /admin -> 303 redirect to /admin/login
+  it("enforces multi-user portal access and admin-only guards (403 on admin endpoints for students/contributors)", async () => {
+    // 1. Unauthenticated redirects & 401s
+    const unauthRoot = await SELF.fetch("http://example.com/", {
+      redirect: "manual",
+    });
+    expect(unauthRoot.status).toBe(303);
+    expect(unauthRoot.headers.get("location")).toBe("/login");
+
+    const unauthPortal = await SELF.fetch("http://example.com/portal", {
+      redirect: "manual",
+    });
+    expect(unauthPortal.status).toBe(303);
+    expect(unauthPortal.headers.get("location")).toBe("/login");
+
     const unauthDash = await SELF.fetch("http://example.com/admin", {
       redirect: "manual",
     });
     expect(unauthDash.status).toBe(303);
     expect(unauthDash.headers.get("location")).toBe("/admin/login");
 
-    // Unauthenticated API endpoints -> 401
     expect((await SELF.fetch("http://example.com/admin/demo/state")).status).toBe(401);
     expect(
       (await SELF.fetch("http://example.com/admin/demo/template.xlsx")).status
@@ -78,21 +91,73 @@ describe("Admin Console, Demo Timetable & Bulk Import", () => {
     expect((await SELF.fetch("http://example.com/admin/template.csv")).status).toBe(
       401
     );
+    expect(
+      (
+        await SELF.fetch("http://example.com/admin/contributors", {
+          method: "POST",
+        })
+      ).status
+    ).toBe(401);
 
-    // 2. Register student -> 403 on /admin, /admin/login, and /admin/demo/*
+    // 2. Student can access /portal & /admin/demo/* (scoped to self, NO admin UI), but gets 403 on SSO & admin-only APIs
     const student = await registerStudent("stu_guard@hcmut.edu.vn", "stu_guard");
     const studentCookie = `admin_token=${student.access_token}`;
 
-    const studentDash = await SELF.fetch("http://example.com/admin", {
+    const studentPortal = await SELF.fetch("http://example.com/portal", {
       headers: { Cookie: studentCookie },
-      redirect: "manual",
     });
-    expect(studentDash.status).toBe(403);
+    expect(studentPortal.status).toBe(200);
+    const studentPortalHtml = await studentPortal.text();
+    expect(studentPortalHtml).toContain("demo-manager");
+    expect(studentPortalHtml).toContain("demo-show-badge-input");
+    expect(studentPortalHtml).not.toContain("Total Registered Accounts");
+    expect(studentPortalHtml).not.toContain("contributor-manager");
+    expect(studentPortalHtml).not.toContain("registered-users-table");
 
     const studentState = await SELF.fetch("http://example.com/admin/demo/state", {
       headers: { Cookie: studentCookie },
     });
-    expect(studentState.status).toBe(403);
+    expect(studentState.status).toBe(200);
+    const studentStateData = (await studentState.json()) as {
+      show_demo_badge: boolean;
+      entries_count: number;
+    };
+    expect(studentStateData.show_demo_badge).toBe(true);
+    expect(studentStateData.entries_count).toBe(0);
+
+    // Admin-only routes -> 403 for student
+    expect(
+      (
+        await SELF.fetch("http://example.com/admin/template.csv", {
+          headers: { Cookie: studentCookie },
+        })
+      ).status
+    ).toBe(403);
+    expect(
+      (
+        await SELF.fetch("http://example.com/admin/contributors", {
+          method: "POST",
+          headers: { Cookie: studentCookie, "Content-Type": "application/json" },
+          body: JSON.stringify({
+            email: "c@hcmut.edu.vn",
+            full_name: "C",
+            password: "Password1",
+          }),
+        })
+      ).status
+    ).toBe(403);
+    expect(
+      (
+        await SELF.fetch(
+          `http://example.com/admin/users/${student.user.id}/role`,
+          {
+            method: "POST",
+            headers: { Cookie: studentCookie, "Content-Type": "application/json" },
+            body: JSON.stringify({ role: "contributor" }),
+          }
+        )
+      ).status
+    ).toBe(403);
 
     const stuForm = new URLSearchParams();
     stuForm.set("identifier", "stu_guard@hcmut.edu.vn");
@@ -127,13 +192,15 @@ describe("Admin Console, Demo Timetable & Bulk Import", () => {
     expect(adminEmailRow!.last_device_id).toBe("admin-web");
     expect(adminEmailRow!.login_count).toBe(1);
 
-    // 4. GET /admin renders BK Cal dashboard with SheetJS CDN before admin_demo.js
+    // 4. GET /admin renders full Admin Console with SheetJS CDN before admin_demo.js
     const dashResp = await SELF.fetch("http://example.com/admin", {
       headers: { Cookie: adminCookie },
     });
     expect(dashResp.status).toBe(200);
     const html = await dashResp.text();
     expect(html).toContain("BK Cal");
+    expect(html).toContain("Total Registered Accounts");
+    expect(html).toContain("Quản lý Contributor SSO");
     expect(html).toContain("stu_guard@hcmut.edu.vn");
     const sheetJsPos = html.indexOf("xlsx.full.min.js");
     const adminDemoJsPos = html.indexOf("/static/admin_demo.js");
@@ -141,7 +208,7 @@ describe("Admin Console, Demo Timetable & Bulk Import", () => {
     expect(adminDemoJsPos).toBeGreaterThan(sheetJsPos);
   });
 
-  it("previews 2D rows with MI1003 Excel date coercion, confirms, merges to /api/schedules, toggles, and deletes", async () => {
+  it("previews 2D rows with MI1003 Excel date coercion, confirms, switches show_demo_badge, merges to /api/schedules, toggles, and deletes", async () => {
     const adminCookie = await loginAdminWeb();
     const adminToken = adminCookie.replace(/^admin_token=/, "");
     const adminApiHeaders = {
@@ -155,7 +222,6 @@ describe("Admin Console, Demo Timetable & Bulk Import", () => {
     expect(adminUserBefore).not.toBeNull();
     const initialVersion = adminUserBefore!.schedule_version;
 
-    // 2D rows including Class_Schedule title row, blank weekday carry-forward, Tiết fallback, T2-CN, and MI1003 Excel date coercion
     const rows: unknown[][] = [
       ["Class_Schedule"],
       [
@@ -200,7 +266,7 @@ describe("Admin Console, Demo Timetable & Bulk Import", () => {
       ],
     ];
 
-    // 1. /admin/demo/preview must parse without mutating DB or bumping schedule_version
+    // 1. /admin/demo/preview must parse without mutating DB
     const previewResp = await SELF.fetch("http://example.com/admin/demo/preview", {
       method: "POST",
       headers: {
@@ -236,18 +302,15 @@ describe("Admin Console, Demo Timetable & Bulk Import", () => {
     expect(previewBody.filename).toBe("tkb_demo.xlsx");
     expect(previewBody.semester).toBe("20262");
     expect(previewBody.raw_row_count).toBe(3);
-    // 1 (MT1003) + 1 (CH1015) + 7 (MI1003 T2-CN) = 9 entries
     expect(previewBody.entries_count).toBe(9);
     expect(previewBody.entries).toHaveLength(9);
 
-    // Blank weekday carry-forward + Tiết fallback
     const ch1015 = previewBody.entries.find((e) => e.course_code === "CH1015 (TN)");
     expect(ch1015).toBeDefined();
     expect(ch1015!.iso_weekday).toBe(1);
     expect(ch1015!.start_time).toBe("12:00");
     expect(ch1015!.end_time).toBe("14:50");
 
-    // MI1003 Excel date coercion: { __excelDate: "2011-09-10" } -> [9, 10, 11] across weekdays 1..7
     const mi1003Entries = previewBody.entries.filter(
       (e) => e.course_code === "MI1003"
     );
@@ -260,7 +323,6 @@ describe("Admin Console, Demo Timetable & Bulk Import", () => {
       previewBody.warnings.some((w) => w.includes("auto-converted Excel date cell"))
     ).toBe(true);
 
-    // Palette check: all colors in 20-color palette and never EXAM_COLOR_HEX
     for (const entry of previewBody.entries) {
       expect(SUBJECT_COLOR_PALETTE).toContain(entry.color_hex);
       expect(entry.color_hex).not.toBe(EXAM_COLOR_HEX);
@@ -268,7 +330,6 @@ describe("Admin Console, Demo Timetable & Bulk Import", () => {
       expect(entry.event_type).toBe("class");
     }
 
-    // DB unchanged after preview
     const adminAfterPreview = await testEnv.DB.prepare(
       "SELECT * FROM users WHERE id = ?"
     )
@@ -277,7 +338,7 @@ describe("Admin Console, Demo Timetable & Bulk Import", () => {
     expect(adminAfterPreview!.schedule_version).toBe(initialVersion);
     expect(adminAfterPreview!.demo_enabled).toBe(0);
 
-    // 2. /admin/demo/confirm saves rows, sets demo_enabled=1, bumps version
+    // 2. /admin/demo/confirm saves rows with show_demo_badge=true, sets demo_enabled=1, bumps version
     const confirmResp = await SELF.fetch("http://example.com/admin/demo/confirm", {
       method: "POST",
       headers: {
@@ -287,18 +348,21 @@ describe("Admin Console, Demo Timetable & Bulk Import", () => {
       body: JSON.stringify({
         semester: previewBody.semester,
         filename: previewBody.filename,
+        show_demo_badge: true,
         entries: previewBody.entries,
       }),
     });
     expect(confirmResp.status).toBe(200);
     const confirmData = (await confirmResp.json()) as {
       demo_enabled: boolean;
+      show_demo_badge: boolean;
       semester: string | null;
       filename: string | null;
       entries_count: number;
       schedule_version: number;
     };
     expect(confirmData.demo_enabled).toBe(true);
+    expect(confirmData.show_demo_badge).toBe(true);
     expect(confirmData.semester).toBe("20262");
     expect(confirmData.filename).toBe("tkb_demo.xlsx");
     expect(confirmData.entries_count).toBe(9);
@@ -312,6 +376,46 @@ describe("Admin Console, Demo Timetable & Bulk Import", () => {
     const apiListBody = (await apiListResp.json()) as { schedules: ScheduleOut[] };
     expect(apiListBody.schedules).toHaveLength(9);
     expect(apiListBody.schedules.every((s) => s.source === "demo")).toBe(true);
+
+    // 3b. POST /admin/demo/badge { show_demo_badge: false } moves rows to schedules (source='web_import')
+    const badgeOffResp = await SELF.fetch("http://example.com/admin/demo/badge", {
+      method: "POST",
+      headers: { Cookie: adminCookie, "Content-Type": "application/json" },
+      body: JSON.stringify({ show_demo_badge: false }),
+    });
+    expect(badgeOffResp.status).toBe(200);
+    const badgeOffBody = (await badgeOffResp.json()) as {
+      show_demo_badge: boolean;
+      entries_count: number;
+      schedule_version: number;
+    };
+    expect(badgeOffBody.show_demo_badge).toBe(false);
+    expect(badgeOffBody.entries_count).toBe(9);
+    expect(badgeOffBody.schedule_version).toBe(initialVersion + 2);
+
+    const apiAfterBadgeOff = await SELF.fetch("http://example.com/api/schedules", {
+      headers: adminApiHeaders,
+    });
+    const badgeOffSchedules = (
+      (await apiAfterBadgeOff.json()) as { schedules: ScheduleOut[] }
+    ).schedules;
+    expect(badgeOffSchedules).toHaveLength(9);
+    expect(badgeOffSchedules.every((s) => s.source === "web_import")).toBe(true);
+    expect(badgeOffSchedules.every((s) => s.reminder_enabled === true)).toBe(true);
+
+    // Move back to show_demo_badge: true
+    const badgeOnResp = await SELF.fetch("http://example.com/admin/demo/badge", {
+      method: "POST",
+      headers: { Cookie: adminCookie, "Content-Type": "application/json" },
+      body: JSON.stringify({ show_demo_badge: true }),
+    });
+    expect(badgeOnResp.status).toBe(200);
+    const badgeOnBody = (await badgeOnResp.json()) as {
+      show_demo_badge: boolean;
+      schedule_version: number;
+    };
+    expect(badgeOnBody.show_demo_badge).toBe(true);
+    expect(badgeOnBody.schedule_version).toBe(initialVersion + 3);
 
     // 4. /admin/demo/toggle OFF preserves DB rows and hides from /api/schedules
     const toggleOffResp = await SELF.fetch(
@@ -333,7 +437,7 @@ describe("Admin Console, Demo Timetable & Bulk Import", () => {
     };
     expect(toggleOffBody.demo_enabled).toBe(false);
     expect(toggleOffBody.entries_count).toBe(9);
-    expect(toggleOffBody.schedule_version).toBe(initialVersion + 2);
+    expect(toggleOffBody.schedule_version).toBe(initialVersion + 4);
 
     const apiOffResp = await SELF.fetch("http://example.com/api/schedules", {
       headers: adminApiHeaders,
@@ -376,7 +480,7 @@ describe("Admin Console, Demo Timetable & Bulk Import", () => {
     expect(delBody.filename).toBeNull();
     expect(delBody.entries_count).toBe(0);
     expect(delBody.entries).toEqual([]);
-    expect(delBody.schedule_version).toBe(initialVersion + 4);
+    expect(delBody.schedule_version).toBe(initialVersion + 6);
 
     const remainingDemo = await testEnv.DB.prepare(
       "SELECT * FROM demo_schedules WHERE user_id = ?"
@@ -385,7 +489,6 @@ describe("Admin Console, Demo Timetable & Bulk Import", () => {
       .all<DemoScheduleRow>();
     expect(remainingDemo.results?.length ?? 0).toBe(0);
 
-    // Enabling toggle when 0 rows exist -> 400
     const emptyToggle = await SELF.fetch("http://example.com/admin/demo/toggle", {
       method: "POST",
       headers: {
@@ -404,7 +507,6 @@ describe("Admin Console, Demo Timetable & Bulk Import", () => {
       "import_target"
     );
 
-    // 1. Static assets (/static/admin.css & /static/admin_demo.js)
     const cssResp = await SELF.fetch("http://example.com/static/admin.css");
     expect(cssResp.status).toBe(200);
     expect(cssResp.headers.get("content-type")).toContain("text/css");
@@ -415,9 +517,9 @@ describe("Admin Console, Demo Timetable & Bulk Import", () => {
     expect(jsResp.headers.get("content-type")).toContain("javascript");
     const jsText = await jsResp.text();
     expect(jsText).toContain("/admin/demo/preview");
+    expect(jsText).toContain("/admin/demo/badge");
     expect(jsText).toContain("__excelDate");
 
-    // 2. /admin/demo/template.xlsx (valid PK zip magic bytes) & /admin/template.csv
     const xlsxTplResp = await SELF.fetch(
       "http://example.com/admin/demo/template.xlsx",
       { headers: { Cookie: adminCookie } }
@@ -428,8 +530,8 @@ describe("Admin Console, Demo Timetable & Bulk Import", () => {
     );
     const xlsxBytes = new Uint8Array(await xlsxTplResp.arrayBuffer());
     expect(xlsxBytes.byteLength).toBeGreaterThan(1000);
-    expect(xlsxBytes[0]).toBe(0x50); // 'P'
-    expect(xlsxBytes[1]).toBe(0x4b); // 'K'
+    expect(xlsxBytes[0]).toBe(0x50);
+    expect(xlsxBytes[1]).toBe(0x4b);
 
     const csvTplResp = await SELF.fetch("http://example.com/admin/template.csv", {
       headers: { Cookie: adminCookie },
@@ -441,7 +543,6 @@ describe("Admin Console, Demo Timetable & Bulk Import", () => {
       "user_email,semester,course_code,subject_name,room,group_section,instructor,credits,day_of_week,periods,start_time,end_time,specific_weeks"
     );
 
-    // 3. /admin/import multipart CSV upload
     const csvPayload = [
       "user_email,semester,course_code,subject_name,room,group_section,instructor,credits,day_of_week,periods,start_time,end_time,specific_weeks",
       'import_target@hcmut.edu.vn,20261,CO3001,Software Engineering,H6-401,L01,Prof. Tran,3.0,2,"4 - 5",09:00,10:50,35|36|37',
@@ -459,7 +560,6 @@ describe("Admin Console, Demo Timetable & Bulk Import", () => {
     });
     expect(csvImportResp.status).toBe(200);
 
-    // 4. /admin/import SheetJS JSON upload (Sunday 'CN' -> iso_weekday 7)
     const jsonImportResp = await SELF.fetch("http://example.com/admin/import", {
       method: "POST",
       headers: {
@@ -504,7 +604,6 @@ describe("Admin Console, Demo Timetable & Bulk Import", () => {
     });
     expect(jsonImportResp.status).toBe(200);
 
-    // Verify both rows inserted and user's schedule_version bumped twice (1 -> 3)
     const updatedTarget = await testEnv.DB.prepare(
       "SELECT * FROM users WHERE id = ?"
     )
@@ -526,5 +625,163 @@ describe("Admin Console, Demo Timetable & Bulk Import", () => {
     expect(co3099.course_code).toBe("CO3099");
     expect(co3099.iso_weekday).toBe(7);
     expect(JSON.parse(co3099.specific_weeks_json)).toEqual([38, 39]);
+  });
+
+  it("supports /login/code, /portal/google-onboarding, and admin Contributor & role management", async () => {
+    const adminCookie = await loginAdminWeb();
+
+    // 1. Create Contributor via POST /admin/contributors
+    const createContribResp = await SELF.fetch(
+      "http://example.com/admin/contributors",
+      {
+        method: "POST",
+        headers: {
+          Cookie: adminCookie,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          email: "Contrib.One@hcmut.edu.vn",
+          full_name: "Contributor One",
+          password: "ContribPassword@1",
+        }),
+      }
+    );
+    expect(createContribResp.status).toBe(201);
+    const contribData = (await createContribResp.json()) as { user: UserOut };
+    expect(contribData.user.email).toBe("contrib.one@hcmut.edu.vn");
+    expect(contribData.user.username).toBe("contrib.one");
+    expect(contribData.user.role).toBe("contributor");
+    expect(contribData.user.auth_provider).toBe("sso");
+
+    // Contributor logs in via /admin/login -> redirects to /portal
+    const contribForm = new URLSearchParams();
+    contribForm.set("identifier", "contrib.one@hcmut.edu.vn");
+    contribForm.set("password", "ContribPassword@1");
+    const contribWebLogin = await SELF.fetch("http://example.com/admin/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: contribForm.toString(),
+      redirect: "manual",
+    });
+    expect(contribWebLogin.status).toBe(303);
+    expect(contribWebLogin.headers.get("location")).toBe("/portal");
+    const contribCookie = extractAdminCookie(contribWebLogin);
+
+    // Contributor cannot hit admin-only endpoints (403)
+    expect(
+      (
+        await SELF.fetch("http://example.com/admin/contributors", {
+          method: "POST",
+          headers: { Cookie: contribCookie, "Content-Type": "application/json" },
+          body: JSON.stringify({
+            email: "x@hcmut.edu.vn",
+            full_name: "X",
+            password: "Password1",
+          }),
+        })
+      ).status
+    ).toBe(403);
+
+    // 2. Admin promotes & demotes a student via POST /admin/users/:id/role, cannot modify admin
+    const student = await registerStudent("promote_me@hcmut.edu.vn", "promote_me");
+    const promoteResp = await SELF.fetch(
+      `http://example.com/admin/users/${student.user.id}/role`,
+      {
+        method: "POST",
+        headers: { Cookie: adminCookie, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          role: "contributor",
+          password: "PromotedPassword@1",
+        }),
+      }
+    );
+    expect(promoteResp.status).toBe(200);
+    expect(((await promoteResp.json()) as { user: UserOut }).user.role).toBe(
+      "contributor"
+    );
+
+    const demoteResp = await SELF.fetch(
+      `http://example.com/admin/users/${student.user.id}/role`,
+      {
+        method: "POST",
+        headers: { Cookie: adminCookie, "Content-Type": "application/json" },
+        body: JSON.stringify({ role: "student" }),
+      }
+    );
+    expect(demoteResp.status).toBe(200);
+    expect(((await demoteResp.json()) as { user: UserOut }).user.role).toBe(
+      "student"
+    );
+
+    const adminUser = await testEnv.DB.prepare(
+      "SELECT id FROM users WHERE role = 'admin' LIMIT 1"
+    ).first<{ id: number }>();
+    const modifyAdminResp = await SELF.fetch(
+      `http://example.com/admin/users/${adminUser!.id}/role`,
+      {
+        method: "POST",
+        headers: { Cookie: adminCookie, "Content-Type": "application/json" },
+        body: JSON.stringify({ role: "student" }),
+      }
+    );
+    expect(modifyAdminResp.status).toBe(403);
+
+    // 3. Web 6-digit login code form (/login/code)
+    const codeIssueResp = await SELF.fetch(
+      "http://example.com/api/auth/web-code",
+      {
+        method: "POST",
+        headers: { Authorization: `Bearer ${student.access_token}` },
+      }
+    );
+    expect(codeIssueResp.status).toBe(200);
+    const { code } = (await codeIssueResp.json()) as { code: string };
+
+    const codeForm = new URLSearchParams();
+    codeForm.set("code", code);
+    const webCodeLogin = await SELF.fetch("http://example.com/login/code", {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: codeForm.toString(),
+      redirect: "manual",
+    });
+    expect(webCodeLogin.status).toBe(303);
+    expect(webCodeLogin.headers.get("location")).toBe("/portal");
+    expect(extractAdminCookie(webCodeLogin).startsWith("admin_token=")).toBe(true);
+
+    // 4. Web Google onboarding GET & POST (/portal/google-onboarding)
+    const pendingToken = await signShortToken(
+      {
+        sub: "web-google-sub-99",
+        email: "webgoogle@gmail.com",
+        name: "Web Google",
+        picture: "https://example.com/avatar.png",
+      },
+      testEnv.JWT_SECRET,
+      600
+    );
+    const getOnboard = await SELF.fetch(
+      `http://example.com/portal/google-onboarding?pending_token=${encodeURIComponent(
+        pendingToken
+      )}`
+    );
+    expect(getOnboard.status).toBe(200);
+    expect(await getOnboard.text()).toContain("webgoogle@gmail.com");
+
+    const onboardForm = new URLSearchParams();
+    onboardForm.set("pending_token", pendingToken);
+    onboardForm.set("full_name", "Web Google User");
+    const postOnboard = await SELF.fetch(
+      "http://example.com/portal/google-onboarding",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: onboardForm.toString(),
+        redirect: "manual",
+      }
+    );
+    expect(postOnboard.status).toBe(303);
+    expect(postOnboard.headers.get("location")).toBe("/portal");
+    expect(extractAdminCookie(postOnboard).startsWith("admin_token=")).toBe(true);
   });
 });

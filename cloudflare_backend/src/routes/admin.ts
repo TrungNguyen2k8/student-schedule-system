@@ -3,18 +3,28 @@ import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { EXAM_COLOR_HEX, subjectColorHex } from "../colors";
 import { cellToStr, parseDemoRows, parseWeekdayToIso } from "../demo_parser";
 import {
+  completeGoogleUserUpsert,
   createAccessToken,
+  deriveUniqueUsername,
   getUserFromToken,
+  hashPassword,
   parseWeeksJson,
   recordUniqueLoginEmail,
+  redeemWebLoginCode,
   seedInitialAdmin,
   serializeDemoSchedule,
+  serializeSchedule,
+  serializeUser,
   utcNowIso,
   verifyPassword,
+  verifyShortToken,
+  type GooglePendingPayload,
 } from "../security";
 import type {
   AppEnv,
   DemoScheduleRow,
+  ScheduleOut,
+  ScheduleRow,
   UniqueLoginEmailRow,
   UserRow,
 } from "../types";
@@ -23,7 +33,7 @@ import {
   type DashboardUserRow,
   type DashboardViewData,
 } from "../views/dashboard";
-import { renderLoginPage } from "../views/login";
+import { renderGoogleOnboardingPage, renderLoginPage } from "../views/login";
 import { DEMO_TEMPLATE_XLSX_B64, LEGACY_TEMPLATE_CSV } from "../static_assets";
 
 export const adminRoutes = new Hono<AppEnv>();
@@ -53,6 +63,16 @@ async function resolveAuthenticatedUser(
   return getUserFromToken(c.env.DB, token, c.env.JWT_SECRET);
 }
 
+async function requirePortalApi(
+  c: Context<AppEnv>
+): Promise<UserRow | Response> {
+  const user = await resolveAuthenticatedUser(c);
+  if (!user) {
+    return c.json({ detail: "Authentication required" }, 401);
+  }
+  return user;
+}
+
 async function requireAdminApi(
   c: Context<AppEnv>
 ): Promise<UserRow | Response> {
@@ -64,6 +84,15 @@ async function requireAdminApi(
     return c.json({ detail: "Administrator privileges required" }, 403);
   }
   return user;
+}
+
+function setAuthCookie(c: Context<AppEnv>, token: string): void {
+  setCookie(c, ADMIN_COOKIE_NAME, token, {
+    httpOnly: true,
+    sameSite: "Lax",
+    path: "/",
+    secure: c.req.url.startsWith("https://"),
+  });
 }
 
 function defaultDemoSemester(): string {
@@ -243,31 +272,55 @@ function decodeBase64ToBytes(b64: string): Uint8Array {
   return bytes;
 }
 
-async function serializeDemoState(db: D1Database, adminUser: UserRow) {
-  const { results } = await db
-    .prepare(
-      `SELECT * FROM demo_schedules
-       WHERE user_id = ?
-       ORDER BY iso_weekday ASC, start_time ASC, subject_name ASC`
-    )
-    .bind(adminUser.id)
-    .all<DemoScheduleRow>();
-
-  const rows = results ?? [];
-  const entries = rows.map(serializeDemoSchedule);
+async function serializeDemoState(db: D1Database, user: UserRow) {
+  const showDemoBadge = Boolean(user.demo_show_badge ?? 1);
+  let entries: ScheduleOut[];
   const weekSet = new Set<number>();
-  for (const row of rows) {
-    for (const w of parseWeeksJson(row.specific_weeks_json)) {
-      weekSet.add(w);
+
+  if (showDemoBadge) {
+    const { results } = await db
+      .prepare(
+        `SELECT * FROM demo_schedules
+         WHERE user_id = ?
+         ORDER BY iso_weekday ASC, start_time ASC, subject_name ASC`
+      )
+      .bind(user.id)
+      .all<DemoScheduleRow>();
+
+    const rows = results ?? [];
+    entries = rows.map(serializeDemoSchedule);
+    for (const row of rows) {
+      for (const w of parseWeeksJson(row.specific_weeks_json)) {
+        weekSet.add(w);
+      }
+    }
+  } else {
+    const { results } = await db
+      .prepare(
+        `SELECT * FROM schedules
+         WHERE user_id = ? AND source = 'web_import' AND is_deleted = 0
+         ORDER BY iso_weekday ASC, start_time ASC, subject_name ASC`
+      )
+      .bind(user.id)
+      .all<ScheduleRow>();
+
+    const rows = results ?? [];
+    entries = rows.map(serializeSchedule);
+    for (const row of rows) {
+      for (const w of parseWeeksJson(row.specific_weeks_json)) {
+        weekSet.add(w);
+      }
     }
   }
+
   const weeks = Array.from(weekSet).sort((a, b) => a - b);
 
   return {
-    demo_enabled: Boolean(adminUser.demo_enabled),
-    semester: adminUser.demo_semester ?? null,
-    filename: adminUser.demo_filename ?? null,
-    schedule_version: Number(adminUser.schedule_version ?? 1),
+    demo_enabled: Boolean(user.demo_enabled),
+    show_demo_badge: showDemoBadge,
+    semester: user.demo_semester ?? null,
+    filename: user.demo_filename ?? null,
+    schedule_version: Number(user.schedule_version ?? 1),
     entries_count: entries.length,
     weeks,
     entries,
@@ -276,86 +329,177 @@ async function serializeDemoState(db: D1Database, adminUser: UserRow) {
 
 async function buildDashboardContext(
   db: D1Database,
-  adminUser: UserRow,
+  user: UserRow,
   importedCount: number | null = null,
   importErrors: string[] = []
 ): Promise<DashboardViewData> {
-  const [uniqueRes, countsRes, usersRes, demoCountRow] = await Promise.all([
-    db
-      .prepare(
-        `SELECT id, email, first_login_at, last_login_at, login_count, last_device_id
-         FROM unique_login_emails
-         ORDER BY last_login_at DESC`
-      )
-      .all<UniqueLoginEmailRow>(),
-    db
-      .prepare(
-        `SELECT user_id, COUNT(id) AS cnt
-         FROM schedules
-         WHERE is_deleted = 0
-         GROUP BY user_id`
-      )
-      .all<{ user_id: number; cnt: number }>(),
-    db
-      .prepare(
-        `SELECT id, username, email, role, hcmut_username
-         FROM users
-         ORDER BY id ASC`
-      )
-      .all<{
-        id: number;
-        username: string;
-        email: string;
-        role: string;
-        hcmut_username: string | null;
-      }>(),
-    db
-      .prepare("SELECT COUNT(id) AS cnt FROM demo_schedules WHERE user_id = ?")
-      .bind(adminUser.id)
-      .first<{ cnt: number }>(),
-  ]);
+  const isAdmin = user.role === "admin";
+  const showDemoBadge = Boolean(user.demo_show_badge ?? 1);
+  const demoCountQuery = showDemoBadge
+    ? db
+        .prepare("SELECT COUNT(id) AS cnt FROM demo_schedules WHERE user_id = ?")
+        .bind(user.id)
+        .first<{ cnt: number }>()
+    : db
+        .prepare(
+          "SELECT COUNT(id) AS cnt FROM schedules WHERE user_id = ? AND source = 'web_import' AND is_deleted = 0"
+        )
+        .bind(user.id)
+        .first<{ cnt: number }>();
 
-  const countByUser = new Map<number, number>();
-  for (const row of countsRes.results ?? []) {
-    countByUser.set(Number(row.user_id), Number(row.cnt));
+  let uniqueEmails: UniqueLoginEmailRow[] = [];
+  let users: DashboardUserRow[] = [];
+  let totalUsers = 0;
+  let uniqueEmailsCount = 0;
+
+  if (isAdmin) {
+    const [uniqueRes, countsRes, usersRes, demoCountRow] = await Promise.all([
+      db
+        .prepare(
+          `SELECT id, email, first_login_at, last_login_at, login_count, last_device_id
+           FROM unique_login_emails
+           ORDER BY last_login_at DESC`
+        )
+        .all<UniqueLoginEmailRow>(),
+      db
+        .prepare(
+          `SELECT user_id, COUNT(id) AS cnt
+           FROM schedules
+           WHERE is_deleted = 0
+           GROUP BY user_id`
+        )
+        .all<{ user_id: number; cnt: number }>(),
+      db
+        .prepare(
+          `SELECT id, username, full_name, email, role, auth_provider, hcmut_username
+           FROM users
+           ORDER BY id ASC`
+        )
+        .all<{
+          id: number;
+          username: string;
+          full_name: string;
+          email: string;
+          role: string;
+          auth_provider: string;
+          hcmut_username: string | null;
+        }>(),
+      demoCountQuery,
+    ]);
+
+    const countByUser = new Map<number, number>();
+    for (const row of countsRes.results ?? []) {
+      countByUser.set(Number(row.user_id), Number(row.cnt));
+    }
+
+    uniqueEmails = uniqueRes.results ?? [];
+    const allUsers = usersRes.results ?? [];
+    users = allUsers.map((u) => ({
+      id: Number(u.id),
+      username: u.username,
+      full_name: u.full_name ?? "",
+      email: u.email,
+      role: u.role,
+      auth_provider: u.auth_provider ?? "sso",
+      hcmut_username: u.hcmut_username,
+      schedule_count: countByUser.get(Number(u.id)) ?? 0,
+    }));
+    totalUsers = allUsers.length;
+    uniqueEmailsCount = uniqueEmails.length;
+
+    const defaultDemoSem = defaultDemoSemester();
+    return {
+      adminEmail: user.email,
+      isAdmin: true,
+      currentUser: {
+        id: Number(user.id),
+        email: user.email,
+        username: user.username,
+        full_name: user.full_name ?? "",
+        role: user.role,
+        auth_provider: user.auth_provider ?? "sso",
+      },
+      uniqueEmails,
+      users,
+      totalUsers,
+      uniqueEmailsCount,
+      demoEnabled: Boolean(user.demo_enabled),
+      demoShowBadge: showDemoBadge,
+      demoSemester: user.demo_semester || defaultDemoSem,
+      demoFilename: user.demo_filename ?? null,
+      demoEntriesCount: Number(demoCountRow?.cnt ?? 0),
+      defaultDemoSemester: defaultDemoSem,
+      importedCount,
+      importErrors,
+    };
   }
 
-  const uniqueEmails = uniqueRes.results ?? [];
-  const allUsers = usersRes.results ?? [];
-  const users: DashboardUserRow[] = allUsers.map((u) => ({
-    username: u.username,
-    email: u.email,
-    role: u.role,
-    hcmut_username: u.hcmut_username,
-    schedule_count: countByUser.get(Number(u.id)) ?? 0,
-  }));
-
+  const demoCountRow = await demoCountQuery;
   const defaultDemoSem = defaultDemoSemester();
   return {
-    adminEmail: adminUser.email,
+    adminEmail: user.email,
+    isAdmin: false,
+    currentUser: {
+      id: Number(user.id),
+      email: user.email,
+      username: user.username,
+      full_name: user.full_name ?? "",
+      role: user.role,
+      auth_provider: user.auth_provider ?? "sso",
+    },
     uniqueEmails,
     users,
-    totalUsers: allUsers.length,
-    uniqueEmailsCount: uniqueEmails.length,
-    demoEnabled: Boolean(adminUser.demo_enabled),
-    demoSemester: adminUser.demo_semester || defaultDemoSem,
-    demoFilename: adminUser.demo_filename ?? null,
+    totalUsers: 0,
+    uniqueEmailsCount: 0,
+    demoEnabled: Boolean(user.demo_enabled),
+    demoShowBadge: showDemoBadge,
+    demoSemester: user.demo_semester || defaultDemoSem,
+    demoFilename: user.demo_filename ?? null,
     demoEntriesCount: Number(demoCountRow?.cnt ?? 0),
     defaultDemoSemester: defaultDemoSem,
-    importedCount,
-    importErrors,
+    importedCount: null,
+    importErrors: [],
   };
 }
 
-// --- Auth & Dashboard HTML routes ---
+function googleEnabled(c: Context<AppEnv>): boolean {
+  return Boolean(c.env.GOOGLE_CLIENT_ID && c.env.GOOGLE_CLIENT_SECRET);
+}
+
+// --- Auth & Portal HTML routes ---
+
+adminRoutes.get("/", async (c) => {
+  await seedInitialAdmin(c.env);
+  const user = await resolveAuthenticatedUser(c);
+  return c.redirect(user ? "/portal" : "/login", 303);
+});
+
+adminRoutes.get("/login", async (c) => {
+  await seedInitialAdmin(c.env);
+  const user = await resolveAuthenticatedUser(c);
+  if (user) {
+    return c.redirect("/portal", 303);
+  }
+  return c.html(
+    renderLoginPage({
+      error: c.req.query("error") || null,
+      googleEnabled: googleEnabled(c),
+    })
+  );
+});
 
 adminRoutes.get("/admin/login", async (c) => {
   await seedInitialAdmin(c.env);
   const user = await resolveAuthenticatedUser(c);
-  if (user && user.role === "admin") {
-    return c.redirect("/admin", 303);
+  if (user) {
+    return c.redirect(user.role === "admin" ? "/admin" : "/portal", 303);
   }
-  return c.html(renderLoginPage());
+  return c.html(
+    renderLoginPage({
+      error: c.req.query("error") || null,
+      googleEnabled: googleEnabled(c),
+    })
+  );
 });
 
 adminRoutes.post("/admin/login", async (c) => {
@@ -366,37 +510,167 @@ adminRoutes.post("/admin/login", async (c) => {
   const password = typeof body.password === "string" ? body.password : "";
 
   const user = await c.env.DB.prepare(
-    "SELECT * FROM users WHERE email = ? OR username = ? LIMIT 1"
+    "SELECT * FROM users WHERE LOWER(email) = ? OR username = ? LIMIT 1"
   )
     .bind(loginId.toLowerCase(), loginId)
     .first<UserRow>();
 
-  const valid = user ? await verifyPassword(password, user.password_hash) : false;
-  if (!user || !valid) {
+  if (!user) {
     return c.html(
-      renderLoginPage({ error: "Invalid email/username or password." }),
+      renderLoginPage({
+        error: "Invalid email/username or password.",
+        googleEnabled: googleEnabled(c),
+      }),
       401
     );
   }
 
-  if (user.role !== "admin") {
+  if (user.role !== "admin" && user.role !== "contributor") {
     return c.html(
-      renderLoginPage({ error: "Administrator privileges required." }),
+      renderLoginPage({
+        error: "SSO sign-in is restricted to Admin and Contributor accounts.",
+        googleEnabled: googleEnabled(c),
+      }),
       403
     );
   }
 
-  await recordUniqueLoginEmail(c.env.DB, user.email, "admin-web");
+  const valid = user.password_hash
+    ? await verifyPassword(password, user.password_hash)
+    : false;
+  if (!valid) {
+    return c.html(
+      renderLoginPage({
+        error: "Invalid email/username or password.",
+        googleEnabled: googleEnabled(c),
+      }),
+      401
+    );
+  }
+
+  await recordUniqueLoginEmail(
+    c.env.DB,
+    user.email,
+    user.role === "admin" ? "admin-web" : "web-portal"
+  );
   const token = await createAccessToken(user.id, user.role, c.env);
 
-  setCookie(c, ADMIN_COOKIE_NAME, token, {
-    httpOnly: true,
-    sameSite: "Lax",
-    path: "/",
-    secure: c.req.url.startsWith("https://"),
-  });
+  setAuthCookie(c, token);
 
-  return c.redirect("/admin", 303);
+  return c.redirect(user.role === "admin" ? "/admin" : "/portal", 303);
+});
+
+adminRoutes.post("/login/code", async (c) => {
+  await seedInitialAdmin(c.env);
+  const body = await c.req.parseBody();
+  const rawCode = typeof body.code === "string" ? body.code.trim() : "";
+
+  const user = await redeemWebLoginCode(c.env.DB, rawCode);
+  if (!user) {
+    return c.html(
+      renderLoginPage({
+        error: "Mã đăng nhập không hợp lệ hoặc đã hết hạn.",
+        googleEnabled: googleEnabled(c),
+      }),
+      401
+    );
+  }
+
+  await recordUniqueLoginEmail(c.env.DB, user.email, "web-portal");
+  const token = await createAccessToken(user.id, user.role, c.env);
+  setAuthCookie(c, token);
+
+  return c.redirect("/portal", 303);
+});
+
+adminRoutes.get("/portal/google-onboarding", async (c) => {
+  await seedInitialAdmin(c.env);
+  const pendingToken = (c.req.query("pending_token") || "").trim();
+  if (!pendingToken) {
+    return c.redirect(
+      `/login?error=${encodeURIComponent("Thiếu phiên xác thực Google.")}`,
+      303
+    );
+  }
+
+  let pending: GooglePendingPayload;
+  try {
+    pending = await verifyShortToken<GooglePendingPayload>(
+      pendingToken,
+      c.env.JWT_SECRET
+    );
+  } catch {
+    return c.redirect(
+      `/login?error=${encodeURIComponent(
+        "Phiên đăng nhập Google đã hết hạn. Vui lòng thử lại."
+      )}`,
+      303
+    );
+  }
+
+  return c.html(
+    renderGoogleOnboardingPage({
+      pendingToken,
+      email: pending.email,
+      suggestedName: pending.name || "",
+      picture: pending.picture || "",
+    })
+  );
+});
+
+adminRoutes.post("/portal/google-onboarding", async (c) => {
+  await seedInitialAdmin(c.env);
+  const body = await c.req.parseBody();
+  const pendingToken =
+    typeof body.pending_token === "string" ? body.pending_token.trim() : "";
+  const fullName =
+    typeof body.full_name === "string" ? body.full_name.trim() : "";
+
+  let pending: GooglePendingPayload;
+  try {
+    pending = await verifyShortToken<GooglePendingPayload>(
+      pendingToken,
+      c.env.JWT_SECRET
+    );
+  } catch {
+    return c.html(
+      renderLoginPage({
+        error: "Phiên đăng nhập Google đã hết hạn. Vui lòng thử lại.",
+        googleEnabled: googleEnabled(c),
+      }),
+      401
+    );
+  }
+
+  if (!fullName || fullName.length > 120) {
+    return c.html(
+      renderGoogleOnboardingPage({
+        pendingToken,
+        email: pending.email,
+        suggestedName: fullName,
+        picture: pending.picture || "",
+        error: "Vui lòng nhập họ và tên từ 1 đến 120 ký tự.",
+      }),
+      422
+    );
+  }
+
+  const user = await completeGoogleUserUpsert(c.env.DB, pending, fullName);
+  if (!user) {
+    return c.html(
+      renderLoginPage({
+        error: "Không thể hoàn tất đăng nhập Google.",
+        googleEnabled: googleEnabled(c),
+      }),
+      500
+    );
+  }
+
+  await recordUniqueLoginEmail(c.env.DB, user.email, "web-portal");
+  const token = await createAccessToken(user.id, user.role, c.env);
+  setAuthCookie(c, token);
+
+  return c.redirect("/portal", 303);
 });
 
 adminRoutes.post("/admin/logout", (c) => {
@@ -404,25 +678,31 @@ adminRoutes.post("/admin/logout", (c) => {
   return c.redirect("/admin/login", 303);
 });
 
-async function handleDashboard(c: Context<AppEnv>): Promise<Response> {
+adminRoutes.post("/logout", (c) => {
+  deleteCookie(c, ADMIN_COOKIE_NAME, { path: "/" });
+  return c.redirect("/login", 303);
+});
+
+async function handlePortalDashboard(
+  c: Context<AppEnv>,
+  unauthRedirectPath: string
+): Promise<Response> {
   const user = await resolveAuthenticatedUser(c);
   if (!user) {
-    return c.redirect("/admin/login", 303);
-  }
-  if (user.role !== "admin") {
-    return c.json({ detail: "Administrator privileges required" }, 403);
+    return c.redirect(unauthRedirectPath, 303);
   }
   const ctx = await buildDashboardContext(c.env.DB, user);
   return c.html(renderDashboardPage(ctx));
 }
 
-adminRoutes.get("/admin", handleDashboard);
-adminRoutes.get("/admin/", handleDashboard);
+adminRoutes.get("/portal", (c) => handlePortalDashboard(c, "/login"));
+adminRoutes.get("/admin", (c) => handlePortalDashboard(c, "/admin/login"));
+adminRoutes.get("/admin/", (c) => handlePortalDashboard(c, "/admin/login"));
 
 // --- Template downloads ---
 
 adminRoutes.get("/admin/demo/template.xlsx", async (c) => {
-  const auth = await requireAdminApi(c);
+  const auth = await requirePortalApi(c);
   if (auth instanceof Response) return auth;
 
   const bytes = decodeBase64ToBytes(DEMO_TEMPLATE_XLSX_B64);
@@ -449,17 +729,17 @@ adminRoutes.get("/admin/template.csv", async (c) => {
   });
 });
 
-// --- Demo timetable JSON API ---
+// --- Multi-user Excel Timetable JSON API (scoped strictly to auth.id) ---
 
 adminRoutes.get("/admin/demo/state", async (c) => {
-  const auth = await requireAdminApi(c);
+  const auth = await requirePortalApi(c);
   if (auth instanceof Response) return auth;
 
   return c.json(await serializeDemoState(c.env.DB, auth));
 });
 
 adminRoutes.post("/admin/demo/preview", async (c) => {
-  const auth = await requireAdminApi(c);
+  const auth = await requirePortalApi(c);
   if (auth instanceof Response) return auth;
 
   let body: unknown;
@@ -587,7 +867,7 @@ function validateDemoConfirmEntry(raw: unknown): ValidatedDemoEntry {
 }
 
 adminRoutes.post("/admin/demo/confirm", async (c) => {
-  const auth = await requireAdminApi(c);
+  const auth = await requirePortalApi(c);
   if (auth instanceof Response) return auth;
 
   let body: unknown;
@@ -604,16 +884,25 @@ adminRoutes.post("/admin/demo/confirm", async (c) => {
     semester?: unknown;
     filename?: unknown;
     entries?: unknown;
+    show_demo_badge?: unknown;
   };
   if (!Array.isArray(payload.entries) || payload.entries.length === 0) {
-    return c.json({ detail: "Cannot save an empty demo timetable." }, 400);
+    return c.json({ detail: "Cannot save an empty timetable." }, 400);
   }
+  if (
+    payload.show_demo_badge !== undefined &&
+    typeof payload.show_demo_badge !== "boolean"
+  ) {
+    return c.json({ detail: "Field 'show_demo_badge' must be a boolean." }, 400);
+  }
+  const showDemoBadge =
+    typeof payload.show_demo_badge === "boolean" ? payload.show_demo_badge : true;
 
   let validatedEntries: ValidatedDemoEntry[];
   try {
     validatedEntries = payload.entries.map(validateDemoConfirmEntry);
   } catch (err) {
-    const message = err instanceof Error ? err.message : "Invalid demo entry.";
+    const message = err instanceof Error ? err.message : "Invalid timetable entry.";
     return c.json({ detail: message }, 400);
   }
 
@@ -629,6 +918,9 @@ adminRoutes.post("/admin/demo/confirm", async (c) => {
   const assignedColors: Record<string, string> = {};
   const statements: D1PreparedStatement[] = [
     c.env.DB.prepare("DELETE FROM demo_schedules WHERE user_id = ?").bind(auth.id),
+    c.env.DB.prepare(
+      "DELETE FROM schedules WHERE user_id = ? AND source = 'web_import'"
+    ).bind(auth.id),
   ];
 
   for (const entry of validatedEntries) {
@@ -637,48 +929,81 @@ adminRoutes.post("/admin/demo/confirm", async (c) => {
       !rawColor || rawColor.toUpperCase() === EXAM_COLOR_HEX
         ? subjectColorHex(entry.course_code, entry.subject_name, assignedColors)
         : rawColor;
-    const id = `demo-${crypto.randomUUID().replace(/-/g, "").slice(0, 28)}`;
 
-    statements.push(
-      c.env.DB.prepare(
-        `INSERT INTO demo_schedules (
-          id, user_id, semester, course_code, subject_name,
-          room, campus, group_section, instructor, credits,
-          iso_weekday, period_range, start_time, end_time,
-          specific_weeks_json, color_hex, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-      ).bind(
-        id,
-        auth.id,
-        entry.semester || effectiveSemester,
-        entry.course_code,
-        entry.subject_name,
-        entry.room,
-        entry.campus,
-        entry.group_section,
-        entry.instructor,
-        entry.credits,
-        entry.iso_weekday,
-        entry.period_range,
-        entry.start_time,
-        entry.end_time,
-        JSON.stringify(entry.specific_weeks),
-        colorHex,
-        now
-      )
-    );
+    if (showDemoBadge) {
+      const id = `demo-${crypto.randomUUID().replace(/-/g, "").slice(0, 28)}`;
+      statements.push(
+        c.env.DB.prepare(
+          `INSERT INTO demo_schedules (
+            id, user_id, semester, course_code, subject_name,
+            room, campus, group_section, instructor, credits,
+            iso_weekday, period_range, start_time, end_time,
+            specific_weeks_json, color_hex, updated_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        ).bind(
+          id,
+          auth.id,
+          entry.semester || effectiveSemester,
+          entry.course_code,
+          entry.subject_name,
+          entry.room,
+          entry.campus,
+          entry.group_section,
+          entry.instructor,
+          entry.credits,
+          entry.iso_weekday,
+          entry.period_range,
+          entry.start_time,
+          entry.end_time,
+          JSON.stringify(entry.specific_weeks),
+          colorHex,
+          now
+        )
+      );
+    } else {
+      statements.push(
+        c.env.DB.prepare(
+          `INSERT INTO schedules (
+            id, user_id, source, event_type, semester, course_code, subject_name,
+            room, campus, group_section, instructor, instructor_email, credits,
+            iso_weekday, period_range, start_time, end_time, specific_weeks_json,
+            color_hex, reminder_enabled, reminder_lead_minutes,
+            reminder_escalation_minutes, is_deleted, updated_at
+          ) VALUES (?, ?, 'web_import', 'class', ?, ?, ?, ?, ?, ?, ?, '', ?, ?, ?, ?, ?, ?, ?, 1, 60, 10, 0, ?)`
+        ).bind(
+          crypto.randomUUID(),
+          auth.id,
+          entry.semester || effectiveSemester,
+          entry.course_code,
+          entry.subject_name,
+          entry.room,
+          entry.campus,
+          entry.group_section,
+          entry.instructor,
+          entry.credits,
+          entry.iso_weekday,
+          entry.period_range,
+          entry.start_time,
+          entry.end_time,
+          JSON.stringify(entry.specific_weeks),
+          colorHex,
+          now
+        )
+      );
+    }
   }
 
   statements.push(
     c.env.DB.prepare(
       `UPDATE users
        SET demo_enabled = 1,
+           demo_show_badge = ?,
            demo_semester = ?,
            demo_filename = ?,
            schedule_version = schedule_version + 1,
            updated_at = ?
        WHERE id = ?`
-    ).bind(effectiveSemester, effectiveFilename, now, auth.id)
+    ).bind(showDemoBadge ? 1 : 0, effectiveSemester, effectiveFilename, now, auth.id)
   );
 
   await c.env.DB.batch(statements);
@@ -693,7 +1018,7 @@ adminRoutes.post("/admin/demo/confirm", async (c) => {
 });
 
 adminRoutes.post("/admin/demo/toggle", async (c) => {
-  const auth = await requireAdminApi(c);
+  const auth = await requirePortalApi(c);
   if (auth instanceof Response) return auth;
 
   let body: unknown;
@@ -708,11 +1033,19 @@ adminRoutes.post("/admin/demo/toggle", async (c) => {
   const enabled = (body as { enabled: boolean }).enabled;
 
   if (enabled) {
-    const countRow = await c.env.DB.prepare(
-      "SELECT COUNT(id) AS cnt FROM demo_schedules WHERE user_id = ?"
-    )
-      .bind(auth.id)
-      .first<{ cnt: number }>();
+    const showDemoBadge = Boolean(auth.demo_show_badge ?? 1);
+    const countRow = showDemoBadge
+      ? await c.env.DB.prepare(
+          "SELECT COUNT(id) AS cnt FROM demo_schedules WHERE user_id = ?"
+        )
+          .bind(auth.id)
+          .first<{ cnt: number }>()
+      : await c.env.DB.prepare(
+          "SELECT COUNT(id) AS cnt FROM schedules WHERE user_id = ? AND source = 'web_import' AND is_deleted = 0"
+        )
+          .bind(auth.id)
+          .first<{ cnt: number }>();
+
     if (!countRow || Number(countRow.cnt) === 0) {
       return c.json(
         { detail: "Cannot enable demo timetable: no saved demo entries." },
@@ -741,13 +1074,157 @@ adminRoutes.post("/admin/demo/toggle", async (c) => {
   return c.json(await serializeDemoState(c.env.DB, refreshed ?? auth));
 });
 
+adminRoutes.post("/admin/demo/badge", async (c) => {
+  const auth = await requirePortalApi(c);
+  if (auth instanceof Response) return auth;
+
+  let body: unknown;
+  try {
+    body = await c.req.json();
+  } catch {
+    return c.json({ detail: "Invalid JSON request body." }, 400);
+  }
+  if (
+    !body ||
+    typeof body !== "object" ||
+    typeof (body as { show_demo_badge?: unknown }).show_demo_badge !== "boolean"
+  ) {
+    return c.json({ detail: "Field 'show_demo_badge' must be a boolean." }, 400);
+  }
+
+  const targetBadge = (body as { show_demo_badge: boolean }).show_demo_badge;
+  const currentBadge = Boolean(auth.demo_show_badge ?? 1);
+
+  if (targetBadge === currentBadge) {
+    return c.json(await serializeDemoState(c.env.DB, auth));
+  }
+
+  const now = utcNowIso();
+  const statements: D1PreparedStatement[] = [];
+
+  if (!targetBadge) {
+    // Move demo_schedules -> schedules(source='web_import')
+    const { results } = await c.env.DB.prepare(
+      `SELECT * FROM demo_schedules
+       WHERE user_id = ?
+       ORDER BY iso_weekday ASC, start_time ASC, subject_name ASC`
+    )
+      .bind(auth.id)
+      .all<DemoScheduleRow>();
+
+    for (const row of results ?? []) {
+      statements.push(
+        c.env.DB.prepare(
+          `INSERT INTO schedules (
+            id, user_id, source, event_type, semester, course_code, subject_name,
+            room, campus, group_section, instructor, instructor_email, credits,
+            iso_weekday, period_range, start_time, end_time, specific_weeks_json,
+            color_hex, reminder_enabled, reminder_lead_minutes,
+            reminder_escalation_minutes, is_deleted, updated_at
+          ) VALUES (?, ?, 'web_import', 'class', ?, ?, ?, ?, ?, ?, ?, '', ?, ?, ?, ?, ?, ?, ?, 1, 60, 10, 0, ?)`
+        ).bind(
+          crypto.randomUUID(),
+          auth.id,
+          row.semester,
+          row.course_code,
+          row.subject_name,
+          row.room,
+          row.campus,
+          row.group_section,
+          row.instructor,
+          row.credits,
+          row.iso_weekday,
+          row.period_range,
+          row.start_time,
+          row.end_time,
+          row.specific_weeks_json,
+          row.color_hex,
+          now
+        )
+      );
+    }
+    statements.push(
+      c.env.DB.prepare("DELETE FROM demo_schedules WHERE user_id = ?").bind(auth.id)
+    );
+  } else {
+    // Move schedules(source='web_import', is_deleted=0) -> demo_schedules
+    const { results } = await c.env.DB.prepare(
+      `SELECT * FROM schedules
+       WHERE user_id = ? AND source = 'web_import' AND is_deleted = 0
+       ORDER BY iso_weekday ASC, start_time ASC, subject_name ASC`
+    )
+      .bind(auth.id)
+      .all<ScheduleRow>();
+
+    for (const row of results ?? []) {
+      const id = `demo-${crypto.randomUUID().replace(/-/g, "").slice(0, 28)}`;
+      statements.push(
+        c.env.DB.prepare(
+          `INSERT INTO demo_schedules (
+            id, user_id, semester, course_code, subject_name,
+            room, campus, group_section, instructor, credits,
+            iso_weekday, period_range, start_time, end_time,
+            specific_weeks_json, color_hex, updated_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        ).bind(
+          id,
+          auth.id,
+          row.semester,
+          row.course_code,
+          row.subject_name,
+          row.room,
+          row.campus,
+          row.group_section,
+          row.instructor,
+          row.credits,
+          row.iso_weekday,
+          row.period_range,
+          row.start_time,
+          row.end_time,
+          row.specific_weeks_json,
+          row.color_hex,
+          now
+        )
+      );
+    }
+    statements.push(
+      c.env.DB.prepare(
+        "DELETE FROM schedules WHERE user_id = ? AND source = 'web_import'"
+      ).bind(auth.id)
+    );
+  }
+
+  statements.push(
+    c.env.DB.prepare(
+      `UPDATE users
+       SET demo_show_badge = ?,
+           schedule_version = schedule_version + 1,
+           updated_at = ?
+       WHERE id = ?`
+    ).bind(targetBadge ? 1 : 0, now, auth.id)
+  );
+
+  await c.env.DB.batch(statements);
+
+  const refreshed = await c.env.DB.prepare(
+    "SELECT * FROM users WHERE id = ? LIMIT 1"
+  )
+    .bind(auth.id)
+    .first<UserRow>();
+
+  return c.json(await serializeDemoState(c.env.DB, refreshed ?? auth));
+});
+
 adminRoutes.delete("/admin/demo", async (c) => {
-  const auth = await requireAdminApi(c);
+  const auth = await requirePortalApi(c);
   if (auth instanceof Response) return auth;
 
   const now = utcNowIso();
   await c.env.DB.batch([
     c.env.DB.prepare("DELETE FROM demo_schedules WHERE user_id = ?").bind(auth.id),
+    c.env.DB.prepare(
+      "DELETE FROM schedules WHERE user_id = ? AND source = 'web_import'"
+    ).bind(auth.id),
     c.env.DB.prepare(
       `UPDATE users
        SET demo_enabled = 0,
@@ -766,6 +1243,129 @@ adminRoutes.delete("/admin/demo", async (c) => {
     .first<UserRow>();
 
   return c.json(await serializeDemoState(c.env.DB, refreshed ?? auth));
+});
+
+// --- Admin-only Contributor & User Role Management ---
+
+adminRoutes.post("/admin/contributors", async (c) => {
+  const auth = await requireAdminApi(c);
+  if (auth instanceof Response) return auth;
+
+  let body: Record<string, unknown>;
+  try {
+    body = (await c.req.json()) as Record<string, unknown>;
+  } catch {
+    return c.json({ detail: "Invalid JSON request body." }, 400);
+  }
+
+  const email = typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
+  const fullName = typeof body.full_name === "string" ? body.full_name.trim() : "";
+  const password = typeof body.password === "string" ? body.password : "";
+
+  if (!email || email.length < 3 || email.length > 255 || !email.includes("@")) {
+    return c.json({ detail: "Valid email (3..255 chars) is required." }, 422);
+  }
+  if (!fullName || fullName.length > 120) {
+    return c.json({ detail: "full_name must be between 1 and 120 characters." }, 422);
+  }
+  if (password.length < 4 || password.length > 128) {
+    return c.json({ detail: "password must be between 4 and 128 characters." }, 422);
+  }
+
+  const existing = await c.env.DB.prepare(
+    "SELECT id FROM users WHERE LOWER(email) = ? LIMIT 1"
+  )
+    .bind(email)
+    .first<{ id: number }>();
+
+  if (existing) {
+    return c.json({ detail: "Email already registered." }, 409);
+  }
+
+  const username = await deriveUniqueUsername(c.env.DB, email);
+  const passwordHash = await hashPassword(password);
+  const now = utcNowIso();
+
+  const created = await c.env.DB.prepare(
+    `INSERT INTO users (
+       email, username, password_hash, role, full_name, avatar_url, auth_provider,
+       demo_enabled, demo_show_badge, schedule_version, created_at, updated_at
+     ) VALUES (?, ?, ?, 'contributor', ?, '', 'sso', 0, 1, 1, ?, ?)
+     RETURNING *`
+  )
+    .bind(email, username, passwordHash, fullName, now, now)
+    .first<UserRow>();
+
+  if (!created) {
+    return c.json({ detail: "Failed to create contributor account." }, 500);
+  }
+
+  return c.json({ user: serializeUser(created) }, 201);
+});
+
+adminRoutes.post("/admin/users/:id/role", async (c) => {
+  const auth = await requireAdminApi(c);
+  if (auth instanceof Response) return auth;
+
+  const userId = Number.parseInt(c.req.param("id"), 10);
+  if (!Number.isFinite(userId)) {
+    return c.json({ detail: "Invalid user ID." }, 422);
+  }
+
+  let body: Record<string, unknown>;
+  try {
+    body = (await c.req.json()) as Record<string, unknown>;
+  } catch {
+    return c.json({ detail: "Invalid JSON request body." }, 400);
+  }
+
+  const nextRole = body.role;
+  if (nextRole !== "student" && nextRole !== "contributor") {
+    return c.json({ detail: "role must be 'student' or 'contributor'." }, 422);
+  }
+
+  const hasPassword =
+    typeof body.password === "string" && body.password.length > 0;
+  if (hasPassword && (body.password as string).length < 4) {
+    return c.json({ detail: "password must be at least 4 characters." }, 422);
+  }
+  if (hasPassword && (body.password as string).length > 128) {
+    return c.json({ detail: "password must be at most 128 characters." }, 422);
+  }
+
+  const targetUser = await c.env.DB.prepare(
+    "SELECT * FROM users WHERE id = ? LIMIT 1"
+  )
+    .bind(userId)
+    .first<UserRow>();
+
+  if (!targetUser) {
+    return c.json({ detail: "User not found." }, 404);
+  }
+
+  if (targetUser.role === "admin") {
+    return c.json({ detail: "Cannot modify an administrator's role." }, 403);
+  }
+
+  const now = utcNowIso();
+  const nextPasswordHash = hasPassword
+    ? await hashPassword(body.password as string)
+    : targetUser.password_hash;
+
+  const updated = await c.env.DB.prepare(
+    `UPDATE users
+     SET role = ?, password_hash = ?, updated_at = ?
+     WHERE id = ?
+     RETURNING *`
+  )
+    .bind(nextRole, nextPasswordHash, now, targetUser.id)
+    .first<UserRow>();
+
+  if (!updated) {
+    return c.json({ detail: "User not found." }, 404);
+  }
+
+  return c.json({ user: serializeUser(updated) }, 200);
 });
 
 // --- Legacy bulk schedule import (.csv multipart OR .xlsx JSON via SheetJS) ---
@@ -845,7 +1445,7 @@ adminRoutes.post("/admin/import", async (c) => {
     let targetUser = userByEmailCache.get(userEmail);
     if (targetUser === undefined) {
       targetUser =
-        (await c.env.DB.prepare("SELECT * FROM users WHERE email = ? LIMIT 1")
+        (await c.env.DB.prepare("SELECT * FROM users WHERE LOWER(email) = ? LIMIT 1")
           .bind(userEmail)
           .first<UserRow>()) ?? null;
       userByEmailCache.set(userEmail, targetUser);

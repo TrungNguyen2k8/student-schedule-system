@@ -85,6 +85,68 @@ def migrate_sqlite_schema(db_engine: Engine) -> None:
                 conn.execute(
                     text("ALTER TABLE users ADD COLUMN demo_filename VARCHAR(255)")
                 )
+            if "full_name" not in user_cols:
+                conn.execute(
+                    text(
+                        "ALTER TABLE users ADD COLUMN full_name VARCHAR(120) NOT NULL DEFAULT ''"
+                    )
+                )
+            if "avatar_url" not in user_cols:
+                conn.execute(
+                    text(
+                        "ALTER TABLE users ADD COLUMN avatar_url TEXT NOT NULL DEFAULT ''"
+                    )
+                )
+            if "auth_provider" not in user_cols:
+                conn.execute(
+                    text(
+                        "ALTER TABLE users ADD COLUMN auth_provider VARCHAR(20) NOT NULL DEFAULT 'sso'"
+                    )
+                )
+            if "google_sub" not in user_cols:
+                conn.execute(
+                    text("ALTER TABLE users ADD COLUMN google_sub VARCHAR(255)")
+                )
+            if "demo_show_badge" not in user_cols:
+                conn.execute(
+                    text(
+                        "ALTER TABLE users ADD COLUMN demo_show_badge BOOLEAN NOT NULL DEFAULT 1"
+                    )
+                )
+
+            conn.execute(
+                text(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS ix_users_google_sub "
+                    "ON users(google_sub) WHERE google_sub IS NOT NULL"
+                )
+            )
+
+        conn.execute(
+            text(
+                """
+                CREATE TABLE IF NOT EXISTS web_login_codes (
+                    code VARCHAR(16) PRIMARY KEY,
+                    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                    expires_at DATETIME NOT NULL,
+                    used_at DATETIME,
+                    created_at DATETIME NOT NULL
+                )
+                """
+            )
+        )
+        conn.execute(
+            text(
+                "CREATE INDEX IF NOT EXISTS ix_web_login_codes_user_id "
+                "ON web_login_codes(user_id)"
+            )
+        )
+
+
+def init_db(db_engine: Engine | None = None) -> None:
+    """Create tables if missing and apply idempotent SQLite column/index migrations."""
+    target_engine = db_engine or engine
+    Base.metadata.create_all(bind=target_engine)
+    migrate_sqlite_schema(target_engine)
 
 
 def create_db_engine(database_url: str) -> Engine:

@@ -176,7 +176,7 @@ def _login_admin_api(client) -> str:
     return resp.json()["access_token"]
 
 
-def test_demo_routes_require_admin_auth(client):
+def test_demo_routes_require_auth_and_allow_portal_users(client):
     xlsx_bytes = _build_sample_demo_xlsx_bytes()
 
     # 1. Unauthenticated -> 401 on all /admin/demo* routes
@@ -205,38 +205,21 @@ def test_demo_routes_require_admin_auth(client):
     assert (
         client.post("/admin/demo/toggle", json={"enabled": True}).status_code == 401
     )
+    assert (
+        client.post("/admin/demo/badge", json={"show_demo_badge": False}).status_code
+        == 401
+    )
     assert client.delete("/admin/demo").status_code == 401
 
-    # 2. Student cookie -> 403 on all /admin/demo* routes
+    # 2. Authenticated student is allowed on /admin/demo* (scoped to self)
     student_token, _ = _register_student(client)
     client.cookies.set("admin_token", student_token)
 
-    assert client.get("/admin/demo/template.xlsx").status_code == 403
-    assert client.get("/admin/demo/state").status_code == 403
-    assert (
-        client.post(
-            "/admin/demo/preview",
-            files={
-                "file": (
-                    "demo.xlsx",
-                    xlsx_bytes,
-                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                )
-            },
-        ).status_code
-        == 403
-    )
-    assert (
-        client.post(
-            "/admin/demo/confirm",
-            json={"semester": "20262", "filename": "demo.xlsx", "entries": []},
-        ).status_code
-        == 403
-    )
-    assert (
-        client.post("/admin/demo/toggle", json={"enabled": True}).status_code == 403
-    )
-    assert client.delete("/admin/demo").status_code == 403
+    assert client.get("/admin/demo/template.xlsx").status_code == 200
+    state_resp = client.get("/admin/demo/state")
+    assert state_resp.status_code == 200
+    assert state_resp.json()["show_demo_badge"] is True
+    assert state_resp.json()["entries_count"] == 0
 
 
 def test_parse_demo_excel_sample_features():

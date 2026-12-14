@@ -482,4 +482,122 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get noUnusedColorsHint => 'All 20 colors are in use';
+
+  @override
+  String get loginMethodHcmut => 'HCMUT';
+
+  @override
+  String get loginMethodGoogle => 'Google';
+
+  @override
+  String get loginMethodSso => 'SSO';
+
+  @override
+  String get hcmutEmailLabel => 'HCMUT Email';
+
+  @override
+  String get hcmutEmailHint => 'name@hcmut.edu.vn';
+
+  @override
+  String get hcmutInvalidDomainError =>
+      'Please enter a valid @hcmut.edu.vn email address.';
+
+  @override
+  String get hcmutAuthenticatingMyBk =>
+      'Authenticating and fetching your name from MyBK...';
+
+  @override
+  String get signInWithHcmut => 'Sign In with HCMUT';
+
+  @override
+  String get signInWithGoogle => 'Continue with Google';
+
+  @override
+  String get orContinueWith => 'or';
+
+  @override
+  String get googleOnboardingTitle => 'Confirm Your Full Name';
+
+  @override
+  String get googleOnboardingSubtitle =>
+      'First-time Google sign-in. Confirm or edit your full name to continue.';
+
+  @override
+  String get fullNameHint => 'Enter your full name';
+
+  @override
+  String get continueAction => 'Continue';
+
+  @override
+  String get backToSignIn => 'Back to Sign In';
+
+  @override
+  String get ssoLoginTitle => 'SSO Sign In';
+
+  @override
+  String get ssoRestrictedCaption => 'Dedicated to Admin & Contributors';
+
+  @override
+  String get ssoRestrictedError =>
+      'SSO sign-in is restricted to Admin and Contributor accounts.';
+
+  @override
+  String get accountProfileTitle => 'Account Profile';
+
+  @override
+  String get profileTitle => 'Profile';
+
+  @override
+  String get editProfile => 'Edit Profile';
+
+  @override
+  String get fullName => 'Full Name';
+
+  @override
+  String get changeAvatar => 'Change Avatar';
+
+  @override
+  String get removeAvatar => 'Remove Avatar';
+
+  @override
+  String get profileUpdated => 'Profile updated successfully.';
+
+  @override
+  String get accountType => 'Account Type';
+
+  @override
+  String get roleLabel => 'Role';
+
+  @override
+  String get providerHcmut => 'HCMUT';
+
+  @override
+  String get providerGoogle => 'Google';
+
+  @override
+  String get providerSso => 'SSO';
+
+  @override
+  String get webLoginCodeTitle => 'Web Login Code';
+
+  @override
+  String get webLoginCodeHint =>
+      'Use this one-time 6-digit code to sign in on the BK Cal web portal.';
+
+  @override
+  String get generateWebCode => 'Generate Web Code';
+
+  @override
+  String codeExpiresIn(String time) {
+    return 'Expires in $time';
+  }
+
+  @override
+  String get copiedToClipboard => 'Copied to clipboard';
+
+  @override
+  String get tapCodeToCopy => 'Tap code to copy';
+
+  @override
+  String get codeExpired => 'Code expired. Generate a new one.';
 }

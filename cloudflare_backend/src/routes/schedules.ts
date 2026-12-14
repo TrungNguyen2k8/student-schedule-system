@@ -53,18 +53,19 @@ function unauthorizedResponse(c: {
 }
 
 async function listActiveSchedules(db: D1Database, user: UserRow): Promise<ScheduleOut[]> {
+  const demoEnabledFlag = user.demo_enabled ? 1 : 0;
   const rows = await db
     .prepare(
       `SELECT * FROM schedules
-       WHERE user_id = ? AND is_deleted = 0
+       WHERE user_id = ? AND is_deleted = 0 AND (source != 'web_import' OR ? = 1)
        ORDER BY iso_weekday, start_time, subject_name`
     )
-    .bind(user.id)
+    .bind(user.id, demoEnabledFlag)
     .all<ScheduleRow>();
 
   const items: ScheduleOut[] = (rows.results ?? []).map(serializeSchedule);
 
-  if (user.role === "admin" && Boolean(user.demo_enabled)) {
+  if (Boolean(user.demo_enabled)) {
     const demoRows = await db
       .prepare(
         `SELECT * FROM demo_schedules

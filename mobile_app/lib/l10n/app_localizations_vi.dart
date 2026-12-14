@@ -480,4 +480,123 @@ class AppLocalizationsVi extends AppLocalizations {
 
   @override
   String get noUnusedColorsHint => 'Cả 20 màu đều đang được dùng';
+
+  @override
+  String get loginMethodHcmut => 'HCMUT';
+
+  @override
+  String get loginMethodGoogle => 'Google';
+
+  @override
+  String get loginMethodSso => 'SSO';
+
+  @override
+  String get hcmutEmailLabel => 'Email HCMUT';
+
+  @override
+  String get hcmutEmailHint => 'ten@hcmut.edu.vn';
+
+  @override
+  String get hcmutInvalidDomainError =>
+      'Vui lòng nhập địa chỉ email @hcmut.edu.vn hợp lệ.';
+
+  @override
+  String get hcmutAuthenticatingMyBk =>
+      'Đang xác thực và lấy họ tên từ MyBK...';
+
+  @override
+  String get signInWithHcmut => 'Đăng nhập bằng HCMUT';
+
+  @override
+  String get signInWithGoogle => 'Tiếp tục với Google';
+
+  @override
+  String get orContinueWith => 'hoặc';
+
+  @override
+  String get googleOnboardingTitle => 'Xác nhận họ và tên';
+
+  @override
+  String get googleOnboardingSubtitle =>
+      'Lần đầu đăng nhập Google. Vui lòng xác nhận hoặc chỉnh sửa họ và tên để tiếp tục.';
+
+  @override
+  String get fullNameHint => 'Nhập họ và tên của bạn';
+
+  @override
+  String get continueAction => 'Tiếp tục';
+
+  @override
+  String get backToSignIn => 'Quay lại đăng nhập';
+
+  @override
+  String get ssoLoginTitle => 'Đăng nhập SSO';
+
+  @override
+  String get ssoRestrictedCaption =>
+      'Dành riêng cho Quản trị viên & Cộng tác viên';
+
+  @override
+  String get ssoRestrictedError =>
+      'Đăng nhập SSO chỉ dành cho tài khoản Quản trị viên và Cộng tác viên.';
+
+  @override
+  String get accountProfileTitle => 'Hồ sơ tài khoản';
+
+  @override
+  String get profileTitle => 'Hồ sơ';
+
+  @override
+  String get editProfile => 'Chỉnh sửa hồ sơ';
+
+  @override
+  String get fullName => 'Họ và tên';
+
+  @override
+  String get changeAvatar => 'Đổi ảnh đại diện';
+
+  @override
+  String get removeAvatar => 'Xóa ảnh đại diện';
+
+  @override
+  String get profileUpdated => 'Đã cập nhật hồ sơ thành công.';
+
+  @override
+  String get accountType => 'Loại tài khoản';
+
+  @override
+  String get roleLabel => 'Vai trò';
+
+  @override
+  String get providerHcmut => 'HCMUT';
+
+  @override
+  String get providerGoogle => 'Google';
+
+  @override
+  String get providerSso => 'SSO';
+
+  @override
+  String get webLoginCodeTitle => 'Mã đăng nhập Web';
+
+  @override
+  String get webLoginCodeHint =>
+      'Dùng mã 6 chữ số một lần này để đăng nhập trên cổng web BK Cal.';
+
+  @override
+  String get generateWebCode => 'Tạo mã đăng nhập Web';
+
+  @override
+  String codeExpiresIn(String time) {
+    return 'Hết hạn sau $time';
+  }
+
+  @override
+  String get copiedToClipboard => 'Đã sao chép vào bộ nhớ tạm';
+
+  @override
+  String get tapCodeToCopy => 'Chạm vào mã để sao chép';
+
+  @override
+  String get codeExpired => 'Mã đã hết hạn. Vui lòng tạo mã mới.';
 }

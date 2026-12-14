@@ -43,6 +43,8 @@ class Settings(BaseSettings):
     ADMIN_EMAIL: str = "admin@schedule.local"
     ADMIN_PASSWORD: str = "Admin@123456"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 43200
+    GOOGLE_CLIENT_ID: str = ""
+    GOOGLE_CLIENT_SECRET: str = ""
 
     @model_validator(mode="after")
     def _ensure_keys_and_dirs(self) -> "Settings":

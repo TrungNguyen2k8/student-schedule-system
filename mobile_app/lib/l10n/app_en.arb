@@ -199,5 +199,47 @@
     }
   },
   "reminderSummaryOff": "Off",
-  "noUnusedColorsHint": "All 20 colors are in use"
+  "noUnusedColorsHint": "All 20 colors are in use",
+  "loginMethodHcmut": "HCMUT",
+  "loginMethodGoogle": "Google",
+  "loginMethodSso": "SSO",
+  "hcmutEmailLabel": "HCMUT Email",
+  "hcmutEmailHint": "name@hcmut.edu.vn",
+  "hcmutInvalidDomainError": "Please enter a valid @hcmut.edu.vn email address.",
+  "hcmutAuthenticatingMyBk": "Authenticating and fetching your name from MyBK...",
+  "signInWithHcmut": "Sign In with HCMUT",
+  "signInWithGoogle": "Continue with Google",
+  "orContinueWith": "or",
+  "googleOnboardingTitle": "Confirm Your Full Name",
+  "googleOnboardingSubtitle": "First-time Google sign-in. Confirm or edit your full name to continue.",
+  "fullNameHint": "Enter your full name",
+  "continueAction": "Continue",
+  "backToSignIn": "Back to Sign In",
+  "ssoLoginTitle": "SSO Sign In",
+  "ssoRestrictedCaption": "Dedicated to Admin & Contributors",
+  "ssoRestrictedError": "SSO sign-in is restricted to Admin and Contributor accounts.",
+  "accountProfileTitle": "Account Profile",
+  "profileTitle": "Profile",
+  "editProfile": "Edit Profile",
+  "fullName": "Full Name",
+  "changeAvatar": "Change Avatar",
+  "removeAvatar": "Remove Avatar",
+  "profileUpdated": "Profile updated successfully.",
+  "accountType": "Account Type",
+  "roleLabel": "Role",
+  "providerHcmut": "HCMUT",
+  "providerGoogle": "Google",
+  "providerSso": "SSO",
+  "webLoginCodeTitle": "Web Login Code",
+  "webLoginCodeHint": "Use this one-time 6-digit code to sign in on the BK Cal web portal.",
+  "generateWebCode": "Generate Web Code",
+  "codeExpiresIn": "Expires in {time}",
+  "@codeExpiresIn": {
+    "placeholders": {
+      "time": { "type": "String" }
+    }
+  },
+  "copiedToClipboard": "Copied to clipboard",
+  "tapCodeToCopy": "Tap code to copy",
+  "codeExpired": "Code expired. Generate a new one."
 }

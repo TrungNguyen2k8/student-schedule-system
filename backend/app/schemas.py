@@ -30,6 +30,9 @@ class UserOut(BaseModel):
     email: str
     username: str
     role: str
+    full_name: str = ""
+    avatar_url: str = ""
+    auth_provider: str = "sso"
     has_hcmut_linked: bool
     hcmut_username: str | None = None
     hcmut_semester: str | None = None
@@ -54,12 +57,53 @@ class LoginIn(BaseModel):
     device_id: str | None = Field(default=None, max_length=255)
 
 
+class HcmutLoginIn(BaseModel):
+    """Payload for HCMUT CAS student login."""
+
+    email: str = Field(..., min_length=3, max_length=255)
+    full_name: str = Field(..., min_length=1, max_length=120)
+    hcmut_username: str | None = Field(default=None, max_length=120)
+    device_id: str | None = Field(default=None, max_length=255)
+
+
+class GoogleCompleteIn(BaseModel):
+    """Payload to complete first-time Google OAuth onboarding."""
+
+    pending_token: str = Field(..., min_length=1)
+    full_name: str = Field(..., min_length=1, max_length=120)
+    device_id: str | None = Field(default=None, max_length=255)
+
+
+class ProfileUpdateIn(BaseModel):
+    """Payload to update the authenticated user's profile."""
+
+    full_name: str | None = Field(default=None, max_length=120)
+    avatar_url: str | None = None
+
+
+class WebCodeOut(BaseModel):
+    """Response for generating a 6-digit web login code."""
+
+    code: str
+    expires_in_seconds: int = 180
+    expires_at: datetime
+
+
+class WebCodeExchangeIn(BaseModel):
+    """Payload to exchange a 6-digit web login code for a JWT."""
+
+    code: str = Field(..., min_length=1, max_length=16)
+
+
 class AuthResponse(BaseModel):
     """Token and user bundle returned after register/login."""
 
     access_token: str
     token_type: str = "bearer"
     user: UserOut
+
+
+TokenResponse = AuthResponse
 
 
 class ChangePasswordIn(BaseModel):

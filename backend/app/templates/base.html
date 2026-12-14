@@ -3,27 +3,29 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>{% block title %}Student Schedule Admin{% endblock %}</title>
+  <title>{% block title %}BK Cal — Web Portal{% endblock %}</title>
   <link rel="stylesheet" href="/static/admin.css">
   {% block head %}{% endblock %}
 </head>
 <body>
+  {% set current_user = portal_user if portal_user is defined and portal_user else admin_user %}
   <header class="topbar">
     <div class="topbar-inner">
-      <a href="/admin" class="topbar-brand">
+      <a href="/portal" class="topbar-brand">
         <span class="brand-mark" aria-hidden="true">BK</span>
         <span class="brand-text">
-          <span class="brand-title">Student Schedule System</span>
-          <span class="brand-sub">Admin Console</span>
+          <span class="brand-title">BK Cal</span>
+          <span class="brand-sub">{% if current_user and current_user.role == 'admin' %}Admin Console &amp; Web Portal{% else %}Web Portal{% endif %}</span>
         </span>
       </a>
-      {% if admin_user %}
+      {% if current_user %}
       <div class="topbar-actions">
-        <span class="admin-email-badge" title="{{ admin_user.email }}">
+        <span class="admin-email-badge" title="{{ current_user.email }}">
           <span class="status-dot" aria-hidden="true"></span>
-          {{ admin_user.email }}
+          {{ current_user.full_name or current_user.email }}
+          <span class="badge badge-role">{{ current_user.role }}</span>
         </span>
-        <form method="post" action="/admin/logout" class="inline-form">
+        <form method="post" action="/logout" class="inline-form">
           <button type="submit" class="btn btn-topbar">Logout</button>
         </form>
       </div>

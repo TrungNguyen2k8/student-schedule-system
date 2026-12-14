@@ -66,9 +66,11 @@ class ApiClient {
   final http.Client _client;
   String _baseUrl;
 
-  ApiClient({http.Client? client, String baseUrl = 'http://10.0.2.2:8000'})
-    : _client = client ?? http.Client(),
-      _baseUrl = _stripTrailingSlash(baseUrl);
+  ApiClient({
+    http.Client? client,
+    String baseUrl = 'https://bkcal-api.bkcal.workers.dev',
+  }) : _client = client ?? http.Client(),
+       _baseUrl = _stripTrailingSlash(baseUrl);
 
   String get baseUrl => _baseUrl;
 
@@ -155,6 +157,23 @@ class ApiClient {
     );
   }
 
+  AuthApiResult _parseAuthApiResult(
+    http.Response response, {
+    String? fallbackToken,
+  }) {
+    final data = _decodeOrThrow(response) as Map<String, dynamic>;
+    final parsedToken = (data['access_token'] ?? '').toString();
+    final effectiveToken = parsedToken.isNotEmpty
+        ? parsedToken
+        : (fallbackToken ?? '');
+    final user = UserSession.fromJson(
+      data['user'] as Map<String, dynamic>,
+      token: effectiveToken,
+      isOffline: false,
+    );
+    return AuthApiResult(accessToken: effectiveToken, user: user);
+  }
+
   Future<AuthApiResult> register({
     required String email,
     required String username,
@@ -173,14 +192,7 @@ class ApiClient {
         }),
       ),
     );
-    final data = _decodeOrThrow(res) as Map<String, dynamic>;
-    final token = (data['access_token'] ?? '').toString();
-    final user = UserSession.fromJson(
-      data['user'] as Map<String, dynamic>,
-      token: token,
-      isOffline: false,
-    );
-    return AuthApiResult(accessToken: token, user: user);
+    return _parseAuthApiResult(res);
   }
 
   Future<AuthApiResult> login({
@@ -201,22 +213,106 @@ class ApiClient {
       ),
       timeout: timeout ?? defaultTimeout,
     );
-    final data = _decodeOrThrow(res) as Map<String, dynamic>;
-    final token = (data['access_token'] ?? '').toString();
-    final user = UserSession.fromJson(
-      data['user'] as Map<String, dynamic>,
-      token: token,
-      isOffline: false,
-    );
-    return AuthApiResult(accessToken: token, user: user);
+    return _parseAuthApiResult(res);
   }
 
-  Future<UserSession> getMe(String token) async {
+  Future<AuthApiResult> hcmutLogin({
+    required String email,
+    required String fullName,
+    String? hcmutUsername,
+    String? deviceId,
+  }) async {
+    final res = await _send(
+      () => _client.post(
+        _uri('/api/auth/hcmut-login'),
+        headers: _headers(),
+        body: jsonEncode({
+          'email': email.trim(),
+          'full_name': fullName.trim(),
+          if (hcmutUsername != null && hcmutUsername.trim().isNotEmpty)
+            'hcmut_username': hcmutUsername.trim(),
+          'device_id': deviceId,
+        }),
+      ),
+    );
+    return _parseAuthApiResult(res);
+  }
+
+  Future<AuthApiResult> completeGoogleLogin({
+    required String pendingToken,
+    required String fullName,
+    String? deviceId,
+  }) async {
+    final res = await _send(
+      () => _client.post(
+        _uri('/api/auth/google/complete'),
+        headers: _headers(),
+        body: jsonEncode({
+          'pending_token': pendingToken,
+          'full_name': fullName.trim(),
+          'device_id': deviceId,
+        }),
+      ),
+    );
+    return _parseAuthApiResult(res);
+  }
+
+  Future<AuthApiResult> refreshToken(String token, {Duration? timeout}) async {
+    final res = await _send(
+      () => _client.post(
+        _uri('/api/auth/refresh'),
+        headers: _headers(token: token),
+      ),
+      timeout: timeout ?? defaultTimeout,
+    );
+    return _parseAuthApiResult(res, fallbackToken: token);
+  }
+
+  Future<UserSession> getMe(String token, {Duration? timeout}) async {
     final res = await _send(
       () => _client.get(_uri('/api/auth/me'), headers: _headers(token: token)),
+      timeout: timeout ?? defaultTimeout,
     );
     final data = _decodeOrThrow(res) as Map<String, dynamic>;
     return UserSession.fromJson(data, token: token, isOffline: false);
+  }
+
+  Future<UserSession> updateProfile(
+    String token, {
+    String? fullName,
+    String? avatarUrl,
+  }) async {
+    final payload = <String, dynamic>{};
+    if (fullName != null) {
+      payload['full_name'] = fullName.trim();
+    }
+    if (avatarUrl != null) {
+      payload['avatar_url'] = avatarUrl;
+    }
+    final res = await _send(
+      () => _client.patch(
+        _uri('/api/auth/profile'),
+        headers: _headers(token: token),
+        body: jsonEncode(payload),
+      ),
+    );
+    final data = _decodeOrThrow(res) as Map<String, dynamic>;
+    return UserSession.fromJson(data, token: token, isOffline: false);
+  }
+
+  Future<({String code, int expiresInSeconds})> generateWebLoginCode(
+    String token,
+  ) async {
+    final res = await _send(
+      () => _client.post(
+        _uri('/api/auth/web-code'),
+        headers: _headers(token: token),
+      ),
+    );
+    final data = _decodeOrThrow(res) as Map<String, dynamic>;
+    final code = (data['code'] ?? '').toString();
+    final expiresIn = (data['expires_in_seconds'] as int?) ?? 180;
+    return (code: code, expiresInSeconds: expiresIn);
   }
 
   Future<AuthApiResult> changePassword(
@@ -234,15 +330,7 @@ class ApiClient {
         }),
       ),
     );
-    final data = _decodeOrThrow(res) as Map<String, dynamic>;
-    final newToken = (data['access_token'] ?? '').toString();
-    final effectiveToken = newToken.isNotEmpty ? newToken : token;
-    final user = UserSession.fromJson(
-      data['user'] as Map<String, dynamic>,
-      token: effectiveToken,
-      isOffline: false,
-    );
-    return AuthApiResult(accessToken: effectiveToken, user: user);
+    return _parseAuthApiResult(res, fallbackToken: token);
   }
 
   Future<HcmutLinkApiResult> linkHcmutCredentials(

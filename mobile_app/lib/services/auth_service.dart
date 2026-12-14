@@ -1,3 +1,5 @@
+import 'package:flutter/services.dart';
+
 import 'package:student_schedule_app/data/local/secure_auth_store.dart';
 import 'package:student_schedule_app/data/models/user_session.dart';
 import 'package:student_schedule_app/data/remote/api_client.dart';
@@ -18,18 +20,61 @@ class AutoLoginResult {
   const AutoLoginResult({required this.status, this.session, this.error});
 }
 
+class GoogleOAuthResult {
+  final bool isOnboarding;
+  final UserSession? session;
+  final String? pendingToken;
+  final String? email;
+  final String? defaultName;
+  final String? avatarUrl;
+
+  const GoogleOAuthResult({
+    required this.isOnboarding,
+    this.session,
+    this.pendingToken,
+    this.email,
+    this.defaultName,
+    this.avatarUrl,
+  });
+}
+
+typedef MyBkProfileAuthenticator =
+    Future<({String fullName, String casUsername})> Function({
+      required String casUsername,
+      required String password,
+    });
+
+typedef GoogleOAuthLauncher = Future<String?> Function(String url);
+
+typedef AvatarImagePicker = Future<String?> Function();
+
 class AuthService {
+  static const String _mybkScraperChannelName =
+      'com.student.schedule/mybk_scraper';
+  static const String _oauthChannelName = 'com.student.schedule/oauth';
+  static const String _profileMediaChannelName =
+      'com.student.schedule/profile_media';
+
   final SecureAuthStore _authStore;
   final ApiClient _apiClient;
   final ServerConfigService? _serverConfigService;
+  final MyBkProfileAuthenticator? _mybkProfileAuthenticator;
+  final GoogleOAuthLauncher? _googleOAuthLauncher;
+  final AvatarImagePicker? _avatarImagePicker;
 
   AuthService({
     required SecureAuthStore authStore,
     required ApiClient apiClient,
     ServerConfigService? serverConfigService,
+    MyBkProfileAuthenticator? mybkProfileAuthenticator,
+    GoogleOAuthLauncher? googleOAuthLauncher,
+    AvatarImagePicker? avatarImagePicker,
   }) : _authStore = authStore,
        _apiClient = apiClient,
-       _serverConfigService = serverConfigService;
+       _serverConfigService = serverConfigService,
+       _mybkProfileAuthenticator = mybkProfileAuthenticator,
+       _googleOAuthLauncher = googleOAuthLauncher,
+       _avatarImagePicker = avatarImagePicker;
 
   Future<String> getServerUrl() => _authStore.getServerUrl();
 
@@ -71,14 +116,58 @@ class AuthService {
     return cached;
   }
 
+  static bool _isPrivateLanUrl(String rawUrl) {
+    final uri = Uri.tryParse(rawUrl.trim());
+    final host = uri?.host.toLowerCase() ?? '';
+    if (host.isEmpty) return false;
+    if (host == 'localhost' ||
+        host == '127.0.0.1' ||
+        host == '10.0.2.2' ||
+        host.endsWith('.local')) {
+      return true;
+    }
+    if (host.startsWith('10.') || host.startsWith('192.168.')) {
+      return true;
+    }
+    return RegExp(r'^172\.(1[6-9]|2\d|3[01])\.').hasMatch(host);
+  }
+
   Future<T> _withAutoServerRetry<T>(Future<T> Function() action) async {
     final beforeUrl = await resolveServerUrl();
     try {
       return await action();
     } on ApiException catch (e) {
-      if (e.isNetworkError &&
-          _serverConfigService != null &&
-          !(await _authStore.hasCustomServerOverride())) {
+      if (!e.isNetworkError) rethrow;
+
+      final hasCustom = await _authStore.hasCustomServerOverride();
+      if (hasCustom && _isPrivateLanUrl(beforeUrl)) {
+        String? candidate;
+        if (_serverConfigService != null) {
+          candidate = await _serverConfigService.fetchRemoteServerUrl(
+            forceRefresh: true,
+          );
+        }
+        candidate = (candidate != null && candidate.isNotEmpty)
+            ? candidate
+            : SecureAuthStore.defaultServerUrl;
+
+        if (candidate != beforeUrl) {
+          _apiClient.setBaseUrl(candidate);
+          try {
+            final healthy = await _apiClient.checkHealth();
+            if (healthy) {
+              await _authStore.clearCustomServerOverride();
+              if (candidate != SecureAuthStore.defaultServerUrl) {
+                await _authStore.saveAutoServerUrl(candidate);
+              }
+              _apiClient.setBaseUrl(candidate);
+              return await action();
+            }
+          } catch (_) {
+            _apiClient.setBaseUrl(beforeUrl);
+          }
+        }
+      } else if (!hasCustom && _serverConfigService != null) {
         final refreshed = await resolveServerUrl(forceRefresh: true);
         if (refreshed != beforeUrl) {
           return await action();
@@ -90,27 +179,114 @@ class AuthService {
 
   Future<UserSession?> getInstantCachedSession() async {
     try {
-      final creds = await _authStore.getCredentials();
-      if (creds == null) return null;
       final cached = await _authStore.getCachedUser();
       if (cached == null) return null;
-      return cached.copyWith(isOffline: true);
+      final token = await _authStore.getToken();
+      if (token != null && token.isNotEmpty) {
+        return cached.copyWith(token: token, isOffline: true);
+      }
+      final creds = await _authStore.getCredentials();
+      if (creds != null) {
+        return cached.copyWith(isOffline: true);
+      }
+      return null;
     } catch (_) {
       return null;
     }
   }
 
   /// Attempts automatic login on startup:
-  /// - No stored credentials -> [AutoLoginStatus.noCredentials]
-  /// - 401 from server -> clears stored credentials -> [AutoLoginStatus.credentialsInvalid]
+  /// - Stored token -> verifies via `GET /api/auth/me` + best-effort refresh
+  /// - 401 with SSO credentials -> falls back to credential login
+  /// - 401 without fallback -> clears session -> [AutoLoginStatus.credentialsInvalid]
   /// - Network/timeout error -> falls back to cached [UserSession] (`isOffline: true`) -> [AutoLoginStatus.authenticatedOffline]
-  /// - Success -> saves fresh token & user -> [AutoLoginStatus.authenticatedOnline]
+  /// - No token and no credentials -> [AutoLoginStatus.noCredentials]
   Future<AutoLoginResult> tryAutoLogin() async {
+    final token = await _authStore.getToken();
     final creds = await _authStore.getCredentials();
+    final cached = await _authStore.getCachedUser();
+
+    if (token != null && token.isNotEmpty) {
+      try {
+        var user = await _withAutoServerRetry(
+          () => _apiClient.getMe(token, timeout: ApiClient.fastTimeout),
+        );
+        var effectiveToken = token;
+        try {
+          final refreshed = await _apiClient.refreshToken(
+            token,
+            timeout: ApiClient.fastTimeout,
+          );
+          if (refreshed.accessToken.isNotEmpty) {
+            effectiveToken = refreshed.accessToken;
+          }
+          user = refreshed.user;
+        } catch (_) {
+          // Best-effort refresh; keep getMe user and current token.
+        }
+        final verifiedUser = user.copyWith(
+          token: effectiveToken,
+          isOffline: false,
+        );
+        await _authStore.saveSessionBundle(
+          email: verifiedUser.email,
+          password: creds?.password,
+          token: effectiveToken,
+          user: verifiedUser,
+        );
+        return AutoLoginResult(
+          status: AutoLoginStatus.authenticatedOnline,
+          session: verifiedUser,
+        );
+      } on ApiException catch (e) {
+        if (e.isUnauthorized) {
+          if (creds != null && (cached?.authProvider ?? 'sso') == 'sso') {
+            return _loginWithStoredCredentials(creds, cached: cached);
+          }
+          await _authStore.clearCredentialsAndSession();
+          return AutoLoginResult(
+            status: AutoLoginStatus.credentialsInvalid,
+            error: e.message,
+          );
+        }
+
+        if (cached != null) {
+          return AutoLoginResult(
+            status: AutoLoginStatus.authenticatedOffline,
+            session: cached.copyWith(token: token, isOffline: true),
+            error: e.message,
+          );
+        }
+        return AutoLoginResult(
+          status: AutoLoginStatus.noCredentials,
+          error: e.message,
+        );
+      } catch (e) {
+        if (cached != null) {
+          return AutoLoginResult(
+            status: AutoLoginStatus.authenticatedOffline,
+            session: cached.copyWith(token: token, isOffline: true),
+            error: e.toString(),
+          );
+        }
+        return AutoLoginResult(
+          status: AutoLoginStatus.noCredentials,
+          error: e.toString(),
+        );
+      }
+    }
+
     if (creds == null) {
       return const AutoLoginResult(status: AutoLoginStatus.noCredentials);
     }
 
+    return _loginWithStoredCredentials(creds, cached: cached);
+  }
+
+  Future<AutoLoginResult> _loginWithStoredCredentials(
+    StoredCredentials creds, {
+    UserSession? cached,
+  }) async {
     final deviceId = await _authStore.getOrCreateDeviceId();
 
     try {
@@ -133,7 +309,7 @@ class AuthService {
         session: result.user,
       );
     } on ApiException catch (e) {
-      if (e.isUnauthorized) {
+      if (e.isUnauthorized || e.statusCode == 403) {
         await _authStore.clearCredentialsAndSession();
         return AutoLoginResult(
           status: AutoLoginStatus.credentialsInvalid,
@@ -141,8 +317,6 @@ class AuthService {
         );
       }
 
-      // Network error or server unavailable -> offline-first fallback
-      final cached = await _authStore.getCachedUser();
       if (cached != null) {
         return AutoLoginResult(
           status: AutoLoginStatus.authenticatedOffline,
@@ -155,7 +329,6 @@ class AuthService {
         error: e.message,
       );
     } catch (e) {
-      final cached = await _authStore.getCachedUser();
       if (cached != null) {
         return AutoLoginResult(
           status: AutoLoginStatus.authenticatedOffline,
@@ -200,6 +373,253 @@ class AuthService {
       user: res.user,
     );
     return res.user;
+  }
+
+  Future<UserSession> loginWithHcmut({
+    required String email,
+    required String password,
+  }) async {
+    final trimmedEmail = email.trim().toLowerCase();
+    final parts = trimmedEmail.split('@');
+    if (parts.length != 2 ||
+        parts[0].isEmpty ||
+        parts[1] != 'hcmut.edu.vn' ||
+        password.isEmpty) {
+      throw const ApiException(
+        statusCode: 422,
+        message: 'Please enter a valid @hcmut.edu.vn email and password.',
+      );
+    }
+
+    final casUsername = parts[0].toLowerCase();
+    late final ({String fullName, String casUsername}) profile;
+    try {
+      profile = await _authenticateMyBkProfile(
+        casUsername: casUsername,
+        password: password,
+      );
+    } on MissingPluginException {
+      throw const ApiException(
+        message: 'HCMUT sign-in is only available on Android.',
+      );
+    } on PlatformException catch (e) {
+      if (e.code == 'AUTH_FAILED') {
+        throw ApiException(
+          statusCode: 401,
+          message: e.message ?? 'Invalid HCMUT username or password.',
+        );
+      }
+      if (e.code == 'NETWORK_ERROR' || e.code == 'TIMEOUT') {
+        throw ApiException(
+          message: e.message ?? 'Could not connect to HCMUT MyBK.',
+          isNetworkError: true,
+        );
+      }
+      throw ApiException(message: e.message ?? 'HCMUT authentication failed.');
+    }
+
+    final deviceId = await _authStore.getOrCreateDeviceId();
+    final res = await _withAutoServerRetry(
+      () => _apiClient.hcmutLogin(
+        email: trimmedEmail,
+        fullName: profile.fullName,
+        hcmutUsername: profile.casUsername,
+        deviceId: deviceId,
+      ),
+    );
+
+    await _authStore.saveSessionBundle(
+      email: res.user.email,
+      token: res.accessToken,
+      user: res.user,
+    );
+    await _authStore.saveHcmutCredentials(
+      res.user.email,
+      username: profile.casUsername,
+      password: password,
+    );
+    return res.user;
+  }
+
+  Future<GoogleOAuthResult> startGoogleLogin() async {
+    final serverUrl = await resolveServerUrl();
+    final deviceId = await _authStore.getOrCreateDeviceId();
+    final startUri = Uri.parse('$serverUrl/api/auth/google/start').replace(
+      queryParameters: <String, String>{
+        'client': 'mobile',
+        'device_id': deviceId,
+      },
+    );
+
+    final String? callbackUrl;
+    try {
+      callbackUrl = await _launchGoogleOAuth(startUri.toString());
+    } on MissingPluginException {
+      throw const ApiException(
+        message: 'Google sign-in is not supported on this platform.',
+      );
+    } on PlatformException catch (e) {
+      throw ApiException(
+        message: e.message ?? 'Unable to launch Google sign-in.',
+      );
+    }
+
+    if (callbackUrl == null || callbackUrl.trim().isEmpty) {
+      throw const ApiException(message: 'Google sign-in cancelled');
+    }
+
+    final uri = Uri.tryParse(callbackUrl.trim());
+    if (uri == null) {
+      throw const ApiException(message: 'Invalid Google sign-in response');
+    }
+
+    final errorParam = uri.queryParameters['error'];
+    if (errorParam != null && errorParam.trim().isNotEmpty) {
+      final errorDetail =
+          uri.queryParameters['error_description'] ??
+          uri.queryParameters['detail'] ??
+          errorParam;
+      throw ApiException(message: errorDetail);
+    }
+
+    final mode = uri.queryParameters['mode'] ?? '';
+    final accessToken = uri.queryParameters['access_token'] ?? '';
+    if (mode == 'login' && accessToken.isNotEmpty) {
+      final user = await _withAutoServerRetry(
+        () => _apiClient.getMe(accessToken),
+      );
+      await _authStore.saveSessionBundle(
+        email: user.email,
+        token: accessToken,
+        user: user,
+      );
+      return GoogleOAuthResult(isOnboarding: false, session: user);
+    }
+
+    if (mode == 'onboarding') {
+      final pendingToken = uri.queryParameters['pending_token'] ?? '';
+      if (pendingToken.isEmpty) {
+        throw const ApiException(message: 'Missing Google onboarding token');
+      }
+      return GoogleOAuthResult(
+        isOnboarding: true,
+        pendingToken: pendingToken,
+        email: uri.queryParameters['email'] ?? '',
+        defaultName: uri.queryParameters['name'] ?? '',
+        avatarUrl: uri.queryParameters['picture'] ?? '',
+      );
+    }
+
+    throw const ApiException(message: 'Unexpected Google sign-in response');
+  }
+
+  Future<UserSession> completeGoogleLogin({
+    required String pendingToken,
+    required String fullName,
+  }) async {
+    final deviceId = await _authStore.getOrCreateDeviceId();
+    final res = await _withAutoServerRetry(
+      () => _apiClient.completeGoogleLogin(
+        pendingToken: pendingToken,
+        fullName: fullName.trim(),
+        deviceId: deviceId,
+      ),
+    );
+    await _authStore.saveSessionBundle(
+      email: res.user.email,
+      token: res.accessToken,
+      user: res.user,
+    );
+    return res.user;
+  }
+
+  Future<UserSession> updateProfile({
+    String? fullName,
+    String? avatarUrl,
+  }) async {
+    final token = await _authStore.getToken();
+    if (token == null || token.isEmpty) {
+      throw const ApiException(statusCode: 401, message: 'Not authenticated');
+    }
+    final user = await _withAutoServerRetry(
+      () => _apiClient.updateProfile(
+        token,
+        fullName: fullName,
+        avatarUrl: avatarUrl,
+      ),
+    );
+    await _authStore.saveCachedUser(user);
+    return user;
+  }
+
+  Future<({String code, int expiresInSeconds})> generateWebLoginCode() async {
+    final token = await _authStore.getToken();
+    if (token == null || token.isEmpty) {
+      throw const ApiException(statusCode: 401, message: 'Not authenticated');
+    }
+    return _withAutoServerRetry(() => _apiClient.generateWebLoginCode(token));
+  }
+
+  Future<String?> pickAvatarImage() async {
+    if (_avatarImagePicker != null) {
+      return _avatarImagePicker();
+    }
+    const channel = MethodChannel(_profileMediaChannelName);
+    try {
+      return await channel.invokeMethod<String>('pickAvatarImage');
+    } on MissingPluginException {
+      return null;
+    }
+  }
+
+  Future<({String fullName, String casUsername})> _authenticateMyBkProfile({
+    required String casUsername,
+    required String password,
+  }) async {
+    if (_mybkProfileAuthenticator != null) {
+      return _mybkProfileAuthenticator(
+        casUsername: casUsername,
+        password: password,
+      );
+    }
+    const channel = MethodChannel(_mybkScraperChannelName);
+    final channelMap = await channel.invokeMapMethod<String, dynamic>(
+      'authenticateMyBkProfile',
+      <String, dynamic>{'username': casUsername, 'password': password},
+    );
+    if (channelMap == null) {
+      throw PlatformException(
+        code: 'PROFILE_ERROR',
+        message: 'Empty MyBK profile response.',
+      );
+    }
+    final fullName = (channelMap['fullName'] ?? '')
+        .toString()
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
+    final resolvedUser = (channelMap['casUsername'] ?? casUsername)
+        .toString()
+        .trim();
+    if (fullName.isEmpty) {
+      throw PlatformException(
+        code: 'PROFILE_ERROR',
+        message: 'Could not read student full name from MyBK.',
+      );
+    }
+    return (
+      fullName: fullName,
+      casUsername: resolvedUser.isNotEmpty ? resolvedUser : casUsername,
+    );
+  }
+
+  Future<String?> _launchGoogleOAuth(String url) async {
+    if (_googleOAuthLauncher != null) {
+      return _googleOAuthLauncher(url);
+    }
+    const channel = MethodChannel(_oauthChannelName);
+    return channel.invokeMethod<String>('launchGoogleOAuth', <String, dynamic>{
+      'url': url,
+    });
   }
 
   Future<UserSession> register({

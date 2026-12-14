@@ -26,7 +26,26 @@ def test_register_login_bcrypt_and_unique_email_analytics(client, db_session):
     assert alice.password_hash != "Password@123"
     assert alice.password_hash.startswith(("$2b$", "$2a$", "$2y$"))
 
-    # Wrong password -> 401
+    # Student cannot use SSO /api/auth/login -> 403
+    student_sso = client.post(
+        "/api/auth/login",
+        json={
+            "identifier": "alice@hcmut.edu.vn",
+            "password": "Password@123",
+            "device_id": "device-A",
+        },
+    )
+    assert student_sso.status_code == 403
+    assert (
+        student_sso.json()["detail"]
+        == "SSO sign-in is restricted to Admin and Contributor accounts."
+    )
+
+    # Promote alice to contributor to verify SSO login, wrong password (401), and analytics
+    alice.role = "contributor"
+    db_session.commit()
+
+    # Wrong password on privileged account -> 401
     bad_login = client.post(
         "/api/auth/login",
         json={
@@ -257,6 +276,8 @@ def test_change_password(client, db_session):
     db_session.expire_all()
     pwuser = db_session.query(User).filter(User.email == "pwuser@hcmut.edu.vn").one()
     assert pwuser.password_hash.startswith(("$2b$", "$2a$", "$2y$"))
+    pwuser.role = "contributor"
+    db_session.commit()
 
     # Old password rejected, new password accepted
     old_login = client.post(

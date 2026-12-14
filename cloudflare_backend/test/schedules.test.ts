@@ -320,7 +320,7 @@ describe("Schedules CRUD, Sync, Demo Merge & Isolation", () => {
     expect(delBody.schedules).toEqual([]);
   });
 
-  it("merges demo_schedules for admin when demo_enabled=1, isolates students, and ignores demo-* in dirty_changes", async () => {
+  it("merges demo_schedules and web_import per user when demo_enabled=1, isolates users, and ignores demo-* in dirty_changes", async () => {
     const admin = await loginAdmin();
     const student = await registerUser("iso_student@hcmut.edu.vn", "iso_student");
 
@@ -395,7 +395,7 @@ describe("Schedules CRUD, Sync, Demo Merge & Isolation", () => {
     expect(demoItem!.id.startsWith("demo-")).toBe(true);
     expect(demoItem!.reminder_enabled).toBe(false);
 
-    // Student isolation: student NEVER sees demo_schedules even if demo_enabled were toggled in DB
+    // User isolation: student does NOT see admin's demo_schedules even if demo_enabled=1
     await testEnv.DB.prepare("UPDATE users SET demo_enabled = 1 WHERE id = ?")
       .bind(student.user.id)
       .run();
@@ -407,6 +407,59 @@ describe("Schedules CRUD, Sync, Demo Merge & Isolation", () => {
       (await studentListResp.json()) as { schedules: ScheduleOut[] }
     ).schedules;
     expect(studentItems).toEqual([]);
+
+    // Student saves their OWN web_import schedule (show_demo_badge: false) -> visible when demo_enabled=1, hidden when 0
+    const studentConfirmResp = await SELF.fetch(
+      "http://example.com/admin/demo/confirm",
+      {
+        method: "POST",
+        headers: studentHeaders,
+        body: JSON.stringify({
+          semester: "20262",
+          filename: "student.xlsx",
+          show_demo_badge: false,
+          entries: [
+            {
+              semester: "20262",
+              course_code: "CO2013",
+              subject_name: "Database Systems",
+              room: "H6-201",
+              iso_weekday: 3,
+              start_time: "09:00",
+              end_time: "10:50",
+              specific_weeks: [1, 2],
+              color_hex: "#16A34A",
+            },
+          ],
+        }),
+      }
+    );
+    expect(studentConfirmResp.status).toBe(200);
+
+    const studentWithImportResp = await SELF.fetch(
+      "http://example.com/api/schedules",
+      { headers: { Authorization: `Bearer ${student.access_token}` } }
+    );
+    const studentWithImport = (
+      (await studentWithImportResp.json()) as { schedules: ScheduleOut[] }
+    ).schedules;
+    expect(studentWithImport).toHaveLength(1);
+    expect(studentWithImport[0].source).toBe("web_import");
+    expect(studentWithImport[0].reminder_enabled).toBe(true);
+
+    // Toggle student demo OFF -> web_import hidden from /api/schedules
+    await SELF.fetch("http://example.com/admin/demo/toggle", {
+      method: "POST",
+      headers: studentHeaders,
+      body: JSON.stringify({ enabled: false }),
+    });
+    const studentAfterOffResp = await SELF.fetch(
+      "http://example.com/api/schedules",
+      { headers: { Authorization: `Bearer ${student.access_token}` } }
+    );
+    expect(
+      ((await studentAfterOffResp.json()) as { schedules: ScheduleOut[] }).schedules
+    ).toEqual([]);
 
     const studentSyncResp = await SELF.fetch(
       "http://example.com/api/schedules/sync",

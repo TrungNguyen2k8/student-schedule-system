@@ -6,7 +6,7 @@ import json
 import uuid
 from datetime import datetime, timezone
 
-from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Integer, String, Text
+from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Index, Integer, String, Text, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database import Base
@@ -21,18 +21,31 @@ class User(Base):
     """Registered student or administrator account."""
 
     __tablename__ = "users"
+    __table_args__ = (
+        Index(
+            "ix_users_google_sub",
+            "google_sub",
+            unique=True,
+            sqlite_where=text("google_sub IS NOT NULL"),
+        ),
+    )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     email: Mapped[str] = mapped_column(String(255), unique=True, index=True, nullable=False)
     username: Mapped[str] = mapped_column(String(100), unique=True, index=True, nullable=False)
     password_hash: Mapped[str] = mapped_column(String(255), nullable=False)
     role: Mapped[str] = mapped_column(String(20), default="student", nullable=False)
+    full_name: Mapped[str] = mapped_column(String(120), default="", nullable=False)
+    avatar_url: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    auth_provider: Mapped[str] = mapped_column(String(20), default="sso", nullable=False)
+    google_sub: Mapped[str | None] = mapped_column(String(255), nullable=True)
 
     hcmut_username: Mapped[str | None] = mapped_column(String(120), nullable=True)
     hcmut_password_enc: Mapped[str | None] = mapped_column(Text, nullable=True)
     hcmut_semester: Mapped[str | None] = mapped_column(String(20), nullable=True)
 
     demo_enabled: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    demo_show_badge: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     demo_semester: Mapped[str | None] = mapped_column(String(20), nullable=True)
     demo_filename: Mapped[str | None] = mapped_column(String(255), nullable=True)
 
@@ -52,11 +65,33 @@ class User(Base):
     sync_logs: Mapped[list["SyncLog"]] = relationship(
         "SyncLog", back_populates="user", cascade="all, delete-orphan"
     )
+    web_login_codes: Mapped[list["WebLoginCode"]] = relationship(
+        "WebLoginCode", back_populates="user", cascade="all, delete-orphan"
+    )
 
     @property
     def has_hcmut_linked(self) -> bool:
-        """Whether this user currently has linked HCMUT credentials stored."""
-        return bool(self.hcmut_username and self.hcmut_password_enc)
+        """Whether this user currently has linked HCMUT credentials or HCMUT auth."""
+        return bool(
+            self.hcmut_username
+            and (self.hcmut_password_enc or self.auth_provider == "hcmut")
+        )
+
+
+class WebLoginCode(Base):
+    """Short-lived 6-digit one-time code for logging into the Web Portal."""
+
+    __tablename__ = "web_login_codes"
+
+    code: Mapped[str] = mapped_column(String(16), primary_key=True)
+    user_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    expires_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
+    used_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now, nullable=False)
+
+    user: Mapped["User"] = relationship("User", back_populates="web_login_codes")
 
 
 class UniqueLoginEmail(Base):

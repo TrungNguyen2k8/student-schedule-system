@@ -21,12 +21,15 @@ class MyBkWebViewScraper(private val context: Context) {
     companion object {
         private const val URL_LOGIN =
             "https://sso.hcmut.edu.vn/cas/login?service=https%3A%2F%2Fmybk.hcmut.edu.vn%2Fapp%2Flogin%2Fcas"
+        private const val URL_APP_HOME =
+            "https://mybk.hcmut.edu.vn/app/"
         private const val URL_TARGET =
             "https://mybk.hcmut.edu.vn/app/he-thong-quan-ly/sinh-vien/tkb"
         private const val URL_EXAM_TARGET =
             "https://mybk.hcmut.edu.vn/app/he-thong-quan-ly/sinh-vien/lich-thi"
 
         private const val OVERALL_TIMEOUT_MS = 75_000L
+        private const val PROFILE_TIMEOUT_MS = 25_000L
         private const val STEP_POLL_INTERVAL_MS = 350L
         private const val MAX_PAGES = 30
     }
@@ -35,6 +38,8 @@ class MyBkWebViewScraper(private val context: Context) {
         IDLE,
         LOGIN_PAGE,
         WAIT_LOGIN_REDIRECT,
+        LOAD_APP_PROFILE,
+        FETCH_PROFILE,
         LOAD_TKB,
         SELECT_TKB_SEMESTER,
         WAIT_TKB_TABLE,
@@ -59,6 +64,9 @@ class MyBkWebViewScraper(private val context: Context) {
     private var targetPassword: String = ""
     private var requestedSemester: String? = null
     private var resolvedSemester: String = ""
+    private var profileMode: Boolean = false
+    private var profileHomeLoadRequested: Boolean = false
+    private var activeTimeoutMessage: String = "MyBK sync timed out after 75 seconds."
 
     private val classRows = mutableListOf<List<String>>()
     private val examRows = mutableListOf<List<String>>()
@@ -71,7 +79,7 @@ class MyBkWebViewScraper(private val context: Context) {
     private var onErrorCallback: ((String, String) -> Unit)? = null
 
     private val overallTimeoutRunnable = Runnable {
-        finishError("TIMEOUT", "MyBK sync timed out after 75 seconds.")
+        finishError("TIMEOUT", activeTimeoutMessage)
     }
 
     private val pollRunnable = object : Runnable {
@@ -109,6 +117,9 @@ class MyBkWebViewScraper(private val context: Context) {
 
         mainHandler.post {
             if (finished.get()) return@post
+            profileMode = false
+            profileHomeLoadRequested = false
+            activeTimeoutMessage = "MyBK sync timed out after 75 seconds."
             targetUsername = username.trim()
             targetPassword = password
             requestedSemester = semester?.trim()?.takeIf { it.isNotEmpty() }
@@ -124,7 +135,44 @@ class MyBkWebViewScraper(private val context: Context) {
             onSuccessCallback = onSuccess
             onErrorCallback = onError
 
-            setupAndStart()
+            setupAndStart(OVERALL_TIMEOUT_MS)
+        }
+    }
+
+    fun fetchProfile(
+        username: String,
+        password: String,
+        onSuccess: (Map<String, Any>) -> Unit,
+        onError: (String, String) -> Unit
+    ) {
+        if (username.isBlank() || password.isBlank()) {
+            mainHandler.post {
+                onError("INVALID_ARGS", "HCMUT username and password are required.")
+            }
+            return
+        }
+
+        mainHandler.post {
+            if (finished.get()) return@post
+            profileMode = true
+            profileHomeLoadRequested = false
+            activeTimeoutMessage = "MyBK profile authentication timed out after 25 seconds."
+            targetUsername = username.trim()
+            targetPassword = password
+            requestedSemester = null
+            resolvedSemester = ""
+            classRows.clear()
+            examRows.clear()
+            examsLoaded = false
+            currentPageCount = 0
+            lastTableSignature = null
+            waitingForNextPageSince = 0L
+            loginSubmitted = false
+            pageLoadSettled = false
+            onSuccessCallback = onSuccess
+            onErrorCallback = onError
+
+            setupAndStart(PROFILE_TIMEOUT_MS)
         }
     }
 
@@ -133,7 +181,7 @@ class MyBkWebViewScraper(private val context: Context) {
     }
 
     @SuppressLint("SetJavaScriptEnabled")
-    private fun setupAndStart() {
+    private fun setupAndStart(timeoutMs: Long = OVERALL_TIMEOUT_MS) {
         val appContext = context.applicationContext
         val wv = WebView(appContext)
         webView = wv
@@ -177,7 +225,7 @@ class MyBkWebViewScraper(private val context: Context) {
             }
         }
 
-        mainHandler.postDelayed(overallTimeoutRunnable, OVERALL_TIMEOUT_MS)
+        mainHandler.postDelayed(overallTimeoutRunnable, timeoutMs)
 
         cookieManager.removeAllCookies {
             if (finished.get()) return@removeAllCookies
@@ -202,13 +250,41 @@ class MyBkWebViewScraper(private val context: Context) {
             phase == Phase.SCRAPE_EXAM_PAGES
     }
 
+    private fun isAppHomeUrl(url: String): Boolean {
+        return url.contains("mybk.hcmut.edu.vn/app", ignoreCase = true) &&
+            !url.contains("/login/cas", ignoreCase = true)
+    }
+
+    private fun proceedAfterLogin(wv: WebView?, currentUrl: String) {
+        if (profileMode) {
+            if (isAppHomeUrl(currentUrl)) {
+                enterPhase(Phase.FETCH_PROFILE)
+            } else {
+                enterPhase(Phase.LOAD_APP_PROFILE)
+                if (!profileHomeLoadRequested &&
+                    !currentUrl.contains("mybk.hcmut.edu.vn/app/login/cas", ignoreCase = true)
+                ) {
+                    profileHomeLoadRequested = true
+                    wv?.loadUrl(URL_APP_HOME)
+                }
+            }
+        } else {
+            enterPhase(Phase.LOAD_TKB)
+            wv?.loadUrl(URL_TARGET)
+        }
+    }
+
     private fun handlePageFinished(url: String) {
         if (finished.get()) return
         when (phase) {
             Phase.WAIT_LOGIN_REDIRECT -> {
                 if (!url.contains("sso.hcmut.edu.vn/cas/login", ignoreCase = true)) {
-                    enterPhase(Phase.LOAD_TKB)
-                    webView?.loadUrl(URL_TARGET)
+                    proceedAfterLogin(webView, url)
+                }
+            }
+            Phase.LOAD_APP_PROFILE -> {
+                if (isAppHomeUrl(url)) {
+                    enterPhase(Phase.FETCH_PROFILE)
                 }
             }
             Phase.LOAD_TKB -> {
@@ -235,8 +311,7 @@ class MyBkWebViewScraper(private val context: Context) {
                     currentUrl.contains("mybk.hcmut.edu.vn", ignoreCase = true) &&
                     !currentUrl.contains("sso.hcmut.edu.vn/cas/login", ignoreCase = true)
                 ) {
-                    enterPhase(Phase.LOAD_TKB)
-                    wv.loadUrl(URL_TARGET)
+                    proceedAfterLogin(wv, currentUrl)
                     return
                 }
                 if (phaseElapsedMs() > 18_000L) {
@@ -252,11 +327,37 @@ class MyBkWebViewScraper(private val context: Context) {
                 if (currentUrl.isNotEmpty() &&
                     !currentUrl.contains("sso.hcmut.edu.vn/cas/login", ignoreCase = true)
                 ) {
-                    enterPhase(Phase.LOAD_TKB)
-                    wv.loadUrl(URL_TARGET)
+                    proceedAfterLogin(wv, currentUrl)
                     return
                 }
                 checkCasErrorOrTimeout(wv)
+            }
+
+            Phase.LOAD_APP_PROFILE -> {
+                if (currentUrl.contains("sso.hcmut.edu.vn/cas/login", ignoreCase = true)) {
+                    finishError("AUTH_FAILED", "HCMUT CAS login failed. Check username or password.")
+                    return
+                }
+                if (isAppHomeUrl(currentUrl) && pageLoadSettled) {
+                    enterPhase(Phase.FETCH_PROFILE)
+                } else if (!profileHomeLoadRequested && phaseElapsedMs() > 3_500L) {
+                    profileHomeLoadRequested = true
+                    wv.loadUrl(URL_APP_HOME)
+                } else if (phaseElapsedMs() > 14_000L) {
+                    finishError("PROFILE_ERROR", "Timed out loading MyBK home page.")
+                }
+            }
+
+            Phase.FETCH_PROFILE -> {
+                if (currentUrl.contains("sso.hcmut.edu.vn/cas/login", ignoreCase = true)) {
+                    finishError("AUTH_FAILED", "HCMUT CAS login failed. Check username or password.")
+                    return
+                }
+                if (phaseElapsedMs() > 12_000L) {
+                    finishError("PROFILE_ERROR", "Could not extract student full name from MyBK.")
+                    return
+                }
+                tryExtractProfileFullName(wv)
             }
 
             Phase.LOAD_TKB -> {
@@ -729,9 +830,53 @@ class MyBkWebViewScraper(private val context: Context) {
         wv.loadUrl(URL_EXAM_TARGET)
     }
 
+    private fun tryExtractProfileFullName(wv: WebView) {
+        val js = """
+            (function() {
+              var selectors = [
+                'div.user-panel div.pull-left.info p.fullName',
+                'aside.main-sidebar p.fullName',
+                'p.fullName'
+              ];
+              for (var i = 0; i < selectors.length; i++) {
+                var el = document.querySelector(selectors[i]);
+                if (el) {
+                  var txt = (el.innerText || el.textContent || '').replace(/\s+/g, ' ').trim();
+                  if (txt.length > 0) {
+                    return JSON.stringify({ found: true, fullName: txt });
+                  }
+                }
+              }
+              return JSON.stringify({ found: false });
+            })();
+        """.trimIndent()
+
+        wv.evaluateJavascript(js) { raw ->
+            if (finished.get() || phase != Phase.FETCH_PROFILE) return@evaluateJavascript
+            val jsonStr = unquoteJsString(raw)
+            val obj = try {
+                JSONObject(jsonStr)
+            } catch (_: Exception) {
+                null
+            } ?: return@evaluateJavascript
+
+            if (obj.optBoolean("found", false)) {
+                val fullName = obj.optString("fullName", "")
+                    .replace(Regex("\\s+"), " ")
+                    .trim()
+                if (fullName.isNotEmpty()) {
+                    finishSuccess(
+                        mapOf(
+                            "fullName" to fullName,
+                            "casUsername" to targetUsername
+                        )
+                    )
+                }
+            }
+        }
+    }
+
     private fun completeWithResult(examsOk: Boolean) {
-        if (!finished.compareAndSet(false, true)) return
-        phase = Phase.DONE
         examsLoaded = examsOk
         val payload: Map<String, Any> = mapOf(
             "semester" to resolvedSemester,
@@ -739,6 +884,12 @@ class MyBkWebViewScraper(private val context: Context) {
             "examRows" to examRows.map { ArrayList(it) },
             "examsLoaded" to examsLoaded
         )
+        finishSuccess(payload)
+    }
+
+    private fun finishSuccess(payload: Map<String, Any>) {
+        if (!finished.compareAndSet(false, true)) return
+        phase = Phase.DONE
         val callback = onSuccessCallback
         cleanupWebViewOnMain()
         callback?.invoke(payload)

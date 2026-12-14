@@ -20,13 +20,11 @@ app.use(
   })
 );
 
-app.use("/api/*", async (c, next) => {
-  await seedInitialAdmin(c.env);
-  await next();
-});
-
-app.use("/admin*", async (c, next) => {
-  await seedInitialAdmin(c.env);
+app.use("*", async (c, next) => {
+  const path = new URL(c.req.url).pathname;
+  if (path !== "/health" && !path.startsWith("/static/")) {
+    await seedInitialAdmin(c.env);
+  }
   await next();
 });
 

@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import re
 from datetime import datetime, timedelta, timezone
+from typing import Any
 
 import bcrypt
 import jwt
@@ -19,6 +21,11 @@ from app.models import UniqueLoginEmail, User, utc_now
 
 ALGORITHM = "HS256"
 _bearer_scheme = HTTPBearer(auto_error=False)
+_AVATAR_DATA_URL_RE = re.compile(
+    r"^data:image/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$",
+    re.IGNORECASE,
+)
+_USERNAME_SANITIZE_RE = re.compile(r"[^a-z0-9._-]+")
 
 
 def hash_password(password: str) -> str:
@@ -139,3 +146,63 @@ def get_current_user(
     if user is None:
         raise auth_error
     return user
+
+
+def derive_unique_username(
+    db: Session,
+    email: str,
+    exclude_user_id: int | None = None,
+) -> str:
+    """Derive a unique sanitized username from the email prefix, appending _2/_3 on collision."""
+    raw_prefix = email.strip().lower().split("@", 1)[0]
+    sanitized = _USERNAME_SANITIZE_RE.sub("_", raw_prefix).strip("._-")[:90]
+    base = sanitized or "user"
+
+    candidate = base
+    suffix = 2
+    while True:
+        query = db.query(User.id).filter(User.username == candidate)
+        if exclude_user_id is not None:
+            query = query.filter(User.id != exclude_user_id)
+        if query.first() is None:
+            return candidate
+        candidate = f"{base[:85]}_{suffix}"
+        suffix += 1
+
+
+def sign_short_token(payload: dict[str, Any], ttl_seconds: int) -> str:
+    """Sign a short-lived HS256 JWT token for OAuth state or onboarding."""
+    now = datetime.now(timezone.utc)
+    claims = {
+        **payload,
+        "iat": int(now.timestamp()),
+        "exp": int((now + timedelta(seconds=ttl_seconds)).timestamp()),
+    }
+    token = jwt.encode(claims, settings.SECRET_KEY, algorithm=ALGORITHM)
+    return token.decode("utf-8") if isinstance(token, bytes) else token
+
+
+def verify_short_token(token: str, expected_purpose: str | None = None) -> dict[str, Any]:
+    """Decode and validate a short-lived HS256 JWT token."""
+    payload = jwt.decode(token, settings.SECRET_KEY, algorithms=[ALGORITHM])
+    if expected_purpose is not None and payload.get("purpose") != expected_purpose:
+        raise ValueError("Invalid token purpose")
+    return payload
+
+
+def validate_avatar_url(raw: str) -> str:
+    """Validate avatar URL: empty string, https:// URL (<=2048), or base64 image data URI (<=140000)."""
+    cleaned = raw.strip()
+    if not cleaned:
+        return ""
+    if cleaned.startswith("https://"):
+        if len(cleaned) > 2048:
+            raise ValueError("Avatar HTTPS URL exceeds 2048 characters")
+        return cleaned
+    if _AVATAR_DATA_URL_RE.match(cleaned):
+        if len(cleaned) > 140000:
+            raise ValueError("Avatar image data URL exceeds 140000 characters")
+        return cleaned
+    raise ValueError(
+        "Avatar URL must be empty, an https:// URL, or a base64 JPEG/PNG/WebP data URI"
+    )

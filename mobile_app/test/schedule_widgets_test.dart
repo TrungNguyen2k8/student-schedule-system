@@ -677,7 +677,7 @@ void main() {
         expect(permY < updateY, isTrue);
         expect(updateY < changePasswordY, isTrue);
         expect(changePasswordY < logoutY, isTrue);
-        expect(find.textContaining('v1.10.2'), findsOneWidget);
+        expect(find.textContaining('v1.11.0'), findsOneWidget);
 
         // Online/offline icons & status labels must not appear anywhere in header or drawer
         expect(find.byIcon(Icons.cloud_off), findsNothing);
@@ -1244,7 +1244,7 @@ void main() {
         expect(find.text('Passwords do not match'), findsOneWidget);
         expect(fakeAuth.lastChangedNewPassword, isNull);
 
-        // Valid change -> calls changePassword, shows success, clears fields
+        // Valid change -> calls changePassword, pops screen with true, and shows SnackBar on HomeScreen
         await tester.enterText(
           find.byKey(const Key('confirm_password_field')),
           'NewPass456',
@@ -1256,11 +1256,9 @@ void main() {
 
         expect(fakeAuth.lastChangedCurrentPassword, 'OldPass123');
         expect(fakeAuth.lastChangedNewPassword, 'NewPass456');
+        expect(find.byType(ChangePasswordScreen), findsNothing);
+        expect(find.byType(SnackBar), findsOneWidget);
         expect(find.text('Password changed successfully.'), findsOneWidget);
-        final newField = tester.widget<TextField>(
-          find.byKey(const Key('new_password_field')),
-        );
-        expect(newField.controller?.text, '');
       },
     );
   });

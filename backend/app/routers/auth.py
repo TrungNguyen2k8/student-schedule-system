@@ -1,34 +1,189 @@
-"""Authentication and HCMUT MyBK credential linking endpoints."""
+"""Authentication, OAuth, profile, web-code, and HCMUT MyBK credential endpoints."""
 
 from __future__ import annotations
 
+import secrets
 from dataclasses import asdict, is_dataclass
+from datetime import timedelta
+from typing import Any
+from urllib.parse import quote, urlencode
 
-from fastapi import APIRouter, Depends, HTTPException, status
+import httpx
+import jwt
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from fastapi.responses import RedirectResponse
 from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 
+from app.config import settings
 from app.database import get_db
-from app.models import User
+from app.models import User, WebLoginCode, utc_now
 from app.schemas import (
     AuthResponse,
     ChangePasswordIn,
+    GoogleCompleteIn,
     HcmutLinkIn,
     HcmutLinkResponse,
+    HcmutLoginIn,
     LoginIn,
+    ProfileUpdateIn,
     RegisterIn,
     UserOut,
+    WebCodeExchangeIn,
+    WebCodeOut,
 )
 from app.security import (
     create_access_token,
+    derive_unique_username,
     encrypt_secret,
     get_current_user,
     hash_password,
     record_unique_login_email,
+    sign_short_token,
+    validate_avatar_url,
     verify_password,
+    verify_short_token,
 )
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
+
+ADMIN_COOKIE_NAME = "admin_token"
+GOOGLE_AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
+GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token"
+GOOGLE_USERINFO_URL = "https://openidconnect.googleapis.com/v1/userinfo"
+
+
+def _safe_google_avatar(picture: str | None) -> str:
+    if not picture:
+        return ""
+    cleaned = picture.strip()
+    if cleaned.startswith("https://") and len(cleaned) <= 2048:
+        return cleaned
+    return ""
+
+
+async def exchange_google_oauth_code(code: str, redirect_uri: str) -> dict[str, Any]:
+    """Exchange a Google authorization code for OpenID Connect userinfo."""
+    async with httpx.AsyncClient(timeout=15.0) as client:
+        token_resp = await client.post(
+            GOOGLE_TOKEN_URL,
+            data={
+                "code": code,
+                "client_id": settings.GOOGLE_CLIENT_ID,
+                "client_secret": settings.GOOGLE_CLIENT_SECRET,
+                "redirect_uri": redirect_uri,
+                "grant_type": "authorization_code",
+            },
+        )
+        if token_resp.status_code != 200:
+            raise ValueError("Google token exchange failed")
+        token_data = token_resp.json()
+        access_token = token_data.get("access_token")
+        if not access_token:
+            raise ValueError("Google access token missing")
+
+        info_resp = await client.get(
+            GOOGLE_USERINFO_URL,
+            headers={"Authorization": f"Bearer {access_token}"},
+        )
+        if info_resp.status_code != 200:
+            raise ValueError("Google userinfo lookup failed")
+        return info_resp.json()
+
+
+def complete_google_onboarding_user(
+    db: Session,
+    pending_payload: dict[str, Any],
+    full_name: str,
+    device_id: str | None = None,
+) -> User:
+    """Upsert a user from a verified Google onboarding token and record login analytics."""
+    cleaned_name = full_name.strip()
+    if not (1 <= len(cleaned_name) <= 120):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="Full name must be between 1 and 120 characters.",
+        )
+
+    sub = str(pending_payload.get("sub") or "").strip()
+    email = str(pending_payload.get("email") or "").strip().lower()
+    picture = _safe_google_avatar(pending_payload.get("picture"))
+    state_device_id = pending_payload.get("device_id")
+
+    if not sub or not email:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid Google onboarding token.",
+        )
+
+    existing = (
+        db.query(User)
+        .filter(or_(User.google_sub == sub, func.lower(User.email) == email))
+        .first()
+    )
+    if existing is not None:
+        existing.full_name = cleaned_name
+        existing.google_sub = existing.google_sub or sub
+        if not existing.avatar_url and picture:
+            existing.avatar_url = picture
+        if existing.role not in ("admin", "contributor"):
+            existing.auth_provider = "google"
+        user = existing
+    else:
+        username = derive_unique_username(db, email)
+        user = User(
+            email=email,
+            username=username,
+            password_hash=hash_password(secrets.token_urlsafe(24)),
+            role="student",
+            full_name=cleaned_name,
+            avatar_url=picture,
+            auth_provider="google",
+            google_sub=sub,
+        )
+        db.add(user)
+        db.flush()
+
+    effective_device_id = (device_id or state_device_id or "").strip()[:255] or None
+    record_unique_login_email(db, user.email, effective_device_id)
+    db.commit()
+    db.refresh(user)
+    return user
+
+
+def exchange_web_login_code(
+    db: Session,
+    code: str,
+    device_id: str = "web-portal",
+) -> User:
+    """Validate and consume a 6-digit web login code, returning the authenticated User."""
+    cleaned_code = code.strip()
+    if not cleaned_code:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid or expired login code.",
+        )
+
+    entry = db.get(WebLoginCode, cleaned_code)
+    now = utc_now()
+    if entry is None or entry.used_at is not None or entry.expires_at <= now:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid or expired login code.",
+        )
+
+    user = db.get(User, entry.user_id)
+    if user is None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="User not found.",
+        )
+
+    entry.used_at = now
+    record_unique_login_email(db, user.email, device_id)
+    db.commit()
+    db.refresh(user)
+    return user
 
 
 @router.post("/register", response_model=AuthResponse, status_code=status.HTTP_201_CREATED)
@@ -53,6 +208,7 @@ def register(payload: RegisterIn, db: Session = Depends(get_db)) -> AuthResponse
         username=username,
         password_hash=hash_password(payload.password),
         role="student",
+        auth_provider="sso",
     )
     db.add(user)
     db.flush()
@@ -67,7 +223,7 @@ def register(payload: RegisterIn, db: Session = Depends(get_db)) -> AuthResponse
 
 @router.post("/login", response_model=AuthResponse, status_code=status.HTTP_200_OK)
 def login(payload: LoginIn, db: Session = Depends(get_db)) -> AuthResponse:
-    """Authenticate by email or username, record unique login email, and return JWT."""
+    """Authenticate Admin/Contributor via SSO credentials, record unique login email, and return JWT."""
     identifier = payload.identifier.strip()
     user = (
         db.query(User)
@@ -79,7 +235,17 @@ def login(payload: LoginIn, db: Session = Depends(get_db)) -> AuthResponse:
         )
         .first()
     )
-    if user is None or not verify_password(payload.password, user.password_hash):
+    if user is None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid email/username or password",
+        )
+    if user.role not in ("admin", "contributor"):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="SSO sign-in is restricted to Admin and Contributor accounts.",
+        )
+    if not verify_password(payload.password, user.password_hash):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid email/username or password",
@@ -93,10 +259,337 @@ def login(payload: LoginIn, db: Session = Depends(get_db)) -> AuthResponse:
     return AuthResponse(access_token=token, user=UserOut.model_validate(user))
 
 
+@router.post("/hcmut-login", response_model=AuthResponse, status_code=status.HTTP_200_OK)
+def hcmut_login(payload: HcmutLoginIn, db: Session = Depends(get_db)) -> AuthResponse:
+    """Upsert an authenticated HCMUT CAS student account and return a JWT."""
+    email = payload.email.strip().lower()
+    if not email.endswith("@hcmut.edu.vn") or not email.split("@", 1)[0]:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="Email must be a valid @hcmut.edu.vn address.",
+        )
+
+    full_name = payload.full_name.strip()
+    if not (1 <= len(full_name) <= 120):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="Full name must be between 1 and 120 characters.",
+        )
+
+    cas_username = (payload.hcmut_username or "").strip() or email.split("@", 1)[0]
+    existing = db.query(User).filter(func.lower(User.email) == email).first()
+
+    if existing is not None:
+        existing.full_name = full_name
+        existing.hcmut_username = cas_username
+        if existing.role not in ("admin", "contributor"):
+            existing.role = "student"
+            existing.auth_provider = "hcmut"
+        user = existing
+    else:
+        username = derive_unique_username(db, email)
+        user = User(
+            email=email,
+            username=username,
+            password_hash=hash_password(secrets.token_urlsafe(24)),
+            role="student",
+            full_name=full_name,
+            avatar_url="",
+            auth_provider="hcmut",
+            hcmut_username=cas_username,
+        )
+        db.add(user)
+        db.flush()
+
+    record_unique_login_email(db, user.email, payload.device_id)
+    db.commit()
+    db.refresh(user)
+
+    token = create_access_token(user.id, user.role)
+    return AuthResponse(access_token=token, user=UserOut.model_validate(user))
+
+
+@router.get("/google/start")
+def google_start(
+    request: Request,
+    client: str = Query(default="mobile"),
+    device_id: str | None = Query(default=None),
+) -> RedirectResponse:
+    """Start Google OAuth2 flow for either mobile deep-link or web portal."""
+    client_type = "web" if client == "web" else "mobile"
+    if not settings.GOOGLE_CLIENT_ID or not settings.GOOGLE_CLIENT_SECRET:
+        if client_type == "web":
+            return RedirectResponse(
+                url=f"/login?error={quote('Google Sign-In is not configured on this server.')}",
+                status_code=status.HTTP_303_SEE_OTHER,
+            )
+        return RedirectResponse(
+            url="bkcal://auth/google?error=google_not_configured",
+            status_code=status.HTTP_302_FOUND,
+        )
+
+    state_token = sign_short_token(
+        {
+            "purpose": "google_state",
+            "client": client_type,
+            "device_id": device_id,
+            "nonce": secrets.token_urlsafe(12),
+        },
+        ttl_seconds=600,
+    )
+    redirect_uri = str(request.url_for("google_callback"))
+    params = urlencode(
+        {
+            "client_id": settings.GOOGLE_CLIENT_ID,
+            "redirect_uri": redirect_uri,
+            "response_type": "code",
+            "scope": "openid email profile",
+            "prompt": "select_account",
+            "state": state_token,
+        }
+    )
+    return RedirectResponse(
+        url=f"{GOOGLE_AUTH_URL}?{params}",
+        status_code=status.HTTP_302_FOUND,
+    )
+
+
+@router.get("/google/callback", name="google_callback")
+async def google_callback(
+    request: Request,
+    code: str | None = Query(default=None),
+    state: str | None = Query(default=None),
+    error: str | None = Query(default=None),
+    db: Session = Depends(get_db),
+) -> RedirectResponse:
+    """Handle Google OAuth2 callback, logging in returning users or onboarding new ones."""
+    if not state:
+        return RedirectResponse(
+            url=f"/login?error={quote('Missing OAuth state.')}",
+            status_code=status.HTTP_303_SEE_OTHER,
+        )
+
+    try:
+        state_payload = verify_short_token(state, expected_purpose="google_state")
+    except (jwt.PyJWTError, ValueError):
+        return RedirectResponse(
+            url=f"/login?error={quote('Google sign-in session expired or invalid.')}",
+            status_code=status.HTTP_303_SEE_OTHER,
+        )
+
+    client_type = "web" if state_payload.get("client") == "web" else "mobile"
+    device_id = state_payload.get("device_id")
+
+    def _error_redirect(msg: str) -> RedirectResponse:
+        if client_type == "web":
+            return RedirectResponse(
+                url=f"/login?error={quote(msg)}",
+                status_code=status.HTTP_303_SEE_OTHER,
+            )
+        return RedirectResponse(
+            url=f"bkcal://auth/google?error={quote(msg)}",
+            status_code=status.HTTP_302_FOUND,
+        )
+
+    if error:
+        return _error_redirect(error)
+    if not code:
+        return _error_redirect("missing_code")
+    if not settings.GOOGLE_CLIENT_ID or not settings.GOOGLE_CLIENT_SECRET:
+        return _error_redirect("google_not_configured")
+
+    redirect_uri = str(request.url_for("google_callback"))
+    try:
+        userinfo = await exchange_google_oauth_code(code, redirect_uri)
+    except Exception:
+        return _error_redirect("google_exchange_failed")
+
+    sub = str(userinfo.get("sub") or "").strip()
+    email = str(userinfo.get("email") or "").strip().lower()
+    name = str(userinfo.get("name") or "").strip()
+    picture = _safe_google_avatar(userinfo.get("picture"))
+
+    if not sub or not email:
+        return _error_redirect("google_profile_incomplete")
+
+    existing = (
+        db.query(User)
+        .filter(or_(User.google_sub == sub, func.lower(User.email) == email))
+        .first()
+    )
+
+    if existing is not None and existing.full_name.strip():
+        existing.google_sub = existing.google_sub or sub
+        if not existing.avatar_url and picture:
+            existing.avatar_url = picture
+        if existing.role not in ("admin", "contributor") and not existing.auth_provider:
+            existing.auth_provider = "google"
+        effective_device = (
+            device_id or ("web-portal" if client_type == "web" else None)
+        )
+        record_unique_login_email(db, existing.email, effective_device)
+        db.commit()
+        db.refresh(existing)
+
+        token = create_access_token(existing.id, existing.role)
+        if client_type == "web":
+            response = RedirectResponse(url="/portal", status_code=status.HTTP_303_SEE_OTHER)
+            response.set_cookie(
+                key=ADMIN_COOKIE_NAME,
+                value=token,
+                httponly=True,
+                samesite="lax",
+                path="/",
+            )
+            return response
+        return RedirectResponse(
+            url=f"bkcal://auth/google?mode=login&access_token={quote(token)}",
+            status_code=status.HTTP_302_FOUND,
+        )
+
+    pending_token = sign_short_token(
+        {
+            "purpose": "google_pending",
+            "sub": sub,
+            "email": email,
+            "name": name,
+            "picture": picture,
+            "device_id": device_id,
+        },
+        ttl_seconds=600,
+    )
+    if client_type == "web":
+        return RedirectResponse(
+            url=f"/portal/google-onboarding?pending_token={quote(pending_token)}",
+            status_code=status.HTTP_302_FOUND,
+        )
+    params = urlencode(
+        {
+            "mode": "onboarding",
+            "pending_token": pending_token,
+            "email": email,
+            "name": name,
+            "picture": picture,
+        }
+    )
+    return RedirectResponse(
+        url=f"bkcal://auth/google?{params}",
+        status_code=status.HTTP_302_FOUND,
+    )
+
+
+@router.post("/google/complete", response_model=AuthResponse, status_code=status.HTTP_200_OK)
+def google_complete(payload: GoogleCompleteIn, db: Session = Depends(get_db)) -> AuthResponse:
+    """Complete first-time Google onboarding with a user-confirmed Full Name."""
+    try:
+        pending_payload = verify_short_token(
+            payload.pending_token, expected_purpose="google_pending"
+        )
+    except (jwt.PyJWTError, ValueError) as exc:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Google onboarding session expired or invalid.",
+        ) from exc
+
+    user = complete_google_onboarding_user(
+        db,
+        pending_payload,
+        payload.full_name,
+        device_id=payload.device_id,
+    )
+    token = create_access_token(user.id, user.role)
+    return AuthResponse(access_token=token, user=UserOut.model_validate(user))
+
+
 @router.get("/me", response_model=UserOut)
 def get_me(current_user: User = Depends(get_current_user)) -> UserOut:
     """Return the authenticated user's profile."""
     return UserOut.model_validate(current_user)
+
+
+@router.patch("/profile", response_model=UserOut)
+def update_profile(
+    payload: ProfileUpdateIn,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> UserOut:
+    """Update the authenticated user's display name and/or avatar."""
+    if payload.full_name is not None:
+        cleaned_name = payload.full_name.strip()
+        if not (1 <= len(cleaned_name) <= 120):
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail="Full name must be between 1 and 120 characters.",
+            )
+        current_user.full_name = cleaned_name
+
+    if payload.avatar_url is not None:
+        try:
+            current_user.avatar_url = validate_avatar_url(payload.avatar_url)
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail=str(exc),
+            ) from exc
+
+    db.commit()
+    db.refresh(current_user)
+    return UserOut.model_validate(current_user)
+
+
+@router.post("/refresh", response_model=AuthResponse, status_code=status.HTTP_200_OK)
+def refresh_token(current_user: User = Depends(get_current_user)) -> AuthResponse:
+    """Reissue a fresh JWT for the authenticated user."""
+    token = create_access_token(current_user.id, current_user.role)
+    return AuthResponse(access_token=token, user=UserOut.model_validate(current_user))
+
+
+@router.post("/web-code", response_model=WebCodeOut, status_code=status.HTTP_200_OK)
+def create_web_code(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> WebCodeOut:
+    """Generate a single-use 6-digit 3-minute code for Web Portal sign-in."""
+    db.query(WebLoginCode).filter(
+        WebLoginCode.user_id == current_user.id,
+        WebLoginCode.used_at.is_(None),
+    ).delete(synchronize_session=False)
+
+    now = utc_now()
+    expires_at = now + timedelta(seconds=180)
+    code = ""
+    for _ in range(10):
+        candidate = f"{secrets.randbelow(1_000_000):06d}"
+        if db.get(WebLoginCode, candidate) is None:
+            code = candidate
+            break
+    if not code:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Failed to allocate web login code.",
+        )
+
+    db.add(
+        WebLoginCode(
+            code=code,
+            user_id=current_user.id,
+            expires_at=expires_at,
+            created_at=now,
+        )
+    )
+    db.commit()
+    return WebCodeOut(code=code, expires_in_seconds=180, expires_at=expires_at)
+
+
+@router.post("/web-code/exchange", response_model=AuthResponse, status_code=status.HTTP_200_OK)
+def web_code_exchange(
+    payload: WebCodeExchangeIn,
+    db: Session = Depends(get_db),
+) -> AuthResponse:
+    """Exchange a valid 6-digit web login code for a JWT."""
+    user = exchange_web_login_code(db, payload.code, device_id="web-portal")
+    token = create_access_token(user.id, user.role)
+    return AuthResponse(access_token=token, user=UserOut.model_validate(user))
 
 
 @router.post("/change-password", response_model=AuthResponse, status_code=status.HTTP_200_OK)

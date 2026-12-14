@@ -985,6 +985,228 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'All 20 colors are in use'**
   String get noUnusedColorsHint;
+
+  /// No description provided for @loginMethodHcmut.
+  ///
+  /// In en, this message translates to:
+  /// **'HCMUT'**
+  String get loginMethodHcmut;
+
+  /// No description provided for @loginMethodGoogle.
+  ///
+  /// In en, this message translates to:
+  /// **'Google'**
+  String get loginMethodGoogle;
+
+  /// No description provided for @loginMethodSso.
+  ///
+  /// In en, this message translates to:
+  /// **'SSO'**
+  String get loginMethodSso;
+
+  /// No description provided for @hcmutEmailLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'HCMUT Email'**
+  String get hcmutEmailLabel;
+
+  /// No description provided for @hcmutEmailHint.
+  ///
+  /// In en, this message translates to:
+  /// **'name@hcmut.edu.vn'**
+  String get hcmutEmailHint;
+
+  /// No description provided for @hcmutInvalidDomainError.
+  ///
+  /// In en, this message translates to:
+  /// **'Please enter a valid @hcmut.edu.vn email address.'**
+  String get hcmutInvalidDomainError;
+
+  /// No description provided for @hcmutAuthenticatingMyBk.
+  ///
+  /// In en, this message translates to:
+  /// **'Authenticating and fetching your name from MyBK...'**
+  String get hcmutAuthenticatingMyBk;
+
+  /// No description provided for @signInWithHcmut.
+  ///
+  /// In en, this message translates to:
+  /// **'Sign In with HCMUT'**
+  String get signInWithHcmut;
+
+  /// No description provided for @signInWithGoogle.
+  ///
+  /// In en, this message translates to:
+  /// **'Continue with Google'**
+  String get signInWithGoogle;
+
+  /// No description provided for @orContinueWith.
+  ///
+  /// In en, this message translates to:
+  /// **'or'**
+  String get orContinueWith;
+
+  /// No description provided for @googleOnboardingTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Confirm Your Full Name'**
+  String get googleOnboardingTitle;
+
+  /// No description provided for @googleOnboardingSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'First-time Google sign-in. Confirm or edit your full name to continue.'**
+  String get googleOnboardingSubtitle;
+
+  /// No description provided for @fullNameHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter your full name'**
+  String get fullNameHint;
+
+  /// No description provided for @continueAction.
+  ///
+  /// In en, this message translates to:
+  /// **'Continue'**
+  String get continueAction;
+
+  /// No description provided for @backToSignIn.
+  ///
+  /// In en, this message translates to:
+  /// **'Back to Sign In'**
+  String get backToSignIn;
+
+  /// No description provided for @ssoLoginTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'SSO Sign In'**
+  String get ssoLoginTitle;
+
+  /// No description provided for @ssoRestrictedCaption.
+  ///
+  /// In en, this message translates to:
+  /// **'Dedicated to Admin & Contributors'**
+  String get ssoRestrictedCaption;
+
+  /// No description provided for @ssoRestrictedError.
+  ///
+  /// In en, this message translates to:
+  /// **'SSO sign-in is restricted to Admin and Contributor accounts.'**
+  String get ssoRestrictedError;
+
+  /// No description provided for @accountProfileTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Account Profile'**
+  String get accountProfileTitle;
+
+  /// No description provided for @profileTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Profile'**
+  String get profileTitle;
+
+  /// No description provided for @editProfile.
+  ///
+  /// In en, this message translates to:
+  /// **'Edit Profile'**
+  String get editProfile;
+
+  /// No description provided for @fullName.
+  ///
+  /// In en, this message translates to:
+  /// **'Full Name'**
+  String get fullName;
+
+  /// No description provided for @changeAvatar.
+  ///
+  /// In en, this message translates to:
+  /// **'Change Avatar'**
+  String get changeAvatar;
+
+  /// No description provided for @removeAvatar.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove Avatar'**
+  String get removeAvatar;
+
+  /// No description provided for @profileUpdated.
+  ///
+  /// In en, this message translates to:
+  /// **'Profile updated successfully.'**
+  String get profileUpdated;
+
+  /// No description provided for @accountType.
+  ///
+  /// In en, this message translates to:
+  /// **'Account Type'**
+  String get accountType;
+
+  /// No description provided for @roleLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Role'**
+  String get roleLabel;
+
+  /// No description provided for @providerHcmut.
+  ///
+  /// In en, this message translates to:
+  /// **'HCMUT'**
+  String get providerHcmut;
+
+  /// No description provided for @providerGoogle.
+  ///
+  /// In en, this message translates to:
+  /// **'Google'**
+  String get providerGoogle;
+
+  /// No description provided for @providerSso.
+  ///
+  /// In en, this message translates to:
+  /// **'SSO'**
+  String get providerSso;
+
+  /// No description provided for @webLoginCodeTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Web Login Code'**
+  String get webLoginCodeTitle;
+
+  /// No description provided for @webLoginCodeHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Use this one-time 6-digit code to sign in on the BK Cal web portal.'**
+  String get webLoginCodeHint;
+
+  /// No description provided for @generateWebCode.
+  ///
+  /// In en, this message translates to:
+  /// **'Generate Web Code'**
+  String get generateWebCode;
+
+  /// No description provided for @codeExpiresIn.
+  ///
+  /// In en, this message translates to:
+  /// **'Expires in {time}'**
+  String codeExpiresIn(String time);
+
+  /// No description provided for @copiedToClipboard.
+  ///
+  /// In en, this message translates to:
+  /// **'Copied to clipboard'**
+  String get copiedToClipboard;
+
+  /// No description provided for @tapCodeToCopy.
+  ///
+  /// In en, this message translates to:
+  /// **'Tap code to copy'**
+  String get tapCodeToCopy;
+
+  /// No description provided for @codeExpired.
+  ///
+  /// In en, this message translates to:
+  /// **'Code expired. Generate a new one.'**
+  String get codeExpired;
 }
 
 class _AppLocalizationsDelegate

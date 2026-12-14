@@ -2,6 +2,9 @@ class UserSession {
   final int id;
   final String email;
   final String username;
+  final String fullName;
+  final String avatarUrl;
+  final String authProvider;
   final String role;
   final bool hasHcmutLinked;
   final String? hcmutUsername;
@@ -15,6 +18,9 @@ class UserSession {
     required this.id,
     required this.email,
     required this.username,
+    this.fullName = '',
+    this.avatarUrl = '',
+    this.authProvider = 'sso',
     this.role = 'student',
     this.hasHcmutLinked = false,
     this.hcmutUsername,
@@ -25,10 +31,18 @@ class UserSession {
     this.isOffline = false,
   });
 
+  String get displayName =>
+      fullName.trim().isNotEmpty ? fullName.trim() : username;
+
+  bool get canChangePassword => authProvider == 'sso';
+
   UserSession copyWith({
     int? id,
     String? email,
     String? username,
+    String? fullName,
+    String? avatarUrl,
+    String? authProvider,
     String? role,
     bool? hasHcmutLinked,
     String? hcmutUsername,
@@ -44,6 +58,9 @@ class UserSession {
       id: id ?? this.id,
       email: email ?? this.email,
       username: username ?? this.username,
+      fullName: fullName ?? this.fullName,
+      avatarUrl: avatarUrl ?? this.avatarUrl,
+      authProvider: authProvider ?? this.authProvider,
       role: role ?? this.role,
       hasHcmutLinked: hasHcmutLinked ?? this.hasHcmutLinked,
       hcmutUsername: clearHcmutUsername
@@ -64,10 +81,14 @@ class UserSession {
     String? token,
     bool? isOffline,
   }) {
+    final rawProvider = (json['auth_provider'] ?? '').toString().trim();
     return UserSession(
       id: (json['id'] as int?) ?? 0,
       email: (json['email'] ?? '').toString(),
       username: (json['username'] ?? '').toString(),
+      fullName: (json['full_name'] ?? '').toString(),
+      avatarUrl: (json['avatar_url'] ?? '').toString(),
+      authProvider: rawProvider.isNotEmpty ? rawProvider : 'sso',
       role: (json['role'] ?? 'student').toString(),
       hasHcmutLinked: json['has_hcmut_linked'] == true,
       hcmutUsername: json['hcmut_username']?.toString(),
@@ -86,6 +107,9 @@ class UserSession {
       'id': id,
       'email': email,
       'username': username,
+      'full_name': fullName,
+      'avatar_url': avatarUrl,
+      'auth_provider': authProvider,
       'role': role,
       'has_hcmut_linked': hasHcmutLinked,
       'hcmut_username': hcmutUsername,

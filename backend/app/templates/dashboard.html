@@ -1,16 +1,18 @@
 {% extends "base.html" %}
-{% block title %}Admin Dashboard — Student Schedule System{% endblock %}
+{% block title %}{% if is_admin %}Admin Dashboard{% else %}Web Portal{% endif %} — BK Cal{% endblock %}
 
 {% block content %}
 {% set kpi_total_users = total_users if total_users is defined else (users | length) %}
 {% set kpi_unique_emails = unique_emails_count if unique_emails_count is defined else (unique_emails | length) %}
 {% set is_demo_enabled = demo_enabled if demo_enabled is defined else false %}
+{% set is_show_badge = show_demo_badge if show_demo_badge is defined else true %}
 {% set current_demo_semester = demo_semester if demo_semester is defined else none %}
 {% set current_demo_filename = demo_filename if demo_filename is defined else none %}
 {% set current_demo_count = demo_entries_count if demo_entries_count is defined else 0 %}
 {% set suggested_semester = current_demo_semester or (default_demo_semester if default_demo_semester is defined else '') %}
 
-<!-- Row 1: 3 Simple User Count KPI Cards -->
+{% if is_admin %}
+<!-- Row 1: 3 Simple User Count KPI Cards (Admin-only) -->
 <section class="kpi-grid" aria-label="System overview">
   <article class="card kpi-card">
     <div class="kpi-label">Total Registered Accounts</div>
@@ -26,7 +28,7 @@
 
   <article class="card kpi-card">
     <div class="kpi-header">
-      <span class="kpi-label">Demo Timetable Status</span>
+      <span class="kpi-label">Timetable Sync Status</span>
       <span
         id="kpi-demo-badge"
         class="badge {% if is_demo_enabled %}badge-emerald{% else %}badge-off{% endif %}"
@@ -39,26 +41,28 @@
       {% if current_demo_filename %}
         {{ current_demo_filename }}{% if current_demo_semester %} · HK {{ current_demo_semester }}{% endif %}
       {% else %}
-        Chưa có thời khóa biểu Demo
+        Chưa có thời khóa biểu Excel
       {% endif %}
     </div>
   </article>
 </section>
+{% endif %}
 
-<!-- Row 2: Unofficial Timetable Demo Manager -->
+<!-- Row 2: Excel Timetable Manager (Available to ALL authenticated users, scoped to current user) -->
 <section
   class="card demo-manager-card"
   id="demo-manager"
   data-demo-enabled="{{ 'true' if is_demo_enabled else 'false' }}"
+  data-show-demo-badge="{{ 'true' if is_show_badge else 'false' }}"
   data-demo-semester="{{ current_demo_semester or '' }}"
   data-demo-filename="{{ current_demo_filename or '' }}"
   data-default-semester="{{ suggested_semester }}"
 >
   <div class="section-header">
     <div>
-      <h2>Unofficial Timetable Demo Manager</h2>
+      <h2>Excel Timetable Manager</h2>
       <p class="muted">
-        Tải lên file Excel (.xlsx) thời khóa biểu dự kiến, xem trước theo từng tuần ISO và bật đồng bộ Demo riêng cho tài khoản Admin trên app mobile.
+        Tải lên file Excel (.xlsx) thời khóa biểu của bạn, xem trước theo từng tuần ISO và bật đồng bộ lên ứng dụng BK Cal trên điện thoại.
       </p>
     </div>
     <a class="btn btn-secondary btn-sm" href="/admin/demo/template.xlsx">
@@ -74,12 +78,26 @@
           type="checkbox"
           id="demo-toggle-input"
           role="switch"
-          aria-label="Bật hoặc tắt thời khóa biểu Demo"
+          aria-label="Bật hoặc tắt đồng bộ thời khóa biểu"
           {% if is_demo_enabled %}checked{% endif %}
         >
         <span class="toggle-slider" aria-hidden="true"></span>
         <span class="toggle-text" id="demo-toggle-label">
-          {% if is_demo_enabled %}Demo Đang Bật{% else %}Demo Đang Tắt{% endif %}
+          {% if is_demo_enabled %}Đồng bộ Đang Bật{% else %}Đồng bộ Đang Tắt{% endif %}
+        </span>
+      </label>
+
+      <label class="toggle-switch toggle-switch-secondary" for="demo-show-badge-input" title="Khi tắt, các lớp nhập từ Excel sẽ hiển thị như môn học bình thường và có nhắc nhở.">
+        <input
+          type="checkbox"
+          id="demo-show-badge-input"
+          role="switch"
+          aria-label="Hiện nhãn Demo"
+          {% if is_show_badge %}checked{% endif %}
+        >
+        <span class="toggle-slider" aria-hidden="true"></span>
+        <span class="toggle-text" id="demo-show-badge-label">
+          Hiện nhãn [Demo]
         </span>
       </label>
 
@@ -87,14 +105,14 @@
         {% if current_demo_filename %}
           {% if current_demo_semester %}HK {{ current_demo_semester }} · {% endif %}{{ current_demo_filename }} ({{ current_demo_count }} lớp)
         {% else %}
-          Chưa lưu lịch Demo
+          Chưa lưu thời khóa biểu
         {% endif %}
       </span>
     </div>
 
     <div class="demo-status-actions">
       <button type="button" class="btn btn-secondary btn-sm" id="btn-view-saved-demo">
-        Xem lịch Demo đang lưu
+        Xem lịch đang lưu
       </button>
       <button
         type="button"
@@ -102,7 +120,7 @@
         id="btn-delete-demo"
         {% if current_demo_count == 0 and not current_demo_filename %}disabled{% endif %}
       >
-        Xóa Demo
+        Xóa lịch
       </button>
     </div>
   </div>
@@ -211,22 +229,51 @@
     <div id="demo-draft-actions" class="draft-action-bar hidden">
       <div class="draft-action-info">
         <strong>Sẵn sàng áp dụng?</strong>
-        <span class="muted">Xác nhận sẽ thay thế lịch Demo đang lưu và tự động bật đồng bộ cho Admin.</span>
+        <span class="muted">Xác nhận sẽ thay thế lịch đã lưu và tự động bật đồng bộ cho tài khoản của bạn.</span>
       </div>
       <div class="draft-action-buttons">
         <button type="button" class="btn btn-secondary" id="btn-cancel-preview">Hủy xem trước</button>
-        <button type="button" class="btn btn-primary" id="btn-confirm-demo">Xác nhận &amp; Bật Demo</button>
+        <button type="button" class="btn btn-primary" id="btn-confirm-demo">Xác nhận &amp; Bật đồng bộ</button>
       </div>
     </div>
   </div>
 </section>
 
-<!-- Row 3: Clean Searchable User Tables -->
+{% if is_admin %}
+<!-- Row 3: Contributor Management (Admin-only) -->
+<section class="card">
+  <div class="section-header">
+    <div>
+      <h2>Quản lý Contributor (SSO)</h2>
+      <p class="muted">Tạo tài khoản Contributor hoặc thay đổi vai trò để cấp quyền đăng nhập SSO.</p>
+    </div>
+  </div>
+  <div id="contributor-feedback" class="alert hidden" role="status"></div>
+  <form id="contributor-create-form" class="contributor-form-grid">
+    <div class="form-group">
+      <label for="contrib-email">Email</label>
+      <input id="contrib-email" name="email" type="email" required placeholder="contrib@hcmut.edu.vn">
+    </div>
+    <div class="form-group">
+      <label for="contrib-full-name">Full Name</label>
+      <input id="contrib-full-name" name="full_name" type="text" required maxlength="120" placeholder="Nguyễn Văn B">
+    </div>
+    <div class="form-group">
+      <label for="contrib-password">Password</label>
+      <input id="contrib-password" name="password" type="password" required minlength="4" maxlength="128" placeholder="••••••••">
+    </div>
+    <div class="form-group contributor-submit-wrap">
+      <button type="submit" class="btn btn-primary">Create Contributor</button>
+    </div>
+  </form>
+</section>
+
+<!-- Row 4: Clean Searchable User Tables (Admin-only) -->
 <section class="card">
   <div class="section-header">
     <div>
       <h2>Quản lý người dùng &amp; Lịch sử đăng nhập</h2>
-      <p class="muted">Tìm kiếm nhanh theo email, username, thiết bị hoặc tài khoản HCMUT.</p>
+      <p class="muted">Tìm kiếm nhanh theo email, username, họ tên, thiết bị hoặc tài khoản HCMUT.</p>
     </div>
     <div class="search-box">
       <input
@@ -282,19 +329,24 @@
           <thead>
             <tr>
               <th>Username</th>
+              <th>Full Name</th>
               <th>Email</th>
+              <th>Provider</th>
               <th>Role</th>
               <th>HCMUT Linked</th>
               <th>Schedules Count</th>
+              <th>Actions</th>
             </tr>
           </thead>
           <tbody>
             {% for row in users %}
-            <tr data-search="{{ row.user.username }} {{ row.user.email }} {{ row.user.role }} {{ row.user.hcmut_username or '' }}">
+            <tr data-search="{{ row.user.username }} {{ row.user.full_name or '' }} {{ row.user.email }} {{ row.user.auth_provider }} {{ row.user.role }} {{ row.user.hcmut_username or '' }}">
               <td class="cell-strong">{{ row.user.username }}</td>
+              <td>{{ row.user.full_name or "—" }}</td>
               <td>{{ row.user.email }}</td>
+              <td><span class="badge">{{ row.user.auth_provider or "sso" }}</span></td>
               <td>
-                <span class="badge {% if row.user.role == 'admin' %}badge-admin{% endif %}">{{ row.user.role }}</span>
+                <span class="badge {% if row.user.role == 'admin' %}badge-admin{% elif row.user.role == 'contributor' %}badge-emerald{% endif %}">{{ row.user.role }}</span>
               </td>
               <td>
                 {% if row.user.hcmut_username %}
@@ -304,10 +356,23 @@
                 {% endif %}
               </td>
               <td><span class="badge">{{ row.schedule_count }}</span></td>
+              <td>
+                {% if row.user.role == 'student' %}
+                <button type="button" class="btn btn-secondary btn-sm btn-toggle-role" data-user-id="{{ row.user.id }}" data-next-role="contributor">
+                  Make Contributor
+                </button>
+                {% elif row.user.role == 'contributor' %}
+                <button type="button" class="btn btn-secondary btn-sm btn-toggle-role" data-user-id="{{ row.user.id }}" data-next-role="student">
+                  Demote to Student
+                </button>
+                {% else %}
+                <span class="muted">Admin</span>
+                {% endif %}
+              </td>
             </tr>
             {% else %}
             <tr class="empty-state-row">
-              <td colspan="5" class="muted">No registered users yet.</td>
+              <td colspan="8" class="muted">No registered users yet.</td>
             </tr>
             {% endfor %}
           </tbody>
@@ -317,7 +382,7 @@
   </div>
 </section>
 
-<!-- Row 4: Collapsible Legacy Bulk Import -->
+<!-- Row 5: Collapsible Legacy Bulk Import (Admin-only) -->
 <section class="card">
   <details class="legacy-details" {% if imported_count is not none or import_errors %}open{% endif %}>
     <summary class="legacy-summary">
@@ -360,6 +425,7 @@
     </div>
   </details>
 </section>
+{% endif %}
 {% endblock %}
 
 {% block scripts %}

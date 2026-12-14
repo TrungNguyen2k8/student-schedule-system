@@ -5,6 +5,8 @@ export interface Env {
   ADMIN_EMAIL: string;
   ADMIN_PASSWORD?: string;
   ACCESS_TOKEN_EXPIRE_MINUTES: string;
+  GOOGLE_CLIENT_ID?: string;
+  GOOGLE_CLIENT_SECRET?: string;
 }
 
 export interface UserRow {
@@ -13,16 +15,29 @@ export interface UserRow {
   username: string;
   password_hash: string;
   role: string;
+  full_name: string;
+  avatar_url: string;
+  auth_provider: string;
+  google_sub: string | null;
   hcmut_username: string | null;
   hcmut_password_enc: string | null;
   hcmut_semester: string | null;
   demo_enabled: number;
+  demo_show_badge: number;
   demo_semester: string | null;
   demo_filename: string | null;
   schedule_version: number;
   last_sync_at: string | null;
   created_at: string;
   updated_at: string;
+}
+
+export interface WebLoginCodeRow {
+  code: string;
+  user_id: number;
+  expires_at: string;
+  used_at: string | null;
+  created_at: string;
 }
 
 export interface UniqueLoginEmailRow {
@@ -98,6 +113,9 @@ export interface UserOut {
   id: number;
   email: string;
   username: string;
+  full_name: string;
+  avatar_url: string;
+  auth_provider: string;
   role: string;
   has_hcmut_linked: boolean;
   hcmut_username: string | null;

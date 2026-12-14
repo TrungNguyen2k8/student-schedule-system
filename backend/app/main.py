@@ -10,9 +10,9 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
 from app.config import settings
-from app.database import Base, SessionLocal, engine, migrate_sqlite_schema
+from app.database import SessionLocal, engine, init_db
 from app.models import User
-from app.routers.admin import router as admin_router
+from app.routers.admin import portal_router, router as admin_router
 from app.routers.auth import router as auth_router
 from app.routers.schedules import router as schedules_router
 from app.security import hash_password
@@ -33,6 +33,8 @@ def seed_initial_admin() -> None:
                 username="admin",
                 password_hash=hash_password(settings.ADMIN_PASSWORD),
                 role="admin",
+                full_name="Administrator",
+                auth_provider="sso",
             )
             db.add(admin_user)
             db.commit()
@@ -43,8 +45,7 @@ def seed_initial_admin() -> None:
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     """Initialize SQLite schema and seed the default admin account on startup."""
-    Base.metadata.create_all(bind=engine)
-    migrate_sqlite_schema(engine)
+    init_db(engine)
     seed_initial_admin()
     yield
 
@@ -53,7 +54,7 @@ STATIC_DIR.mkdir(parents=True, exist_ok=True)
 
 app = FastAPI(
     title="Student Schedule System API",
-    version="1.0.0",
+    version="1.11.0",
     lifespan=lifespan,
 )
 
@@ -69,6 +70,7 @@ app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 
 app.include_router(auth_router)
 app.include_router(schedules_router)
+app.include_router(portal_router)
 app.include_router(admin_router)
 
 

@@ -3,9 +3,11 @@ import 'package:provider/provider.dart';
 
 import 'package:student_schedule_app/l10n/app_localizations.dart';
 import 'package:student_schedule_app/presentation/providers/schedule_provider.dart';
+import 'package:student_schedule_app/presentation/screens/account_profile_screen.dart';
 import 'package:student_schedule_app/presentation/screens/change_password_screen.dart';
 import 'package:student_schedule_app/presentation/screens/hcmut_account_screen.dart';
 import 'package:student_schedule_app/presentation/screens/permissions_screen.dart';
+import 'package:student_schedule_app/presentation/widgets/user_avatar.dart';
 import 'package:student_schedule_app/services/alarm_service.dart';
 import 'package:student_schedule_app/services/auth_service.dart';
 import 'package:student_schedule_app/services/update_service.dart';
@@ -27,81 +29,7 @@ class AccountDrawer extends StatefulWidget {
 }
 
 class _AccountDrawerState extends State<AccountDrawer> {
-  int _devTapCount = 0;
   bool _checkingLogout = false;
-
-  Future<void> _openDeveloperServerDialog() async {
-    final auth = widget.authService;
-    if (auth == null) return;
-    final l10n = AppLocalizations.of(context)!;
-    final messenger = ScaffoldMessenger.of(context);
-    final currentUrl = await auth.resolveServerUrl();
-    final isManual = await auth.hasCustomServerOverride();
-    if (!mounted) return;
-
-    final tempController = TextEditingController(text: currentUrl);
-    final result = await showDialog<({bool reset, String? url})>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: Text(l10n.developerServerSettings),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              isManual
-                  ? l10n.customServerModeActive
-                  : l10n.autoServerModeActive,
-              style: Theme.of(dialogContext).textTheme.bodySmall,
-            ),
-            const SizedBox(height: 10),
-            TextField(
-              controller: tempController,
-              keyboardType: TextInputType.url,
-              decoration: InputDecoration(
-                labelText: l10n.serverUrl,
-                hintText: 'https://...',
-              ),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () =>
-                Navigator.of(dialogContext).pop((reset: true, url: null)),
-            child: Text(l10n.resetToAuto),
-          ),
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(),
-            child: Text(l10n.cancel),
-          ),
-          FilledButton(
-            onPressed: () =>
-                Navigator.of(dialogContext)
-                    .pop((reset: false, url: tempController.text.trim())),
-            child: Text(l10n.save),
-          ),
-        ],
-      ),
-    );
-    tempController.dispose();
-    if (!mounted || result == null) return;
-
-    if (result.reset) {
-      final autoUrl = await auth.resetToAutoServerUrl();
-      if (!mounted) return;
-      messenger.showSnackBar(
-        SnackBar(content: Text('${l10n.autoServerModeActive}: $autoUrl')),
-      );
-    } else if (result.url != null && result.url!.isNotEmpty) {
-      await auth.setServerUrl(result.url!);
-      final normalized = await auth.getServerUrl();
-      if (!mounted) return;
-      messenger.showSnackBar(
-        SnackBar(content: Text('${l10n.serverUrl}: $normalized')),
-      );
-    }
-  }
 
   Future<void> _handleUpdateTap(AppUpdateService? service) async {
     if (service == null) return;
@@ -239,7 +167,7 @@ class _AccountDrawerState extends State<AccountDrawer> {
     }
 
     final updateState = updateService?.state;
-    final currentVersion = updateState?.currentVersion ?? '1.10.2';
+    final currentVersion = updateState?.currentVersion ?? '1.11.0';
     final isCheckingUpdate = updateState?.status == UpdateStatus.checking;
 
     String updateSubtitle = 'v$currentVersion';
@@ -272,28 +200,28 @@ class _AccountDrawerState extends State<AccountDrawer> {
               child: ListView(
                 padding: EdgeInsets.zero,
                 children: [
-                  GestureDetector(
+                  InkWell(
                     key: const Key('drawer_account_header'),
-                    onTap: widget.authService == null
-                        ? null
-                        : () {
-                            _devTapCount += 1;
-                            if (_devTapCount >= 5) {
-                              _devTapCount = 0;
-                              _openDeveloperServerDialog();
-                            }
-                          },
+                    onTap: () {
+                      final navigator = Navigator.of(context);
+                      navigator.pop();
+                      navigator.push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => AccountProfileScreen(
+                            authService: widget.authService,
+                          ),
+                        ),
+                      );
+                    },
                     child: Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 18, 16, 14),
+                      padding: const EdgeInsets.fromLTRB(16, 18, 12, 14),
                       child: Row(
                         children: [
-                          CircleAvatar(
+                          UserAvatar(
+                            avatarUrl: session?.avatarUrl ?? '',
+                            displayName:
+                                session?.displayName ?? l10n.accountTitle,
                             radius: 24,
-                            backgroundColor: scheme.primaryContainer,
-                            child: Icon(
-                              Icons.person,
-                              color: scheme.onPrimaryContainer,
-                            ),
                           ),
                           const SizedBox(width: 12),
                           Expanded(
@@ -301,7 +229,7 @@ class _AccountDrawerState extends State<AccountDrawer> {
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Text(
-                                  session?.username ?? l10n.accountTitle,
+                                  session?.displayName ?? l10n.accountTitle,
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: theme.textTheme.titleMedium?.copyWith(
@@ -321,6 +249,10 @@ class _AccountDrawerState extends State<AccountDrawer> {
                                 ],
                               ],
                             ),
+                          ),
+                          Icon(
+                            Icons.chevron_right,
+                            color: scheme.onSurfaceVariant,
                           ),
                         ],
                       ),
@@ -423,23 +355,31 @@ class _AccountDrawerState extends State<AccountDrawer> {
                         : () => _handleUpdateTap(updateService),
                   ),
                   const Divider(height: 1),
-                  ListTile(
-                    key: const Key('drawer_change_password'),
-                    leading: const Icon(Icons.lock_reset_outlined),
-                    title: Text(l10n.changePasswordMenu),
-                    trailing: const Icon(Icons.chevron_right),
-                    onTap: () {
-                      final navigator = Navigator.of(context);
-                      navigator.pop();
-                      navigator.push(
-                        MaterialPageRoute<void>(
-                          builder: (_) => ChangePasswordScreen(
-                            authService: widget.authService,
+                  if (session?.canChangePassword == true)
+                    ListTile(
+                      key: const Key('drawer_change_password'),
+                      leading: const Icon(Icons.lock_reset_outlined),
+                      title: Text(l10n.changePasswordMenu),
+                      trailing: const Icon(Icons.chevron_right),
+                      onTap: () async {
+                        final navigator = Navigator.of(context);
+                        final messenger = ScaffoldMessenger.of(context);
+                        final successMsg = l10n.passwordChangedSuccess;
+                        navigator.pop();
+                        final changed = await navigator.push<bool>(
+                          MaterialPageRoute<bool>(
+                            builder: (_) => ChangePasswordScreen(
+                              authService: widget.authService,
+                            ),
                           ),
-                        ),
-                      );
-                    },
-                  ),
+                        );
+                        if (changed == true) {
+                          messenger
+                            ..hideCurrentSnackBar()
+                            ..showSnackBar(SnackBar(content: Text(successMsg)));
+                        }
+                      },
+                    ),
                   ListTile(
                     key: const Key('drawer_logout'),
                     leading: Icon(Icons.logout, color: scheme.error),

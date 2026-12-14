@@ -79,13 +79,7 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
       if (!mounted) return;
       await provider.updateSession(updatedUser);
       if (!mounted) return;
-      setState(() {
-        _isError = false;
-        _statusMessage = l10n.passwordChangedSuccess;
-        _currentController.clear();
-        _newController.clear();
-        _confirmController.clear();
-      });
+      Navigator.of(context).pop(true);
     } on ApiException catch (e) {
       if (!mounted) return;
       String msg = e.message;

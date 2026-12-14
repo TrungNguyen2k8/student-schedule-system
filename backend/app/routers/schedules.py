@@ -43,14 +43,17 @@ def _get_user_schedule(db: Session, user_id: int, schedule_id: str) -> Schedule:
 
 
 def _list_active_schedules(db: Session, user: User) -> list[ScheduleOut]:
-    rows = (
-        db.query(Schedule)
-        .filter(Schedule.user_id == user.id, Schedule.is_deleted.is_(False))
-        .order_by(Schedule.iso_weekday, Schedule.start_time, Schedule.subject_name)
-        .all()
+    query = db.query(Schedule).filter(
+        Schedule.user_id == user.id,
+        Schedule.is_deleted.is_(False),
     )
+    if not user.demo_enabled:
+        query = query.filter(Schedule.source != "web_import")
+    rows = query.order_by(
+        Schedule.iso_weekday, Schedule.start_time, Schedule.subject_name
+    ).all()
     items = [ScheduleOut.model_validate(row) for row in rows]
-    if user.role == "admin" and user.demo_enabled:
+    if user.demo_enabled:
         demo_rows = (
             db.query(DemoSchedule)
             .filter(DemoSchedule.user_id == user.id)

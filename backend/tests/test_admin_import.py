@@ -44,14 +44,32 @@ def test_student_forbidden_on_admin_routes(client):
     )
     assert login_resp.status_code == 403
 
-    # Student token presented as admin_token cookie -> 403 on admin routes
+    # Student token presented as admin_token cookie -> allowed on /admin portal (without admin sections), 403 on admin-only routes
     client.cookies.set("admin_token", student_token)
-    assert client.get("/admin", follow_redirects=False).status_code == 403
+    portal_resp = client.get("/admin", follow_redirects=False)
+    assert portal_resp.status_code == 200
+    assert "Excel Timetable Manager" in portal_resp.text
+    assert "Total Registered Accounts" not in portal_resp.text
+    assert "Create Contributor" not in portal_resp.text
+    assert "Legacy Bulk Schedule Import" not in portal_resp.text
+
     assert client.get("/admin/template.csv", follow_redirects=False).status_code == 403
     assert (
         client.post(
             "/admin/import",
             files={"file": ("test.csv", b"user_email\n", "text/csv")},
+            follow_redirects=False,
+        ).status_code
+        == 403
+    )
+    assert (
+        client.post(
+            "/admin/contributors",
+            json={
+                "email": "c@hcmut.edu.vn",
+                "full_name": "Contrib",
+                "password": "Password@123",
+            },
             follow_redirects=False,
         ).status_code
         == 403

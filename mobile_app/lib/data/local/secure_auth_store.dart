@@ -29,7 +29,7 @@ class SecureAuthStore {
   static String get defaultServerUrl =>
       ServerConfigProtocol.compileTimeDefaultUrl.isNotEmpty
       ? ServerConfigProtocol.compileTimeDefaultUrl
-      : 'http://10.0.2.2:8000';
+      : 'https://bkcal-api.bkcal.workers.dev';
 
   static const String _keyEmail = 'auth_email';
   static const String _keyPassword = 'auth_password';
@@ -53,16 +53,34 @@ class SecureAuthStore {
           ),
       _uuid = uuid ?? const Uuid();
 
+  Future<void> saveSessionBundle({
+    required String email,
+    String? password,
+    required String token,
+    required UserSession user,
+  }) async {
+    await _storage.write(key: _keyEmail, value: email.trim().toLowerCase());
+    if (password != null && password.isNotEmpty) {
+      await _storage.write(key: _keyPassword, value: password);
+    } else {
+      await _storage.delete(key: _keyPassword);
+    }
+    await _storage.write(key: _keyToken, value: token);
+    await saveCachedUser(user);
+  }
+
   Future<void> saveAuthBundle({
     required String email,
     required String password,
     required String token,
     required UserSession user,
   }) async {
-    await _storage.write(key: _keyEmail, value: email.trim().toLowerCase());
-    await _storage.write(key: _keyPassword, value: password);
-    await _storage.write(key: _keyToken, value: token);
-    await saveCachedUser(user);
+    await saveSessionBundle(
+      email: email,
+      password: password,
+      token: token,
+      user: user,
+    );
   }
 
   Future<void> saveCachedUser(UserSession user) async {

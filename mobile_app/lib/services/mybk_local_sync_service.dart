@@ -73,6 +73,48 @@ class MyBkLocalSyncService {
     }
   }
 
+  Future<({String fullName, String casUsername})> authenticateProfile({
+    required String casUsername,
+    required String password,
+  }) async {
+    final trimmed = casUsername.trim();
+    if (trimmed.isEmpty || password.isEmpty) {
+      throw PlatformException(
+        code: 'INVALID_ARGS',
+        message: 'HCMUT username and password are required.',
+      );
+    }
+
+    final channelMap = await _channel.invokeMapMethod<String, dynamic>(
+      'authenticateMyBkProfile',
+      <String, dynamic>{'username': trimmed, 'password': password},
+    );
+    if (channelMap == null) {
+      throw PlatformException(
+        code: 'PROFILE_ERROR',
+        message: 'Empty MyBK profile response.',
+      );
+    }
+
+    final fullName = (channelMap['fullName'] ?? '')
+        .toString()
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
+    final resolvedUser = (channelMap['casUsername'] ?? trimmed)
+        .toString()
+        .trim();
+    if (fullName.isEmpty) {
+      throw PlatformException(
+        code: 'PROFILE_ERROR',
+        message: 'Could not read student full name from MyBK.',
+      );
+    }
+    return (
+      fullName: fullName,
+      casUsername: resolvedUser.isNotEmpty ? resolvedUser : trimmed,
+    );
+  }
+
   Future<MyBkLocalSyncOutcome> linkAndSync(
     String userEmail, {
     required String username,

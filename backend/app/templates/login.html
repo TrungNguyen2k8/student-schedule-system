@@ -1,21 +1,97 @@
 {% extends "base.html" %}
-{% block title %}Admin Login — Student Schedule System{% endblock %}
+{% block title %}Sign In — BK Cal Web Portal{% endblock %}
 {% block content %}
 <section class="login-wrap">
   <div class="card login-card">
+    {% if onboarding_mode %}
     <div class="login-header">
-      <div class="login-badge">HCMUT Admin</div>
-      <h1>Admin Sign In</h1>
-      <p class="muted">Sign in with an administrator account to manage schedules and demo timetables.</p>
+      <div class="login-badge">Google Onboarding</div>
+      <h1>Xác nhận tên hiển thị</h1>
+      <p class="muted">Hoàn tất thiết lập tài khoản Google để vào BK Cal Web Portal.</p>
     </div>
 
     {% if error %}
     <div class="alert alert-error" role="alert">{{ error }}</div>
     {% endif %}
 
+    <div class="google-profile-preview">
+      {% if picture %}
+      <img src="{{ picture }}" alt="Avatar" class="google-avatar-preview">
+      {% endif %}
+      <div>
+        <div class="cell-strong">{{ google_email }}</div>
+        <div class="muted">Tài khoản Google</div>
+      </div>
+    </div>
+
+    <form method="post" action="/portal/google-onboarding" class="login-form">
+      <input type="hidden" name="pending_token" value="{{ pending_token }}">
+      <div class="form-group">
+        <label for="full_name">Họ và tên (Full Name)</label>
+        <input
+          id="full_name"
+          name="full_name"
+          type="text"
+          required
+          maxlength="120"
+          value="{{ default_name }}"
+          placeholder="Nguyễn Văn A"
+          autofocus
+        >
+      </div>
+      <button type="submit" class="btn btn-primary btn-block">Tiếp tục vào Portal</button>
+    </form>
+
+    <div class="login-footer-link">
+      <a href="/login">Quay lại trang đăng nhập</a>
+    </div>
+
+    {% else %}
+    <div class="login-header">
+      <div class="login-badge">BK Cal Portal</div>
+      <h1>Đăng nhập Web Portal</h1>
+      <p class="muted">Quản lý và đồng bộ thời khóa biểu Excel lên ứng dụng BK Cal trên điện thoại.</p>
+    </div>
+
+    {% if error %}
+    <div class="alert alert-error" role="alert">{{ error }}</div>
+    {% endif %}
+
+    <!-- Option 1: Google Sign-In -->
+    <div class="login-section">
+      <a href="/api/auth/google/start?client=web" class="btn btn-google btn-block">
+        Đăng nhập bằng Google
+      </a>
+    </div>
+
+    <div class="login-divider"><span>hoặc dùng mã từ app điện thoại</span></div>
+
+    <!-- Option 2: 6-digit App Code -->
+    <form method="post" action="/login/code" class="login-form login-section">
+      <div class="form-group">
+        <label for="code">Mã đăng nhập 6 chữ số (Web Login Code)</label>
+        <input
+          id="code"
+          name="code"
+          type="text"
+          inputmode="numeric"
+          pattern="[0-9]{6}"
+          maxlength="6"
+          required
+          autocomplete="one-time-code"
+          placeholder="Nhập 6 chữ số từ app (VD: 123456)"
+        >
+        <p class="muted field-hint">Mở BK Cal &rarr; Hồ sơ tài khoản &rarr; Tạo mã đăng nhập Web (hiệu lực 3 phút).</p>
+      </div>
+      <button type="submit" class="btn btn-secondary btn-block">Đăng nhập bằng mã 6 số</button>
+    </form>
+
+    <div class="login-divider"><span>dành riêng cho Admin &amp; Contributor</span></div>
+
+    <!-- Option 3: SSO (Admin & Contributors only) -->
     <form method="post" action="/admin/login" class="login-form">
       <div class="form-group">
-        <label for="identifier">Email or Username</label>
+        <label for="identifier">Email hoặc Username (Admin / Contributor)</label>
         <input
           id="identifier"
           name="identifier"
@@ -23,11 +99,10 @@
           required
           autocomplete="username"
           placeholder="admin@schedule.local"
-          autofocus
         >
       </div>
       <div class="form-group">
-        <label for="password">Password</label>
+        <label for="password">Mật khẩu SSO</label>
         <input
           id="password"
           name="password"
@@ -37,8 +112,9 @@
           placeholder="••••••••"
         >
       </div>
-      <button type="submit" class="btn btn-primary btn-block">Sign In</button>
+      <button type="submit" class="btn btn-primary btn-block">Đăng nhập SSO</button>
     </form>
+    {% endif %}
   </div>
 </section>
 {% endblock %}

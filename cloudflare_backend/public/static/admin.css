@@ -1050,12 +1050,122 @@ ul.error-list {
   max-width: 520px;
 }
 
+/* Auth & Onboarding Enhancements */
+.auth-section {
+  margin-bottom: 1rem;
+}
+
+.auth-hint {
+  margin-top: 0.45rem;
+  font-size: 0.78rem;
+  text-align: center;
+}
+
+.auth-divider {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin: 1.1rem 0;
+  color: var(--muted);
+  font-size: 0.78rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.auth-divider::before,
+.auth-divider::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--border);
+}
+
+.btn-google {
+  background: #ffffff;
+  color: var(--text);
+  border-color: var(--border-strong);
+  box-shadow: var(--shadow-sm);
+}
+
+.btn-google:hover:not(:disabled) {
+  background: var(--surface-subtle);
+  border-color: #94a3b8;
+}
+
+.onboarding-profile {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin-bottom: 1.1rem;
+  flex-wrap: wrap;
+}
+
+.onboarding-avatar {
+  width: 40px;
+  height: 40px;
+  border-radius: 999px;
+  object-fit: cover;
+  border: 1px solid var(--border-strong);
+}
+
+.auth-back-link {
+  margin-top: 0.75rem;
+}
+
+/* Show Demo Badge Checkbox */
+.badge-toggle-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.3rem 0.72rem;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  background: #ffffff;
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+  cursor: pointer;
+  user-select: none;
+}
+
+.badge-toggle-check input {
+  width: 15px;
+  height: 15px;
+  accent-color: var(--primary);
+  cursor: pointer;
+}
+
+/* Contributor Management */
+.contributor-form {
+  margin-top: 0.5rem;
+}
+
+.contributor-grid {
+  display: grid;
+  grid-template-columns: 1.2fr 1.2fr 1fr auto;
+  gap: 0.85rem;
+  align-items: end;
+}
+
+.contributor-grid .form-group {
+  margin-bottom: 0;
+}
+
+.contributor-submit-wrap {
+  min-width: 160px;
+}
+
 @media (max-width: 960px) {
   .kpi-grid {
     grid-template-columns: 1fr;
   }
 
   .demo-upload-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .contributor-grid {
     grid-template-columns: 1fr;
   }
 }

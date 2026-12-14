@@ -5,11 +5,13 @@ import datetime
 import io
 import json
 import re
+import uuid
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
+from urllib.parse import quote
 
 import jwt
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile, status
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile, status
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 from openpyxl import Workbook, load_workbook
@@ -19,22 +21,30 @@ from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.models import DemoSchedule, Schedule, UniqueLoginEmail, User
-from app.schemas import ScheduleOut
+from app.routers.auth import (
+    ADMIN_COOKIE_NAME,
+    complete_google_onboarding_user,
+    exchange_web_login_code,
+)
+from app.schemas import ScheduleOut, UserOut
 from app.scraper.demo_excel_parser import build_demo_template_xlsx, parse_demo_excel
 from app.scraper.parser import EXAM_COLOR_HEX, parse_weekday_to_iso, subject_color_hex
 from app.security import (
     create_access_token,
     decode_access_token,
+    derive_unique_username,
+    hash_password,
     record_unique_login_email,
     verify_password,
+    verify_short_token,
 )
 
 router = APIRouter(prefix="/admin", tags=["admin"])
+portal_router = APIRouter(tags=["portal"])
 
 TEMPLATES_DIR = Path(__file__).resolve().parent.parent / "templates"
 templates = Jinja2Templates(directory=str(TEMPLATES_DIR))
 
-ADMIN_COOKIE_NAME = "admin_token"
 _TIME_RE = re.compile(r"^\s*(\d{1,2}):(\d{2})(?::\d{2})?\s*$")
 
 TEMPLATE_HEADERS = [
@@ -109,13 +119,18 @@ def _resolve_authenticated_user(request: Request, db: Session) -> User | None:
     return db.get(User, user_id)
 
 
-def _require_admin_api(request: Request, db: Session = Depends(get_db)) -> User:
+def _require_portal_api(request: Request, db: Session = Depends(get_db)) -> User:
     user = _resolve_authenticated_user(request, db)
     if user is None:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Admin authentication required",
+            detail="Authentication required",
         )
+    return user
+
+
+def _require_admin_api(request: Request, db: Session = Depends(get_db)) -> User:
+    user = _require_portal_api(request, db)
     if user.role != "admin":
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
@@ -171,37 +186,79 @@ class DemoEntryIn(BaseModel):
 
 
 class DemoConfirmIn(BaseModel):
-    """Payload to persist and activate a previewed demo timetable."""
+    """Payload to persist and activate a previewed timetable."""
 
     semester: str = ""
     filename: str = ""
+    show_demo_badge: bool = True
     entries: list[DemoEntryIn]
 
 
 class DemoToggleIn(BaseModel):
-    """Payload to enable or disable the saved demo timetable."""
+    """Payload to enable or disable the saved timetable."""
 
     enabled: bool
 
 
-def _serialize_demo_state(db: Session, admin_user: User) -> dict[str, Any]:
-    rows = (
-        db.query(DemoSchedule)
-        .filter(DemoSchedule.user_id == admin_user.id)
+class DemoBadgeIn(BaseModel):
+    """Payload to toggle whether imported entries show the [Demo] badge."""
+
+    show_demo_badge: bool
+
+
+class ContributorCreateIn(BaseModel):
+    """Admin payload to create a Contributor SSO account."""
+
+    email: str = Field(..., min_length=3, max_length=255)
+    full_name: str = Field(..., min_length=1, max_length=120)
+    password: str = Field(..., min_length=4, max_length=128)
+
+
+class UserRoleUpdateIn(BaseModel):
+    """Admin payload to update a non-admin user's role and optional SSO password."""
+
+    role: Literal["student", "contributor"]
+    password: str | None = Field(default=None, max_length=128)
+
+
+def _get_portal_entries_rows(db: Session, user: User) -> list[DemoSchedule] | list[Schedule]:
+    if user.demo_show_badge:
+        return (
+            db.query(DemoSchedule)
+            .filter(DemoSchedule.user_id == user.id)
+            .order_by(
+                DemoSchedule.iso_weekday,
+                DemoSchedule.start_time,
+                DemoSchedule.subject_name,
+            )
+            .all()
+        )
+    return (
+        db.query(Schedule)
+        .filter(
+            Schedule.user_id == user.id,
+            Schedule.source == "web_import",
+            Schedule.is_deleted.is_(False),
+        )
         .order_by(
-            DemoSchedule.iso_weekday,
-            DemoSchedule.start_time,
-            DemoSchedule.subject_name,
+            Schedule.iso_weekday,
+            Schedule.start_time,
+            Schedule.subject_name,
         )
         .all()
     )
+
+
+def _serialize_demo_state(db: Session, user: User) -> dict[str, Any]:
+    rows = _get_portal_entries_rows(db, user)
     entries = [ScheduleOut.model_validate(row).model_dump(mode="json") for row in rows]
     weeks = sorted({w for row in rows for w in row.specific_weeks})
     return {
-        "demo_enabled": bool(admin_user.demo_enabled),
-        "semester": admin_user.demo_semester,
-        "filename": admin_user.demo_filename,
-        "schedule_version": admin_user.schedule_version,
+        "demo_enabled": bool(user.demo_enabled),
+        "show_demo_badge": bool(user.demo_show_badge),
+        "semester": user.demo_semester,
+        "filename": user.demo_filename,
+        "schedule_version": user.schedule_version,
         "entries_count": len(entries),
         "weeks": weeks,
         "entries": entries,
@@ -211,44 +268,70 @@ def _serialize_demo_state(db: Session, admin_user: User) -> dict[str, Any]:
 def _build_dashboard_context(
     request: Request,
     db: Session,
-    admin_user: User,
+    portal_user: User,
     imported_count: int | None = None,
     import_errors: list[str] | None = None,
 ) -> dict[str, Any]:
-    unique_emails = (
-        db.query(UniqueLoginEmail)
-        .order_by(UniqueLoginEmail.last_login_at.desc())
-        .all()
-    )
-    counts_rows = (
-        db.query(Schedule.user_id, func.count(Schedule.id))
-        .filter(Schedule.is_deleted.is_(False))
-        .group_by(Schedule.user_id)
-        .all()
-    )
-    count_by_user = {uid: cnt for uid, cnt in counts_rows}
-    all_users = db.query(User).order_by(User.id.asc()).all()
-    users_data = [
-        {"user": u, "schedule_count": count_by_user.get(u.id, 0)}
-        for u in all_users
-    ]
+    is_admin = portal_user.role == "admin"
+    unique_emails: list[UniqueLoginEmail] = []
+    users_data: list[dict[str, Any]] = []
+    total_users = 0
+    unique_emails_count = 0
+
+    if is_admin:
+        unique_emails = (
+            db.query(UniqueLoginEmail)
+            .order_by(UniqueLoginEmail.last_login_at.desc())
+            .all()
+        )
+        counts_rows = (
+            db.query(Schedule.user_id, func.count(Schedule.id))
+            .filter(Schedule.is_deleted.is_(False))
+            .group_by(Schedule.user_id)
+            .all()
+        )
+        count_by_user = {uid: cnt for uid, cnt in counts_rows}
+        all_users = db.query(User).order_by(User.id.asc()).all()
+        users_data = [
+            {"user": u, "schedule_count": count_by_user.get(u.id, 0)}
+            for u in all_users
+        ]
+        total_users = len(all_users)
+        unique_emails_count = len(unique_emails)
+
     default_semester = _default_demo_semester()
-    demo_entries_count = (
-        db.query(func.count(DemoSchedule.id))
-        .filter(DemoSchedule.user_id == admin_user.id)
-        .scalar()
-        or 0
-    )
+    if portal_user.demo_show_badge:
+        demo_entries_count = (
+            db.query(func.count(DemoSchedule.id))
+            .filter(DemoSchedule.user_id == portal_user.id)
+            .scalar()
+            or 0
+        )
+    else:
+        demo_entries_count = (
+            db.query(func.count(Schedule.id))
+            .filter(
+                Schedule.user_id == portal_user.id,
+                Schedule.source == "web_import",
+                Schedule.is_deleted.is_(False),
+            )
+            .scalar()
+            or 0
+        )
+
     return {
         "request": request,
-        "admin_user": admin_user,
+        "admin_user": portal_user,
+        "portal_user": portal_user,
+        "is_admin": is_admin,
         "unique_emails": unique_emails,
         "users": users_data,
-        "total_users": len(all_users),
-        "unique_emails_count": len(unique_emails),
-        "demo_enabled": bool(admin_user.demo_enabled),
-        "demo_semester": admin_user.demo_semester or default_semester,
-        "demo_filename": admin_user.demo_filename,
+        "total_users": total_users,
+        "unique_emails_count": unique_emails_count,
+        "demo_enabled": bool(portal_user.demo_enabled),
+        "show_demo_badge": bool(portal_user.demo_show_badge),
+        "demo_semester": portal_user.demo_semester or default_semester,
+        "demo_filename": portal_user.demo_filename,
         "demo_entries_count": demo_entries_count,
         "default_demo_semester": default_semester,
         "imported_count": imported_count,
@@ -345,16 +428,190 @@ def _parse_uploaded_rows(filename: str, raw_bytes: bytes) -> list[dict[str, str]
     raise ValueError("Unsupported file format. Please upload a .csv or .xlsx file.")
 
 
-@router.get("/login", response_class=HTMLResponse)
-def admin_login_page(request: Request, db: Session = Depends(get_db)):
-    user = _resolve_authenticated_user(request, db)
-    if user is not None and user.role == "admin":
-        return RedirectResponse(url="/admin", status_code=status.HTTP_303_SEE_OTHER)
+def _set_portal_cookie(response: Response, token: str) -> None:
+    response.set_cookie(
+        key=ADMIN_COOKIE_NAME,
+        value=token,
+        httponly=True,
+        samesite="lax",
+        path="/",
+    )
+
+
+def _render_login_page(
+    request: Request,
+    *,
+    error: str | None = None,
+    status_code: int = status.HTTP_200_OK,
+    onboarding_mode: bool = False,
+    pending_token: str = "",
+    google_email: str = "",
+    default_name: str = "",
+    picture: str = "",
+):
     return templates.TemplateResponse(
         request=request,
         name="login.html",
-        context={"admin_user": None, "error": None},
+        context={
+            "admin_user": None,
+            "portal_user": None,
+            "error": error,
+            "onboarding_mode": onboarding_mode,
+            "pending_token": pending_token,
+            "google_email": google_email,
+            "default_name": default_name,
+            "picture": picture,
+        },
+        status_code=status_code,
     )
+
+
+# --- Top-level Web Portal routes ---
+
+
+@portal_router.get("/", include_in_schema=False)
+def root_redirect(request: Request, db: Session = Depends(get_db)):
+    user = _resolve_authenticated_user(request, db)
+    target = "/portal" if user is not None else "/login"
+    return RedirectResponse(url=target, status_code=status.HTTP_303_SEE_OTHER)
+
+
+@portal_router.get("/login", response_class=HTMLResponse)
+def portal_login_page(request: Request, db: Session = Depends(get_db)):
+    user = _resolve_authenticated_user(request, db)
+    if user is not None:
+        return RedirectResponse(url="/portal", status_code=status.HTTP_303_SEE_OTHER)
+    error_msg = request.query_params.get("error")
+    return _render_login_page(request, error=error_msg)
+
+
+@portal_router.post("/login/code")
+def portal_code_login_submit(
+    request: Request,
+    code: str = Form(...),
+    db: Session = Depends(get_db),
+):
+    try:
+        user = exchange_web_login_code(db, code, device_id="web-portal")
+    except HTTPException as exc:
+        return _render_login_page(
+            request,
+            error=str(exc.detail),
+            status_code=status.HTTP_401_UNAUTHORIZED,
+        )
+
+    token = create_access_token(subject=user.id, role=user.role)
+    response = RedirectResponse(url="/portal", status_code=status.HTTP_303_SEE_OTHER)
+    _set_portal_cookie(response, token)
+    return response
+
+
+@portal_router.get("/login/code", include_in_schema=False)
+def portal_code_login_get():
+    return RedirectResponse(url="/login", status_code=status.HTTP_303_SEE_OTHER)
+
+
+@portal_router.get("/portal", response_class=HTMLResponse)
+def portal_dashboard(request: Request, db: Session = Depends(get_db)):
+    user = _resolve_authenticated_user(request, db)
+    if user is None:
+        return RedirectResponse(url="/login", status_code=status.HTTP_303_SEE_OTHER)
+    context = _build_dashboard_context(request, db, user)
+    return templates.TemplateResponse(request=request, name="dashboard.html", context=context)
+
+
+@portal_router.post("/logout")
+def portal_logout():
+    response = RedirectResponse(url="/login", status_code=status.HTTP_303_SEE_OTHER)
+    response.delete_cookie(key=ADMIN_COOKIE_NAME, path="/")
+    return response
+
+
+@portal_router.get("/logout", include_in_schema=False)
+def portal_logout_get():
+    response = RedirectResponse(url="/login", status_code=status.HTTP_303_SEE_OTHER)
+    response.delete_cookie(key=ADMIN_COOKIE_NAME, path="/")
+    return response
+
+
+@portal_router.get("/portal/google-onboarding", response_class=HTMLResponse)
+def google_onboarding_page(
+    request: Request,
+    pending_token: str = Query(default=""),
+):
+    if not pending_token:
+        return RedirectResponse(
+            url=f"/login?error={quote('Missing Google onboarding token.')}",
+            status_code=status.HTTP_303_SEE_OTHER,
+        )
+    try:
+        pending_payload = verify_short_token(
+            pending_token, expected_purpose="google_pending"
+        )
+    except (jwt.PyJWTError, ValueError):
+        return RedirectResponse(
+            url=f"/login?error={quote('Google onboarding session expired or invalid.')}",
+            status_code=status.HTTP_303_SEE_OTHER,
+        )
+
+    return _render_login_page(
+        request,
+        onboarding_mode=True,
+        pending_token=pending_token,
+        google_email=str(pending_payload.get("email") or ""),
+        default_name=str(pending_payload.get("name") or ""),
+        picture=str(pending_payload.get("picture") or ""),
+    )
+
+
+@portal_router.post("/portal/google-onboarding")
+def google_onboarding_submit(
+    request: Request,
+    pending_token: str = Form(...),
+    full_name: str = Form(...),
+    db: Session = Depends(get_db),
+):
+    try:
+        pending_payload = verify_short_token(
+            pending_token, expected_purpose="google_pending"
+        )
+    except (jwt.PyJWTError, ValueError):
+        return RedirectResponse(
+            url=f"/login?error={quote('Google onboarding session expired or invalid.')}",
+            status_code=status.HTTP_303_SEE_OTHER,
+        )
+
+    try:
+        user = complete_google_onboarding_user(
+            db, pending_payload, full_name, device_id="web-portal"
+        )
+    except HTTPException as exc:
+        return _render_login_page(
+            request,
+            error=str(exc.detail),
+            status_code=exc.status_code,
+            onboarding_mode=True,
+            pending_token=pending_token,
+            google_email=str(pending_payload.get("email") or ""),
+            default_name=full_name,
+            picture=str(pending_payload.get("picture") or ""),
+        )
+
+    token = create_access_token(subject=user.id, role=user.role)
+    response = RedirectResponse(url="/portal", status_code=status.HTTP_303_SEE_OTHER)
+    _set_portal_cookie(response, token)
+    return response
+
+
+# --- /admin Auth & Dashboard HTML routes ---
+
+
+@router.get("/login", response_class=HTMLResponse)
+def admin_login_page(request: Request, db: Session = Depends(get_db)):
+    user = _resolve_authenticated_user(request, db)
+    if user is not None:
+        return RedirectResponse(url="/portal", status_code=status.HTTP_303_SEE_OTHER)
+    return _render_login_page(request)
 
 
 @router.post("/login")
@@ -372,40 +629,39 @@ def admin_login_submit(
         .filter((User.email == login_id.lower()) | (User.username == login_id))
         .first()
     )
-    if user is None or not verify_password(password, user.password_hash):
-        return templates.TemplateResponse(
-            request=request,
-            name="login.html",
-            context={"admin_user": None, "error": "Invalid email/username or password."},
+    if user is None:
+        return _render_login_page(
+            request,
+            error="Invalid email/username or password.",
             status_code=status.HTTP_401_UNAUTHORIZED,
         )
 
-    if user.role != "admin":
-        return templates.TemplateResponse(
-            request=request,
-            name="login.html",
-            context={"admin_user": None, "error": "Administrator privileges required."},
+    if user.role not in ("admin", "contributor"):
+        return _render_login_page(
+            request,
+            error="SSO sign-in is restricted to Admin and Contributor accounts.",
             status_code=status.HTTP_403_FORBIDDEN,
+        )
+
+    if not verify_password(password, user.password_hash):
+        return _render_login_page(
+            request,
+            error="Invalid email/username or password.",
+            status_code=status.HTTP_401_UNAUTHORIZED,
         )
 
     record_unique_login_email(db, user.email, device_id="admin-web")
     db.commit()
 
     token = create_access_token(subject=user.id, role=user.role)
-    response = RedirectResponse(url="/admin", status_code=status.HTTP_303_SEE_OTHER)
-    response.set_cookie(
-        key=ADMIN_COOKIE_NAME,
-        value=token,
-        httponly=True,
-        samesite="lax",
-        path="/",
-    )
+    response = RedirectResponse(url="/portal", status_code=status.HTTP_303_SEE_OTHER)
+    _set_portal_cookie(response, token)
     return response
 
 
 @router.post("/logout")
 def admin_logout():
-    response = RedirectResponse(url="/admin/login", status_code=status.HTTP_303_SEE_OTHER)
+    response = RedirectResponse(url="/login", status_code=status.HTTP_303_SEE_OTHER)
     response.delete_cookie(key=ADMIN_COOKIE_NAME, path="/")
     return response
 
@@ -415,14 +671,12 @@ def admin_logout():
 def admin_dashboard(request: Request, db: Session = Depends(get_db)):
     user = _resolve_authenticated_user(request, db)
     if user is None:
-        return RedirectResponse(url="/admin/login", status_code=status.HTTP_303_SEE_OTHER)
-    if user.role != "admin":
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Administrator privileges required",
-        )
+        return RedirectResponse(url="/login", status_code=status.HTTP_303_SEE_OTHER)
     context = _build_dashboard_context(request, db, user)
     return templates.TemplateResponse(request=request, name="dashboard.html", context=context)
+
+
+# --- Admin-only Bulk Import & Contributor Management ---
 
 
 @router.get("/template.csv")
@@ -576,9 +830,83 @@ async def admin_import_schedules(
     return templates.TemplateResponse(request=request, name="dashboard.html", context=context)
 
 
+@router.post("/contributors", status_code=status.HTTP_201_CREATED)
+def create_contributor(
+    payload: ContributorCreateIn,
+    _admin: User = Depends(_require_admin_api),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Admin-only endpoint to create a Contributor account with SSO password."""
+    email = payload.email.strip().lower()
+    full_name = payload.full_name.strip()
+    if not full_name:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="Full name is required.",
+        )
+
+    existing = db.query(User).filter(func.lower(User.email) == email).first()
+    if existing is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Email is already registered.",
+        )
+
+    user = User(
+        email=email,
+        username=derive_unique_username(db, email),
+        password_hash=hash_password(payload.password),
+        role="contributor",
+        full_name=full_name,
+        avatar_url="",
+        auth_provider="sso",
+    )
+    db.add(user)
+    db.commit()
+    db.refresh(user)
+    return {"user": UserOut.model_validate(user).model_dump(mode="json")}
+
+
+@router.post("/users/{user_id}/role")
+def update_user_role(
+    user_id: int,
+    payload: UserRoleUpdateIn,
+    _admin: User = Depends(_require_admin_api),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Admin-only endpoint to promote/demote non-admin users between student and contributor."""
+    target = db.get(User, user_id)
+    if target is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="User not found.",
+        )
+    if target.role == "admin":
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Cannot modify an administrator's role.",
+        )
+
+    target.role = payload.role
+    if payload.password is not None and payload.password.strip():
+        if len(payload.password) < 4:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail="Password must be at least 4 characters.",
+            )
+        target.password_hash = hash_password(payload.password)
+
+    db.commit()
+    db.refresh(target)
+    return {"user": UserOut.model_validate(target).model_dump(mode="json")}
+
+
+# --- Multi-user Excel Timetable Portal API (scoped strictly to current_user.id) ---
+
+
 @router.get("/demo/template.xlsx")
-def download_demo_template_xlsx(_admin: User = Depends(_require_admin_api)):
-    """Download an example .xlsx file matching the unofficial demo timetable format."""
+def download_demo_template_xlsx(_user: User = Depends(_require_portal_api)):
+    """Download an example .xlsx file matching the Excel timetable format."""
     return Response(
         content=build_demo_template_xlsx(),
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
@@ -590,20 +918,20 @@ def download_demo_template_xlsx(_admin: User = Depends(_require_admin_api)):
 
 @router.get("/demo/state")
 def get_demo_state(
-    admin_user: User = Depends(_require_admin_api),
+    current_user: User = Depends(_require_portal_api),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
-    """Return the admin's saved demo timetable status and entries."""
-    return _serialize_demo_state(db, admin_user)
+    """Return the current user's saved Excel timetable status and entries."""
+    return _serialize_demo_state(db, current_user)
 
 
 @router.post("/demo/preview")
 async def preview_demo_excel(
     file: UploadFile = File(...),
     semester: str = Form(""),
-    admin_user: User = Depends(_require_admin_api),
+    current_user: User = Depends(_require_portal_api),
 ) -> dict[str, Any]:
-    """Parse an uploaded .xlsx demo timetable without writing to the database."""
+    """Parse an uploaded .xlsx timetable without writing to the database."""
     filename = (file.filename or "").strip()
     if not filename.lower().endswith(".xlsx"):
         raise HTTPException(
@@ -613,7 +941,7 @@ async def preview_demo_excel(
 
     raw_bytes = await file.read()
     effective_semester = (
-        semester.strip() or admin_user.demo_semester or _default_demo_semester()
+        semester.strip() or current_user.demo_semester or _default_demo_semester()
     )
 
     try:
@@ -641,13 +969,23 @@ async def preview_demo_excel(
     }
 
 
+def _clear_user_portal_entries(db: Session, user_id: int) -> None:
+    db.query(DemoSchedule).filter(DemoSchedule.user_id == user_id).delete(
+        synchronize_session=False
+    )
+    db.query(Schedule).filter(
+        Schedule.user_id == user_id,
+        Schedule.source == "web_import",
+    ).delete(synchronize_session=False)
+
+
 @router.post("/demo/confirm")
 def confirm_demo_schedule(
     payload: DemoConfirmIn,
-    admin_user: User = Depends(_require_admin_api),
+    current_user: User = Depends(_require_portal_api),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
-    """Persist previewed demo entries for the admin and enable demo timetable."""
+    """Persist previewed Excel entries for the current user and enable sync."""
     if not payload.entries:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -656,14 +994,13 @@ def confirm_demo_schedule(
 
     effective_semester = (
         payload.semester.strip()
-        or admin_user.demo_semester
+        or current_user.demo_semester
         or _default_demo_semester()
     )
     effective_filename = payload.filename.strip() or "demo_schedule.xlsx"
+    show_badge = bool(payload.show_demo_badge)
 
-    db.query(DemoSchedule).filter(DemoSchedule.user_id == admin_user.id).delete(
-        synchronize_session=False
-    )
+    _clear_user_portal_entries(db, current_user.id)
 
     assigned_colors: dict[str, str] = {}
     for entry in payload.entries:
@@ -675,76 +1012,218 @@ def confirm_demo_schedule(
         else:
             color_hex = raw_color
 
-        db.add(
-            DemoSchedule(
-                user_id=admin_user.id,
-                semester=entry.semester.strip() or effective_semester,
-                course_code=entry.course_code.strip(),
-                subject_name=entry.subject_name.strip(),
-                room=entry.room.strip(),
-                campus=entry.campus.strip(),
-                group_section=entry.group_section.strip(),
-                instructor=entry.instructor.strip(),
-                credits=entry.credits,
-                iso_weekday=entry.iso_weekday,
-                period_range=entry.period_range.strip(),
-                start_time=entry.start_time,
-                end_time=entry.end_time,
-                specific_weeks_json=json.dumps(entry.specific_weeks),
-                color_hex=color_hex,
-            )
-        )
+        sem = entry.semester.strip() or effective_semester
+        weeks_json = json.dumps(entry.specific_weeks)
 
-    admin_user.demo_enabled = True
-    admin_user.demo_semester = effective_semester
-    admin_user.demo_filename = effective_filename
-    admin_user.schedule_version += 1
+        if show_badge:
+            db.add(
+                DemoSchedule(
+                    user_id=current_user.id,
+                    semester=sem,
+                    course_code=entry.course_code.strip(),
+                    subject_name=entry.subject_name.strip(),
+                    room=entry.room.strip(),
+                    campus=entry.campus.strip(),
+                    group_section=entry.group_section.strip(),
+                    instructor=entry.instructor.strip(),
+                    credits=entry.credits,
+                    iso_weekday=entry.iso_weekday,
+                    period_range=entry.period_range.strip(),
+                    start_time=entry.start_time,
+                    end_time=entry.end_time,
+                    specific_weeks_json=weeks_json,
+                    color_hex=color_hex,
+                )
+            )
+        else:
+            db.add(
+                Schedule(
+                    id=str(uuid.uuid4()),
+                    user_id=current_user.id,
+                    source="web_import",
+                    event_type="class",
+                    semester=sem,
+                    course_code=entry.course_code.strip(),
+                    subject_name=entry.subject_name.strip(),
+                    room=entry.room.strip(),
+                    campus=entry.campus.strip(),
+                    group_section=entry.group_section.strip(),
+                    instructor=entry.instructor.strip(),
+                    instructor_email="",
+                    credits=entry.credits,
+                    iso_weekday=entry.iso_weekday,
+                    period_range=entry.period_range.strip(),
+                    start_time=entry.start_time,
+                    end_time=entry.end_time,
+                    specific_weeks_json=weeks_json,
+                    color_hex=color_hex,
+                    reminder_enabled=True,
+                    reminder_lead_minutes=60,
+                    reminder_escalation_minutes=10,
+                    is_deleted=False,
+                )
+            )
+
+    current_user.demo_enabled = True
+    current_user.demo_show_badge = show_badge
+    current_user.demo_semester = effective_semester
+    current_user.demo_filename = effective_filename
+    current_user.schedule_version += 1
 
     db.commit()
-    db.refresh(admin_user)
-    return _serialize_demo_state(db, admin_user)
+    db.refresh(current_user)
+    return _serialize_demo_state(db, current_user)
 
 
 @router.post("/demo/toggle")
 def toggle_demo_schedule(
     payload: DemoToggleIn,
-    admin_user: User = Depends(_require_admin_api),
+    current_user: User = Depends(_require_portal_api),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
-    """Enable or disable the saved demo timetable for the admin user."""
+    """Enable or disable the saved timetable for the current user."""
     if payload.enabled:
-        saved_count = (
-            db.query(func.count(DemoSchedule.id))
-            .filter(DemoSchedule.user_id == admin_user.id)
-            .scalar()
-            or 0
-        )
+        if current_user.demo_show_badge:
+            saved_count = (
+                db.query(func.count(DemoSchedule.id))
+                .filter(DemoSchedule.user_id == current_user.id)
+                .scalar()
+                or 0
+            )
+        else:
+            saved_count = (
+                db.query(func.count(Schedule.id))
+                .filter(
+                    Schedule.user_id == current_user.id,
+                    Schedule.source == "web_import",
+                    Schedule.is_deleted.is_(False),
+                )
+                .scalar()
+                or 0
+            )
         if saved_count == 0:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="Cannot enable demo timetable: no saved demo entries.",
             )
 
-    admin_user.demo_enabled = payload.enabled
-    admin_user.schedule_version += 1
+    current_user.demo_enabled = payload.enabled
+    current_user.schedule_version += 1
     db.commit()
-    db.refresh(admin_user)
-    return _serialize_demo_state(db, admin_user)
+    db.refresh(current_user)
+    return _serialize_demo_state(db, current_user)
+
+
+@router.post("/demo/badge")
+def toggle_demo_badge(
+    payload: DemoBadgeIn,
+    current_user: User = Depends(_require_portal_api),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Toggle whether saved Excel entries carry the [Demo] badge or act as normal classes."""
+    desired = bool(payload.show_demo_badge)
+    if bool(current_user.demo_show_badge) == desired:
+        return _serialize_demo_state(db, current_user)
+
+    if not desired:
+        # Move demo_schedules -> schedules (source='web_import')
+        demo_rows = (
+            db.query(DemoSchedule)
+            .filter(DemoSchedule.user_id == current_user.id)
+            .all()
+        )
+        db.query(Schedule).filter(
+            Schedule.user_id == current_user.id,
+            Schedule.source == "web_import",
+        ).delete(synchronize_session=False)
+        for row in demo_rows:
+            db.add(
+                Schedule(
+                    id=str(uuid.uuid4()),
+                    user_id=current_user.id,
+                    source="web_import",
+                    event_type="class",
+                    semester=row.semester,
+                    course_code=row.course_code,
+                    subject_name=row.subject_name,
+                    room=row.room,
+                    campus=row.campus,
+                    group_section=row.group_section,
+                    instructor=row.instructor,
+                    instructor_email="",
+                    credits=row.credits,
+                    iso_weekday=row.iso_weekday,
+                    period_range=row.period_range,
+                    start_time=row.start_time,
+                    end_time=row.end_time,
+                    specific_weeks_json=row.specific_weeks_json,
+                    color_hex=row.color_hex,
+                    reminder_enabled=True,
+                    reminder_lead_minutes=60,
+                    reminder_escalation_minutes=10,
+                    is_deleted=False,
+                )
+            )
+        db.query(DemoSchedule).filter(DemoSchedule.user_id == current_user.id).delete(
+            synchronize_session=False
+        )
+    else:
+        # Move schedules (source='web_import') -> demo_schedules
+        sched_rows = (
+            db.query(Schedule)
+            .filter(
+                Schedule.user_id == current_user.id,
+                Schedule.source == "web_import",
+                Schedule.is_deleted.is_(False),
+            )
+            .all()
+        )
+        db.query(DemoSchedule).filter(DemoSchedule.user_id == current_user.id).delete(
+            synchronize_session=False
+        )
+        for row in sched_rows:
+            db.add(
+                DemoSchedule(
+                    user_id=current_user.id,
+                    semester=row.semester,
+                    course_code=row.course_code,
+                    subject_name=row.subject_name,
+                    room=row.room,
+                    campus=row.campus,
+                    group_section=row.group_section,
+                    instructor=row.instructor,
+                    credits=row.credits,
+                    iso_weekday=row.iso_weekday,
+                    period_range=row.period_range,
+                    start_time=row.start_time,
+                    end_time=row.end_time,
+                    specific_weeks_json=row.specific_weeks_json,
+                    color_hex=row.color_hex,
+                )
+            )
+        db.query(Schedule).filter(
+            Schedule.user_id == current_user.id,
+            Schedule.source == "web_import",
+        ).delete(synchronize_session=False)
+
+    current_user.demo_show_badge = desired
+    current_user.schedule_version += 1
+    db.commit()
+    db.refresh(current_user)
+    return _serialize_demo_state(db, current_user)
 
 
 @router.delete("/demo")
 def delete_demo_schedule(
-    admin_user: User = Depends(_require_admin_api),
+    current_user: User = Depends(_require_portal_api),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
-    """Delete all saved demo timetable entries and disable demo mode."""
-    db.query(DemoSchedule).filter(DemoSchedule.user_id == admin_user.id).delete(
-        synchronize_session=False
-    )
-    admin_user.demo_enabled = False
-    admin_user.demo_semester = None
-    admin_user.demo_filename = None
-    admin_user.schedule_version += 1
+    """Delete all saved Excel timetable entries for the current user and disable sync."""
+    _clear_user_portal_entries(db, current_user.id)
+    current_user.demo_enabled = False
+    current_user.demo_semester = None
+    current_user.demo_filename = None
+    current_user.schedule_version += 1
     db.commit()
-    db.refresh(admin_user)
-    return _serialize_demo_state(db, admin_user)
+    db.refresh(current_user)
+    return _serialize_demo_state(db, current_user)

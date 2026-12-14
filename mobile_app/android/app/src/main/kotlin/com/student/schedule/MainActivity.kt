@@ -1,16 +1,23 @@
 package com.student.schedule
 
 import android.Manifest
+import android.app.Activity
 import android.app.AlarmManager
 import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Matrix
+import android.media.ExifInterface
 import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
+import android.util.Base64
+import androidx.browser.customtabs.CustomTabsIntent
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import io.flutter.embedding.android.FlutterActivity
@@ -18,6 +25,7 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
+import java.io.ByteArrayOutputStream
 import java.util.concurrent.CancellationException
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
@@ -29,15 +37,23 @@ class MainActivity : FlutterActivity() {
         private const val UPDATER_CHANNEL_NAME = "com.student.schedule/updater"
         private const val UPDATER_PROGRESS_CHANNEL_NAME = "com.student.schedule/updater_progress"
         private const val MYBK_SCRAPER_CHANNEL_NAME = "com.student.schedule/mybk_scraper"
+        private const val OAUTH_CHANNEL_NAME = "com.student.schedule/oauth"
+        private const val PROFILE_MEDIA_CHANNEL_NAME = "com.student.schedule/profile_media"
         private const val REQ_POST_NOTIFICATIONS = 4101
+        private const val REQ_PICK_AVATAR = 4102
     }
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private val updateExecutor = Executors.newSingleThreadExecutor()
+    private val mediaExecutor = Executors.newSingleThreadExecutor()
     private val downloadCancelled = AtomicBoolean(false)
     @Volatile
     private var progressSink: EventChannel.EventSink? = null
     private var activeMyBkScraper: MyBkWebViewScraper? = null
+    private var pendingOAuthResult: MethodChannel.Result? = null
+    private var oauthLaunched: Boolean = false
+    private var oauthCancelRunnable: Runnable? = null
+    private var pendingAvatarResult: MethodChannel.Result? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -275,6 +291,40 @@ class MainActivity : FlutterActivity() {
                         )
                     }
 
+                    "authenticateMyBkProfile" -> {
+                        val username = call.argument<String>("username")?.trim() ?: ""
+                        val password = call.argument<String>("password") ?: ""
+
+                        if (username.isEmpty() || password.isEmpty()) {
+                            result.error(
+                                "INVALID_ARGS",
+                                "HCMUT username and password are required.",
+                                null
+                            )
+                            return@setMethodCallHandler
+                        }
+
+                        activeMyBkScraper?.cancel()
+                        val scraper = MyBkWebViewScraper(this)
+                        activeMyBkScraper = scraper
+                        scraper.fetchProfile(
+                            username = username,
+                            password = password,
+                            onSuccess = { payload ->
+                                if (activeMyBkScraper === scraper) {
+                                    activeMyBkScraper = null
+                                }
+                                result.success(payload)
+                            },
+                            onError = { code, message ->
+                                if (activeMyBkScraper === scraper) {
+                                    activeMyBkScraper = null
+                                }
+                                result.error(code, message, null)
+                            }
+                        )
+                    }
+
                     "cancelScrape" -> {
                         activeMyBkScraper?.cancel()
                         activeMyBkScraper = null
@@ -284,12 +334,235 @@ class MainActivity : FlutterActivity() {
                     else -> result.notImplemented()
                 }
             }
+
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, OAUTH_CHANNEL_NAME)
+            .setMethodCallHandler { call: MethodCall, result: MethodChannel.Result ->
+                when (call.method) {
+                    "launchGoogleOAuth" -> {
+                        val url = call.argument<String>("url")?.trim() ?: ""
+                        if (url.isEmpty()) {
+                            result.error("INVALID_ARGS", "url is required", null)
+                            return@setMethodCallHandler
+                        }
+                        oauthCancelRunnable?.let { mainHandler.removeCallbacks(it) }
+                        oauthCancelRunnable = null
+                        pendingOAuthResult?.success(null)
+                        pendingOAuthResult = result
+                        oauthLaunched = true
+
+                        val uri = Uri.parse(url)
+                        try {
+                            val customTabsIntent = CustomTabsIntent.Builder().build()
+                            customTabsIntent.launchUrl(this, uri)
+                        } catch (_: Exception) {
+                            try {
+                                startActivity(Intent(Intent.ACTION_VIEW, uri))
+                            } catch (e: Exception) {
+                                pendingOAuthResult = null
+                                oauthLaunched = false
+                                result.error(
+                                    "OAUTH_LAUNCH_ERROR",
+                                    e.message ?: "Unable to launch browser for Google sign-in",
+                                    null
+                                )
+                            }
+                        }
+                    }
+
+                    else -> result.notImplemented()
+                }
+            }
+
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, PROFILE_MEDIA_CHANNEL_NAME)
+            .setMethodCallHandler { call: MethodCall, result: MethodChannel.Result ->
+                when (call.method) {
+                    "pickAvatarImage" -> {
+                        pendingAvatarResult?.success(null)
+                        pendingAvatarResult = result
+                        val pickIntent = Intent(Intent.ACTION_GET_CONTENT).apply {
+                            type = "image/*"
+                            addCategory(Intent.CATEGORY_OPENABLE)
+                        }
+                        try {
+                            @Suppress("DEPRECATION")
+                            startActivityForResult(pickIntent, REQ_PICK_AVATAR)
+                        } catch (e: Exception) {
+                            pendingAvatarResult = null
+                            result.error(
+                                "PICK_AVATAR_ERROR",
+                                e.message ?: "No image picker available",
+                                null
+                            )
+                        }
+                    }
+
+                    else -> result.notImplemented()
+                }
+            }
+
+        handleOAuthIntent(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleOAuthIntent(intent)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (handleOAuthIntent(intent)) {
+            return
+        }
+        if (oauthLaunched && pendingOAuthResult != null) {
+            oauthCancelRunnable?.let { mainHandler.removeCallbacks(it) }
+            val runnable = Runnable {
+                val pending = pendingOAuthResult
+                if (pending != null) {
+                    pendingOAuthResult = null
+                    oauthLaunched = false
+                    pending.success(null)
+                }
+            }
+            oauthCancelRunnable = runnable
+            mainHandler.postDelayed(runnable, 450L)
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != REQ_PICK_AVATAR) return
+
+        val pending = pendingAvatarResult
+        pendingAvatarResult = null
+        if (pending == null) return
+
+        val uri = data?.data
+        if (resultCode != Activity.RESULT_OK || uri == null) {
+            pending.success(null)
+            return
+        }
+
+        val appCtx = applicationContext
+        mediaExecutor.execute {
+            val encoded = encodeAvatarDataUrl(appCtx, uri)
+            mainHandler.post {
+                pending.success(encoded)
+            }
+        }
+    }
+
+    private fun handleOAuthIntent(targetIntent: Intent?): Boolean {
+        val data = targetIntent?.data ?: return false
+        if (data.scheme.equals("bkcal", ignoreCase = true) &&
+            data.host.equals("auth", ignoreCase = true)
+        ) {
+            oauthCancelRunnable?.let { mainHandler.removeCallbacks(it) }
+            oauthCancelRunnable = null
+            oauthLaunched = false
+            val pending = pendingOAuthResult
+            if (pending != null) {
+                pendingOAuthResult = null
+                pending.success(data.toString())
+            }
+            return true
+        }
+        return false
+    }
+
+    private fun encodeAvatarDataUrl(ctx: Context, uri: Uri): String? {
+        return try {
+            val boundsOpts = BitmapFactory.Options().apply {
+                inJustDecodeBounds = true
+            }
+            ctx.contentResolver.openInputStream(uri)?.use { stream ->
+                BitmapFactory.decodeStream(stream, null, boundsOpts)
+            }
+            val srcW = boundsOpts.outWidth
+            val srcH = boundsOpts.outHeight
+            if (srcW <= 0 || srcH <= 0) return null
+
+            var sampleSize = 1
+            while ((srcW / sampleSize) >= 512 && (srcH / sampleSize) >= 512) {
+                sampleSize *= 2
+            }
+
+            val decodeOpts = BitmapFactory.Options().apply {
+                inSampleSize = sampleSize
+            }
+            var bitmap = ctx.contentResolver.openInputStream(uri)?.use { stream ->
+                BitmapFactory.decodeStream(stream, null, decodeOpts)
+            } ?: return null
+
+            val orientation = try {
+                ctx.contentResolver.openInputStream(uri)?.use { stream ->
+                    ExifInterface(stream).getAttributeInt(
+                        ExifInterface.TAG_ORIENTATION,
+                        ExifInterface.ORIENTATION_NORMAL
+                    )
+                } ?: ExifInterface.ORIENTATION_NORMAL
+            } catch (_: Exception) {
+                ExifInterface.ORIENTATION_NORMAL
+            }
+
+            val rotationDegrees = when (orientation) {
+                ExifInterface.ORIENTATION_ROTATE_90 -> 90f
+                ExifInterface.ORIENTATION_ROTATE_180 -> 180f
+                ExifInterface.ORIENTATION_ROTATE_270 -> 270f
+                else -> 0f
+            }
+            if (rotationDegrees != 0f) {
+                val matrix = Matrix().apply { postRotate(rotationDegrees) }
+                val rotated = Bitmap.createBitmap(
+                    bitmap,
+                    0,
+                    0,
+                    bitmap.width,
+                    bitmap.height,
+                    matrix,
+                    true
+                )
+                if (rotated !== bitmap) {
+                    bitmap.recycle()
+                    bitmap = rotated
+                }
+            }
+
+            val size = minOf(bitmap.width, bitmap.height)
+            val offsetX = (bitmap.width - size) / 2
+            val offsetY = (bitmap.height - size) / 2
+            val cropped = Bitmap.createBitmap(bitmap, offsetX, offsetY, size, size)
+            if (cropped !== bitmap) {
+                bitmap.recycle()
+            }
+            val scaled = if (cropped.width != 256 || cropped.height != 256) {
+                Bitmap.createScaledBitmap(cropped, 256, 256, true).also {
+                    if (it !== cropped) cropped.recycle()
+                }
+            } else {
+                cropped
+            }
+
+            val baos = ByteArrayOutputStream()
+            scaled.compress(Bitmap.CompressFormat.JPEG, 82, baos)
+            scaled.recycle()
+
+            "data:image/jpeg;base64," + Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP)
+        } catch (_: Exception) {
+            null
+        }
     }
 
     override fun onDestroy() {
+        oauthCancelRunnable?.let { mainHandler.removeCallbacks(it) }
+        oauthCancelRunnable = null
+        pendingOAuthResult = null
+        pendingAvatarResult = null
         activeMyBkScraper?.cancel()
         activeMyBkScraper = null
         updateExecutor.shutdownNow()
+        mediaExecutor.shutdownNow()
         super.onDestroy()
     }
 
