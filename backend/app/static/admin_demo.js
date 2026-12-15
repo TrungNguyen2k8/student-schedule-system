@@ -2,7 +2,7 @@
   "use strict";
 
   const HOUR_START = 6;
-  const HOUR_END = 21;
+  const HOUR_END = 22;
   const HOUR_HEIGHT = 52;
 
   function t(key, params, fallback) {
@@ -484,12 +484,20 @@
         ? entry.specific_weeks.join(", ")
         : "—";
     const color = sanitizeHexColor(entry.color_hex);
+    const creditsStr =
+      entry.credits !== null &&
+      entry.credits !== undefined &&
+      entry.credits !== "" &&
+      Number.isFinite(Number(entry.credits))
+        ? String(Number(entry.credits))
+        : "—";
 
     popoverEl.style.borderLeft = `5px solid ${color}`;
     popoverTitleEl.textContent =
       entry.subject_name || entry.course_code || t("popover.defaultTitle", null, "Chi tiết môn học");
     popoverBodyEl.innerHTML = `
       <div class="popover-row"><strong>${escapeHtml(t("popover.code", null, "Mã MH:"))}</strong><span>${escapeHtml(entry.course_code || "—")}${entry.group_section ? ` · ${escapeHtml(t("popover.groupPrefix", null, "Nhóm"))} ${escapeHtml(entry.group_section)}` : ""}</span></div>
+      <div class="popover-row"><strong>${escapeHtml(t("demo.popoverCredits", null, "Số tín chỉ:"))}</strong><span>${escapeHtml(creditsStr)}</span></div>
       <div class="popover-row"><strong>${escapeHtml(t("popover.time", null, "Thời gian:"))}</strong><span>${escapeHtml(weekday)}, ${escapeHtml(timeStr)} (${escapeHtml(periodStr)})</span></div>
       <div class="popover-row"><strong>${escapeHtml(t("popover.room", null, "Phòng:"))}</strong><span>${escapeHtml(entry.room || "—")}</span></div>
       <div class="popover-row"><strong>${escapeHtml(t("popover.semester", null, "Học kỳ:"))}</strong><span>${escapeHtml(entry.semester || "—")}</span></div>
@@ -698,7 +706,7 @@
     if (!filteredEntries.length) {
       parsedTbodyEl.innerHTML = `
         <tr>
-          <td colspan="8" class="muted">${escapeHtml(t("calendar.noClassesInWeek", null, "Không có lịch học trong tuần đang chọn."))}</td>
+          <td colspan="9" class="muted">${escapeHtml(t("calendar.noClassesInWeek", null, "Không có lịch học trong tuần đang chọn."))}</td>
         </tr>
       `;
       parsedCountEl.textContent = t("calendar.rowsCount", { count: 0 }, "0 dòng");
@@ -719,6 +727,13 @@
         const timeStr = `${entry.start_time || ""} – ${entry.end_time || ""}`;
         const weeksStr = formatWeeksCompact(entry.specific_weeks);
         const color = sanitizeHexColor(entry.color_hex);
+        const creditsStr =
+          entry.credits !== null &&
+          entry.credits !== undefined &&
+          entry.credits !== "" &&
+          Number.isFinite(Number(entry.credits))
+            ? String(Number(entry.credits))
+            : "—";
         return `
           <tr>
             <td><span class="badge">${escapeHtml(dayLabel)}</span></td>
@@ -729,6 +744,7 @@
               ${escapeHtml(entry.course_code || "—")}
             </td>
             <td class="cell-strong">${escapeHtml(entry.subject_name || "—")}</td>
+            <td class="cell-mono">${escapeHtml(creditsStr)}</td>
             <td>${escapeHtml(entry.group_section || "—")}</td>
             <td>${escapeHtml(entry.room || "—")}</td>
             <td class="cell-mono">${escapeHtml(weeksStr)}</td>

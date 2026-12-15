@@ -2,6 +2,7 @@
 import { applyD1Migrations, env, SELF, type D1Migration } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
 import { EXAM_COLOR_HEX, SUBJECT_COLOR_PALETTE } from "../src/colors";
+import { parseDemoRows } from "../src/demo_parser";
 import { signShortToken } from "../src/security";
 import type {
   DemoScheduleRow,
@@ -1028,5 +1029,169 @@ describe("Web Portal, Admin Console, Demo Timetable & Bulk Import", () => {
         .bind(target.user.id)
         .first()
     ).toBeNull();
+  });
+
+  it("supports new 8-column demo format, credits, uncorrupted PH1013 name, Excel date-coerced Tiết recovery, legacy compatibility, and updated template/UI", async () => {
+    const adminCookie = await loginAdminWeb();
+
+    // 1. Parse the 11 rows from the new 8-column template via /admin/demo/preview
+    const newFormatRows: unknown[][] = [
+      ["Thứ", "Tiết", "Mã môn", "Môn học", "Số tín chỉ", "Nhóm", "Phòng", "Tuần học"],
+      [2, "2 - 3", "MT1003", "Giải tích 1", 4, "L01", "H6-301", "1, 2, 3, 5, 6, 7, 8"],
+      ["", "1 - 13", "MI1003", "Tự học / Sinh hoạt", 0, "TN01", "Thư viện", "11, 12, 13, 14"],
+      [3, "7 - 9", "PH1013", "Vật lý - nhiệt, lượng tử", 3, "L02", "B4-201", "1, 2, 3, 5, 6, 7, 9"],
+      ["", "1 - 13", "MI1003", "Tự học / Sinh hoạt", 0, "TN01", "Thư viện", "11, 12, 13, 15"],
+      [4, "13 - 14", "MI1003", "Tự học / Sinh hoạt", 0, "TN01", "Thư viện", "1, 2, 3, 5, 6, 7, 10"],
+      ["", "1 - 13", "MI1003", "Tự học / Sinh hoạt", 0, "TN01", "Thư viện", "11, 12, 13, 16"],
+      [5, "2 - 3", "MT1003", "Giải tích 1", 4, "L01", "H6-301", "1, 2, 3, 5, 6, 7, 11"],
+      ["", "1 - 13", "MI1003", "Tự học / Sinh hoạt", 0, "TN01", "Thư viện", "11, 12, 13, 17"],
+      [6, "7 - 9", "PH1013", "Vật lý - nhiệt, lượng tử", 3, "L02", "B4-201", "1, 2, 3, 5, 6, 7, 12"],
+      ["", "1 - 13", "MI1003", "Tự học / Sinh hoạt", 0, "TN01", "Thư viện", "11, 12, 13, 17"],
+      [7, "1 - 13", "MI1003", "Tự học / Sinh hoạt", 0, "TN01", "Thư viện", "11, 12, 13, 17"],
+    ];
+
+    const previewResp = await SELF.fetch("http://example.com/admin/demo/preview", {
+      method: "POST",
+      headers: {
+        Cookie: adminCookie,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        filename: "new_8col.xlsx",
+        semester: "20262",
+        rows: newFormatRows,
+      }),
+    });
+    expect(previewResp.status).toBe(200);
+    const previewBody = (await previewResp.json()) as {
+      entries_count: number;
+      raw_row_count: number;
+      warnings: string[];
+      entries: Array<{
+        course_code: string;
+        subject_name: string;
+        credits: number;
+        iso_weekday: number;
+        period_range: string;
+        start_time: string;
+        end_time: string;
+        specific_weeks: number[];
+      }>;
+    };
+
+    expect(previewBody.raw_row_count).toBe(11);
+    expect(previewBody.entries_count).toBe(11);
+    expect(previewBody.warnings).toEqual([]);
+
+    const mt1003 = previewBody.entries.filter((e) => e.course_code === "MT1003");
+    expect(mt1003).toHaveLength(2);
+    expect(mt1003[0].subject_name).toBe("Giải tích 1");
+    expect(mt1003[0].credits).toBe(4);
+    expect(mt1003[0].iso_weekday).toBe(1);
+    expect(mt1003[0].start_time).toBe("07:00");
+    expect(mt1003[0].end_time).toBe("08:50");
+
+    const ph1013 = previewBody.entries.filter((e) => e.course_code === "PH1013");
+    expect(ph1013).toHaveLength(2);
+    expect(ph1013[0].subject_name).toBe("Vật lý - nhiệt, lượng tử");
+    expect(ph1013[0].credits).toBe(3);
+    expect(ph1013[0].iso_weekday).toBe(2);
+    expect(ph1013[0].start_time).toBe("12:00");
+    expect(ph1013[0].end_time).toBe("14:50");
+
+    const mi1003FullDay = previewBody.entries.find(
+      (e) => e.course_code === "MI1003" && e.period_range === "1 - 13"
+    );
+    expect(mi1003FullDay).toBeDefined();
+    expect(mi1003FullDay!.credits).toBe(0);
+    expect(mi1003FullDay!.start_time).toBe("06:00");
+    expect(mi1003FullDay!.end_time).toBe("18:50");
+
+    const mi1003Evening = previewBody.entries.find(
+      (e) => e.course_code === "MI1003" && e.period_range === "13 - 14"
+    );
+    expect(mi1003Evening).toBeDefined();
+    expect(mi1003Evening!.iso_weekday).toBe(3);
+    expect(mi1003Evening!.start_time).toBe("18:00");
+    expect(mi1003Evening!.end_time).toBe("19:50");
+
+    // 2. Excel date-coerced Tiết recovery, decimal-comma credits, and invalid credits warning
+    const coercedResult = parseDemoRows(
+      [
+        ["Thứ", "Tiết", "Mã môn", "Môn học", "Số tín chỉ", "Nhóm", "Phòng", "Tuần học"],
+        [2, { __excelDate: "2026-02-03" }, "MT1003", "Giải tích 1", "3,5", "L01", "H6-301", "1, 2"],
+        [3, { __excelDate: "2026-01-13" }, "MI1003", "Tự học / Sinh hoạt", "abc", "TN01", "Thư viện", "11"],
+        [4, new Date(2026, 8, 7), "", "PH1013 - Vật lý - nhiệt, lượng tử", 3, "L02", "B4-201", "5"],
+      ],
+      "20262"
+    );
+    expect(coercedResult.entries).toHaveLength(3);
+    expect(coercedResult.entries[0].period_range).toBe("2 - 3");
+    expect(coercedResult.entries[0].start_time).toBe("07:00");
+    expect(coercedResult.entries[0].end_time).toBe("08:50");
+    expect(coercedResult.entries[0].credits).toBe(3.5);
+
+    expect(coercedResult.entries[1].period_range).toBe("1 - 13");
+    expect(coercedResult.entries[1].start_time).toBe("06:00");
+    expect(coercedResult.entries[1].end_time).toBe("18:50");
+    expect(coercedResult.entries[1].credits).toBe(0);
+
+    expect(coercedResult.entries[2].period_range).toBe("7 - 9");
+    expect(coercedResult.entries[2].start_time).toBe("12:00");
+    expect(coercedResult.entries[2].end_time).toBe("14:50");
+    expect(coercedResult.entries[2].course_code).toBe("PH1013");
+    expect(coercedResult.entries[2].subject_name).toBe("Vật lý - nhiệt, lượng tử");
+
+    expect(
+      coercedResult.warnings.filter((w) => w.includes("auto-converted Excel date cell"))
+    ).toHaveLength(3);
+    expect(coercedResult.warnings.some((w) => w.includes("invalid credits 'abc'"))).toBe(
+      true
+    );
+
+    // 3. Legacy template compatibility (no Mã môn, no Số tín chỉ)
+    const legacyResult = parseDemoRows(
+      [
+        ["Thứ", "Buổi", "Tiết", "Khung giờ", "Môn học", "Nhóm", "Phòng", "Tuần học"],
+        ["Thứ 2", "Sáng", "2 - 3", "07:00 - 08:50", "MT1003 - Giải tích 1", "L01", "H6-301", "1-3"],
+      ],
+      "20261"
+    );
+    expect(legacyResult.entries).toHaveLength(1);
+    expect(legacyResult.entries[0].course_code).toBe("MT1003");
+    expect(legacyResult.entries[0].subject_name).toBe("Giải tích 1");
+    expect(legacyResult.entries[0].credits).toBe(0);
+    expect(legacyResult.warnings).toEqual([]);
+
+    // 4. GET /admin/demo/template.xlsx & updated preview UI assets
+    const tplResp = await SELF.fetch("http://example.com/admin/demo/template.xlsx", {
+      headers: { Cookie: adminCookie },
+    });
+    expect(tplResp.status).toBe(200);
+    expect(tplResp.headers.get("content-type")).toContain("spreadsheetml.sheet");
+    const tplBytes = new Uint8Array(await tplResp.arrayBuffer());
+    expect(tplBytes.byteLength).toBeGreaterThan(2000);
+    expect(tplBytes[0]).toBe(0x50);
+    expect(tplBytes[1]).toBe(0x4b);
+    const tplAscii = new TextDecoder("latin1").decode(tplBytes);
+    expect(tplAscii).toContain("xl/worksheets/sheet1.xml");
+
+    const dashHtml = await (
+      await SELF.fetch("http://example.com/admin", { headers: { Cookie: adminCookie } })
+    ).text();
+    expect(dashHtml).toContain('data-i18n="demo.colCredits"');
+
+    const portalUiJs = await (
+      await SELF.fetch("http://example.com/static/portal_ui.js")
+    ).text();
+    expect(portalUiJs).toContain('"demo.colCredits"');
+    expect(portalUiJs).toContain('"demo.popoverCredits"');
+
+    const adminDemoJs = await (
+      await SELF.fetch("http://example.com/static/admin_demo.js")
+    ).text();
+    expect(adminDemoJs).toContain("const HOUR_END = 22;");
+    expect(adminDemoJs).toContain("demo.popoverCredits");
+    expect(adminDemoJs).toContain('colspan="9"');
   });
 });

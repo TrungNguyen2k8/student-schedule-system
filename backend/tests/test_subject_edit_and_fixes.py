@@ -302,7 +302,18 @@ def test_parse_demo_excel_recovers_date_coerced_weeks_cell():
     wb = Workbook()
     ws = wb.active
     ws.title = "Class_Schedule"
-    ws.append(DEMO_TEMPLATE_HEADERS)
+    ws.append(
+        [
+            "Thứ",
+            "Buổi",
+            "Tiết",
+            "Khung giờ",
+            "Môn học",
+            "Nhóm",
+            "Phòng",
+            "Tuần học",
+        ]
+    )
     ws.append(
         [
             "Thứ 2",

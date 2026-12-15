@@ -4,11 +4,14 @@ from __future__ import annotations
 
 import datetime
 import io
+import math
 import re
 import unicodedata
 from typing import Any
 
 from openpyxl import Workbook, load_workbook
+from openpyxl.styles import Alignment, Font, PatternFill
+from openpyxl.utils import get_column_letter
 
 from app.scraper.parser import subject_color_hex
 
@@ -19,49 +22,31 @@ _TIME_RANGE_RE = re.compile(
 _WEEKDAY_TOKEN_RE = re.compile(r"^(?:thu\s*|t)?([2-8])$")
 _WEEK_RANGE_RE = re.compile(r"^(\d+)\s*[-–—~]\s*(\d+)$")
 _SUBJECT_SPLIT_RE = re.compile(r"\s+[-–—]\s+")
+_COURSE_PREFIX_RE = re.compile(r"^([A-Za-z]{2,6}\d{3,5})\s*[-–—]\s+(.+)$")
 
 DEMO_TEMPLATE_HEADERS = [
     "Thứ",
-    "Buổi",
     "Tiết",
-    "Khung giờ",
+    "Mã môn",
     "Môn học",
+    "Số tín chỉ",
     "Nhóm",
     "Phòng",
     "Tuần học",
 ]
 
 DEMO_TEMPLATE_EXAMPLE_ROWS = [
-    [
-        "Thứ 2",
-        "Sáng",
-        "2 - 3",
-        "07:00 - 08:50",
-        "MT1003 - Giải tích 1",
-        "L01",
-        "H6-301",
-        "1-3, 5-8",
-    ],
-    [
-        "",
-        "Chiều",
-        "7 - 9",
-        "",
-        "PH1013 - Vật lý - nhiệt, lượng tử (Trùng bạn)",
-        "L02",
-        "B4-201",
-        "1-4, 6",
-    ],
-    [
-        "T2 – CN",
-        "Tối",
-        "13 - 14",
-        "18:00 - 19:50",
-        "MI1003 - Tự học / Sinh hoạt",
-        "TN01",
-        "Thư viện",
-        "1-10",
-    ],
+    [2, "2 - 3", "MT1003", "Giải tích 1", 4, "L01", "H6-301", "1, 2, 3, 5, 6, 7, 8"],
+    ["", "1 - 13", "MI1003", "Tự học / Sinh hoạt", 0, "TN01", "Thư viện", "11, 12, 13, 14"],
+    [3, "7 - 9", "PH1013", "Vật lý - nhiệt, lượng tử", 3, "L02", "B4-201", "1, 2, 3, 5, 6, 7, 9"],
+    ["", "1 - 13", "MI1003", "Tự học / Sinh hoạt", 0, "TN01", "Thư viện", "11, 12, 13, 15"],
+    [4, "13 - 14", "MI1003", "Tự học / Sinh hoạt", 0, "TN01", "Thư viện", "1, 2, 3, 5, 6, 7, 10"],
+    ["", "1 - 13", "MI1003", "Tự học / Sinh hoạt", 0, "TN01", "Thư viện", "11, 12, 13, 16"],
+    [5, "2 - 3", "MT1003", "Giải tích 1", 4, "L01", "H6-301", "1, 2, 3, 5, 6, 7, 11"],
+    ["", "1 - 13", "MI1003", "Tự học / Sinh hoạt", 0, "TN01", "Thư viện", "11, 12, 13, 17"],
+    [6, "7 - 9", "PH1013", "Vật lý - nhiệt, lượng tử", 3, "L02", "B4-201", "1, 2, 3, 5, 6, 7, 12"],
+    ["", "1 - 13", "MI1003", "Tự học / Sinh hoạt", 0, "TN01", "Thư viện", "11, 12, 13, 17"],
+    [7, "1 - 13", "MI1003", "Tự học / Sinh hoạt", 0, "TN01", "Thư viện", "11, 12, 13, 17"],
 ]
 
 
@@ -101,10 +86,17 @@ def _match_header_key(raw_cell: object) -> str | None:
     ):
         return "time"
     if (
+        h in {"ma mon", "ma mh", "ma mon hoc", "course code", "code"}
+        or h.startswith(("ma mon", "ma mh"))
+    ):
+        return "course_code"
+    if (
         h in {"mon hoc", "mon", "ten mon", "ten mon hoc", "subject", "subject name"}
         or "mon hoc" in h
     ):
         return "subject"
+    if h in {"so tin chi", "tin chi", "tc", "credits", "credit"} or "tin chi" in h:
+        return "credits"
     if h in {"nhom", "nhom lop", "group", "group section"} or h.startswith("nhom "):
         return "group"
     if h in {"phong", "phong hoc", "room"} or h.startswith("phong "):
@@ -210,6 +202,42 @@ def _parse_period_fallback(period_text: str) -> tuple[str, str] | None:
     return f"{5 + start_p:02d}:00", f"{5 + end_p:02d}:50"
 
 
+def _parse_period_cell_raw(
+    raw_cell: object,
+) -> tuple[tuple[str, str] | None, str, str | None]:
+    """Parse raw Excel period cell, recovering ranges coerced into dates."""
+    if isinstance(raw_cell, (datetime.datetime, datetime.date)):
+        start_p = max(1, min(16, raw_cell.month))
+        end_p = max(1, min(16, raw_cell.day))
+        if start_p > end_p:
+            start_p, end_p = end_p, start_p
+        normalized = f"{start_p} - {end_p}"
+        times = (f"{5 + start_p:02d}:00", f"{5 + end_p:02d}:50")
+        note = (
+            f"auto-converted Excel date cell ({raw_cell.strftime('%Y-%m-%d')}) "
+            f"to periods '{normalized}'"
+        )
+        return times, normalized, note
+    period_text = _cell_to_str(raw_cell)
+    times = _parse_period_fallback(period_text) if period_text else None
+    return times, period_text, None
+
+
+def _parse_credits_cell(raw_credits: str) -> tuple[float, str | None]:
+    """Parse optional credits string into a float in [0, 30], returning a warning on error."""
+    cleaned = raw_credits.strip()
+    if not cleaned:
+        return 0.0, None
+    normalized = cleaned.replace(",", ".")
+    try:
+        val = float(normalized)
+    except ValueError:
+        return 0.0, f"invalid credits '{raw_credits}', defaulting to 0.0"
+    if not math.isfinite(val) or not (0.0 <= val <= 30.0):
+        return 0.0, f"out-of-range credits '{raw_credits}', defaulting to 0.0"
+    return val, None
+
+
 def _parse_subject_cell(raw_subject: str) -> tuple[str, str]:
     parts = _SUBJECT_SPLIT_RE.split(raw_subject.strip(), maxsplit=1)
     if len(parts) == 2:
@@ -312,9 +340,15 @@ def parse_demo_excel(raw_bytes: bytes, semester: str) -> dict[str, Any]:
 
     for offset, row in enumerate(all_rows[header_idx + 1 :], start=header_idx + 2):
         weekday_raw = _get(row, "weekday")
-        period_raw = _get(row, "period")
+        period_idx = col_map.get("period")
+        raw_period_cell = (
+            row[period_idx] if period_idx is not None and period_idx < len(row) else None
+        )
+        period_times, period_raw, period_note = _parse_period_cell_raw(raw_period_cell)
         time_raw = _get(row, "time")
+        course_code_raw = _get(row, "course_code")
         subject_raw = _get(row, "subject")
+        credits_raw = _get(row, "credits")
         group_raw = _get(row, "group")
         room_raw = _get(row, "room")
         weeks_idx = col_map.get("weeks")
@@ -324,7 +358,17 @@ def parse_demo_excel(raw_bytes: bytes, semester: str) -> dict[str, Any]:
         weeks_raw = _cell_to_str(raw_weeks_cell)
 
         if not any(
-            [weekday_raw, period_raw, time_raw, subject_raw, group_raw, room_raw, weeks_raw]
+            [
+                weekday_raw,
+                period_raw,
+                time_raw,
+                course_code_raw,
+                subject_raw,
+                credits_raw,
+                group_raw,
+                room_raw,
+                weeks_raw,
+            ]
         ):
             continue
 
@@ -356,7 +400,10 @@ def parse_demo_excel(raw_bytes: bytes, semester: str) -> dict[str, Any]:
                 warnings.append(
                     f"Row {offset}: invalid time range '{time_raw}', falling back to period '{period_raw}'."
                 )
-            times = _parse_period_fallback(period_raw) if period_raw else None
+            times = period_times
+
+        if period_note:
+            warnings.append(f"Row {offset}: {period_note}.")
 
         if times is None:
             warnings.append(
@@ -365,10 +412,28 @@ def parse_demo_excel(raw_bytes: bytes, semester: str) -> dict[str, Any]:
             continue
 
         start_time, end_time = times
-        course_code, subject_name = _parse_subject_cell(subject_raw)
+        if "course_code" in col_map:
+            if course_code_raw:
+                course_code = course_code_raw.strip()
+                subject_name = subject_raw.strip()
+            else:
+                prefix_match = _COURSE_PREFIX_RE.match(subject_raw.strip())
+                if prefix_match:
+                    course_code = prefix_match.group(1).strip()
+                    subject_name = prefix_match.group(2).strip()
+                else:
+                    course_code = ""
+                    subject_name = subject_raw.strip()
+        else:
+            course_code, subject_name = _parse_subject_cell(subject_raw)
+
         if not subject_name:
             warnings.append(f"Row {offset}: empty subject name after parsing; skipped.")
             continue
+
+        credits, credits_note = _parse_credits_cell(credits_raw)
+        if credits_note:
+            warnings.append(f"Row {offset}: {credits_note}.")
 
         specific_weeks, invalid_week_tokens, weeks_note = _parse_weeks_cell_raw(
             raw_weeks_cell
@@ -394,7 +459,7 @@ def parse_demo_excel(raw_bytes: bytes, semester: str) -> dict[str, Any]:
                     "campus": "",
                     "group_section": group_raw,
                     "instructor": "",
-                    "credits": 0.0,
+                    "credits": credits,
                     "iso_weekday": iso_weekday,
                     "period_range": period_raw,
                     "start_time": start_time,
@@ -423,8 +488,28 @@ def build_demo_template_xlsx() -> bytes:
     ws = wb.active
     ws.title = "Class_Schedule"
     ws.append(DEMO_TEMPLATE_HEADERS)
+
+    header_font = Font(bold=True, color="FFFFFF")
+    header_fill = PatternFill(fill_type="solid", fgColor="1E3A8A")
+    header_align = Alignment(horizontal="center", vertical="center")
+    for col_idx in range(1, len(DEMO_TEMPLATE_HEADERS) + 1):
+        cell = ws.cell(row=1, column=col_idx)
+        cell.font = header_font
+        cell.fill = header_fill
+        cell.alignment = header_align
+
     for row in DEMO_TEMPLATE_EXAMPLE_ROWS:
         ws.append(row)
+
+    column_widths = [8, 12, 12, 28, 12, 10, 14, 26]
+    for col_idx, width in enumerate(column_widths, start=1):
+        ws.column_dimensions[get_column_letter(col_idx)].width = width
+
+    # Pre-format columns B (Tiết) and H (Tuần học) as Text so Excel never
+    # coerces strings like "2 - 3" or "9, 10, 11" into date values.
+    for row_idx in range(2, 101):
+        ws.cell(row=row_idx, column=2).number_format = "@"
+        ws.cell(row=row_idx, column=8).number_format = "@"
 
     output = io.BytesIO()
     wb.save(output)

@@ -2,7 +2,7 @@
   "use strict";
 
   const HOUR_START = 6;
-  const HOUR_END = 21;
+  const HOUR_END = 22;
   const HOUR_HEIGHT = 52;
 
   function t(key, vars) {
@@ -293,12 +293,19 @@
         ? entry.specific_weeks.join(", ")
         : "—";
     const color = sanitizeHexColor(entry.color_hex);
+    const creditsStr =
+      entry.credits !== undefined &&
+      entry.credits !== null &&
+      Number.isFinite(Number(entry.credits))
+        ? String(Number(entry.credits))
+        : "—";
 
     popoverEl.style.borderLeft = `5px solid ${color}`;
     popoverTitleEl.textContent =
       entry.subject_name || entry.course_code || t("demo.popoverFallbackTitle");
     popoverBodyEl.innerHTML = `
       <div class="popover-row"><strong>${escapeHtml(t("demo.popoverCode"))}</strong><span>${escapeHtml(entry.course_code || "—")}${entry.group_section ? ` · ${escapeHtml(t("demo.popoverGroupPrefix"))} ${escapeHtml(entry.group_section)}` : ""}</span></div>
+      <div class="popover-row"><strong>${escapeHtml(t("demo.popoverCredits"))}</strong><span>${escapeHtml(creditsStr)}</span></div>
       <div class="popover-row"><strong>${escapeHtml(t("demo.popoverTime"))}</strong><span>${escapeHtml(weekday)}, ${escapeHtml(timeStr)} (${escapeHtml(periodStr)})</span></div>
       <div class="popover-row"><strong>${escapeHtml(t("demo.popoverRoom"))}</strong><span>${escapeHtml(entry.room || "—")}</span></div>
       <div class="popover-row"><strong>${escapeHtml(t("demo.popoverSemester"))}</strong><span>${escapeHtml(entry.semester || "—")}</span></div>
@@ -504,7 +511,7 @@
     if (!filteredEntries.length) {
       parsedTbodyEl.innerHTML = `
         <tr>
-          <td colspan="8" class="muted">${escapeHtml(t("demo.emptyWeek"))}</td>
+          <td colspan="9" class="muted">${escapeHtml(t("demo.emptyWeek"))}</td>
         </tr>
       `;
       parsedCountEl.textContent = t("demo.rowsCount", { count: 0 });
@@ -525,6 +532,12 @@
         const timeStr = `${entry.start_time || ""} – ${entry.end_time || ""}`;
         const weeksStr = formatWeeksCompact(entry.specific_weeks);
         const color = sanitizeHexColor(entry.color_hex);
+        const creditsStr =
+          entry.credits !== undefined &&
+          entry.credits !== null &&
+          Number.isFinite(Number(entry.credits))
+            ? String(Number(entry.credits))
+            : "—";
         return `
           <tr>
             <td><span class="badge">${escapeHtml(dayLabel)}</span></td>
@@ -535,6 +548,7 @@
               ${escapeHtml(entry.course_code || "—")}
             </td>
             <td class="cell-strong">${escapeHtml(entry.subject_name || "—")}</td>
+            <td class="cell-mono">${escapeHtml(creditsStr)}</td>
             <td>${escapeHtml(entry.group_section || "—")}</td>
             <td>${escapeHtml(entry.room || "—")}</td>
             <td class="cell-mono">${escapeHtml(weeksStr)}</td>

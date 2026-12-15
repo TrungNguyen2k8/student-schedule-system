@@ -112,6 +112,27 @@ function matchHeaderKey(rawCell: unknown): string | null {
     return "time";
   }
   if (
+    h === "ma mon" ||
+    h === "ma mh" ||
+    h === "ma mon hoc" ||
+    h === "course code" ||
+    h === "code" ||
+    h.startsWith("ma mon") ||
+    h.startsWith("ma mh")
+  ) {
+    return "course_code";
+  }
+  if (
+    h === "so tin chi" ||
+    h === "tin chi" ||
+    h === "tc" ||
+    h === "credits" ||
+    h === "credit" ||
+    h.includes("tin chi")
+  ) {
+    return "credits";
+  }
+  if (
     h === "mon hoc" ||
     h === "mon" ||
     h === "ten mon" ||
@@ -299,6 +320,76 @@ function parsePeriodFallback(periodText: string): [string, string] | null {
   ];
 }
 
+function recoverPeriodFromYmd(
+  year: number,
+  month: number,
+  day: number
+): { periodRange: string; times: [string, string]; note: string } {
+  let startP = Math.max(1, Math.min(16, month));
+  let endP = Math.max(1, Math.min(16, day));
+  if (startP > endP) {
+    [startP, endP] = [endP, startP];
+  }
+  const periodRange = `${startP} - ${endP}`;
+  const times: [string, string] = [
+    `${String(5 + startP).padStart(2, "0")}:00`,
+    `${String(5 + endP).padStart(2, "0")}:50`,
+  ];
+  const dateLabel = `${String(year).padStart(4, "0")}-${String(month).padStart(
+    2,
+    "0"
+  )}-${String(day).padStart(2, "0")}`;
+  const note = `auto-converted Excel date cell (${dateLabel}) to period '${periodRange}'`;
+  return { periodRange, times, note };
+}
+
+function parsePeriodCellRaw(
+  rawCell: unknown,
+  periodRaw: string
+): { periodRange: string; times: [string, string] | null; note: string | null } {
+  if (rawCell instanceof Date && !Number.isNaN(rawCell.getTime())) {
+    const year = rawCell.getFullYear();
+    if (year >= 1990) {
+      return recoverPeriodFromYmd(
+        year,
+        rawCell.getMonth() + 1,
+        rawCell.getDate()
+      );
+    }
+  }
+  if (isExcelDateCell(rawCell)) {
+    const match = ISO_DATE_RE.exec(rawCell.__excelDate.trim());
+    if (match) {
+      const year = parseInt(match[1], 10);
+      if (year >= 1990) {
+        return recoverPeriodFromYmd(
+          year,
+          parseInt(match[2], 10),
+          parseInt(match[3], 10)
+        );
+      }
+    }
+  }
+  if (typeof rawCell === "string") {
+    const match = ISO_DATE_RE.exec(rawCell.trim());
+    if (match) {
+      const year = parseInt(match[1], 10);
+      if (year >= 1990) {
+        return recoverPeriodFromYmd(
+          year,
+          parseInt(match[2], 10),
+          parseInt(match[3], 10)
+        );
+      }
+    }
+  }
+  return {
+    periodRange: periodRaw,
+    times: periodRaw ? parsePeriodFallback(periodRaw) : null,
+    note: null,
+  };
+}
+
 function parseSubjectCell(rawSubject: string): [string, string] {
   const trimmed = rawSubject.trim();
   const match = SUBJECT_SPLIT_RE.exec(trimmed);
@@ -454,9 +545,14 @@ export function parseDemoRows(rows: unknown[][], semester: string): DemoParseRes
     const excelRowNum = i + 1;
 
     const weekdayRaw = getCell(row, "weekday");
-    const periodRaw = getCell(row, "period");
+    const periodIdx = colMap["period"];
+    const rawPeriodCell =
+      periodIdx !== undefined && periodIdx < row.length ? row[periodIdx] : null;
+    const periodRaw = cellToStr(rawPeriodCell);
     const timeRaw = getCell(row, "time");
+    const courseCodeRaw = getCell(row, "course_code");
     const subjectRaw = getCell(row, "subject");
+    const creditsRaw = getCell(row, "credits");
     const groupRaw = getCell(row, "group");
     const roomRaw = getCell(row, "room");
     const weeksIdx = colMap["weeks"];
@@ -468,7 +564,9 @@ export function parseDemoRows(rows: unknown[][], semester: string): DemoParseRes
       !weekdayRaw &&
       !periodRaw &&
       !timeRaw &&
+      !courseCodeRaw &&
       !subjectRaw &&
+      !creditsRaw &&
       !groupRaw &&
       !roomRaw &&
       !weeksRaw
@@ -503,14 +601,20 @@ export function parseDemoRows(rows: unknown[][], semester: string): DemoParseRes
       weekdays = [...lastWeekdays];
     }
 
+    const { periodRange, times: periodTimes, note: periodNote } =
+      parsePeriodCellRaw(rawPeriodCell, periodRaw);
+    if (periodNote) {
+      warnings.push(`Row ${excelRowNum}: ${periodNote}.`);
+    }
+
     let times = timeRaw ? parseTimeRange(timeRaw) : null;
     if (times === null) {
       if (timeRaw) {
         warnings.push(
-          `Row ${excelRowNum}: invalid time range '${timeRaw}', falling back to period '${periodRaw}'.`
+          `Row ${excelRowNum}: invalid time range '${timeRaw}', falling back to period '${periodRange}'.`
         );
       }
-      times = periodRaw ? parsePeriodFallback(periodRaw) : null;
+      times = periodTimes;
     }
 
     if (times === null) {
@@ -521,10 +625,46 @@ export function parseDemoRows(rows: unknown[][], semester: string): DemoParseRes
     }
 
     const [startTime, endTime] = times;
-    const [courseCode, subjectName] = parseSubjectCell(subjectRaw);
+    let courseCode = "";
+    let subjectName = "";
+    if ("course_code" in colMap) {
+      if (courseCodeRaw) {
+        courseCode = courseCodeRaw.trim();
+        subjectName = subjectRaw.trim();
+      } else {
+        const splitMatch = /^([A-Za-z]{2,6}\d{3,5})\s*[-–—]\s+(.+)$/.exec(
+          subjectRaw.trim()
+        );
+        if (splitMatch) {
+          courseCode = splitMatch[1].trim();
+          subjectName = splitMatch[2].trim();
+        } else {
+          courseCode = "";
+          subjectName = subjectRaw.trim();
+        }
+      }
+    } else {
+      [courseCode, subjectName] = parseSubjectCell(subjectRaw);
+    }
     if (!subjectName) {
       warnings.push(`Row ${excelRowNum}: empty subject name after parsing; skipped.`);
       continue;
+    }
+
+    let credits = 0.0;
+    if (creditsRaw) {
+      const parsedCredits = Number(creditsRaw.replace(/,/g, "."));
+      if (
+        Number.isFinite(parsedCredits) &&
+        parsedCredits >= 0 &&
+        parsedCredits <= 30
+      ) {
+        credits = parsedCredits;
+      } else {
+        warnings.push(
+          `Row ${excelRowNum}: invalid credits '${creditsRaw}'; defaulting to 0.`
+        );
+      }
     }
 
     const { weeks: specificWeeks, invalidTokens: invalidWeekTokens, note: weeksNote } =
@@ -555,9 +695,9 @@ export function parseDemoRows(rows: unknown[][], semester: string): DemoParseRes
         campus: "",
         group_section: groupRaw,
         instructor: "",
-        credits: 0.0,
+        credits,
         iso_weekday: isoWeekday,
-        period_range: periodRaw,
+        period_range: periodRange,
         start_time: startTime,
         end_time: endTime,
         specific_weeks: specificWeeks,

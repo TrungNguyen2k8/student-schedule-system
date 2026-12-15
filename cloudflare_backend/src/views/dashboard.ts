@@ -520,6 +520,7 @@ export function renderDashboardPage(data: DashboardViewData): string {
                 <th data-i18n="demo.colTime">Khung giờ</th>
                 <th data-i18n="demo.colCode">Mã MH</th>
                 <th data-i18n="demo.colSubject">Môn học</th>
+                <th data-i18n="demo.colCredits">TC</th>
                 <th data-i18n="demo.colGroup">Nhóm</th>
                 <th data-i18n="demo.colRoom">Phòng</th>
                 <th data-i18n="demo.colWeeks">Tuần học</th>

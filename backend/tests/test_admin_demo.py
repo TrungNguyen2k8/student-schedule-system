@@ -1,3 +1,4 @@
+import datetime
 import io
 import json
 import uuid
@@ -6,17 +7,32 @@ from openpyxl import Workbook, load_workbook
 
 from app.config import settings
 from app.models import DemoSchedule, Schedule, User
-from app.scraper.demo_excel_parser import DEMO_TEMPLATE_HEADERS, parse_demo_excel
+from app.scraper.demo_excel_parser import (
+    DEMO_TEMPLATE_HEADERS,
+    build_demo_template_xlsx,
+    parse_demo_excel,
+)
 from app.scraper.parser import EXAM_COLOR_HEX, SUBJECT_COLOR_PALETTE
+
+_LEGACY_DEMO_HEADERS = [
+    "Thứ",
+    "Buổi",
+    "Tiết",
+    "Khung giờ",
+    "Môn học",
+    "Nhóm",
+    "Phòng",
+    "Tuần học",
+]
 
 
 def _build_sample_demo_xlsx_bytes() -> bytes:
-    """Build an in-memory .xlsx matching the 10-row sample + Class_Schedule title row."""
+    """Build an in-memory .xlsx matching the legacy 10-row sample + Class_Schedule title row."""
     wb = Workbook()
     ws = wb.active
     ws.title = "Class_Schedule"
     ws.append(["Class_Schedule"])
-    ws.append(DEMO_TEMPLATE_HEADERS)
+    ws.append(_LEGACY_DEMO_HEADERS)
 
     rows = [
         # 1. Monday
@@ -539,3 +555,213 @@ def test_admin_demo_end_to_end_flow_and_student_isolation(client, db_session):
         .demo_enabled
         is False
     )
+
+
+def test_build_demo_template_xlsx_formatting_and_roundtrip():
+    template_bytes = build_demo_template_xlsx()
+    wb = load_workbook(io.BytesIO(template_bytes))
+    try:
+        ws = wb.active
+        assert ws.title == "Class_Schedule"
+
+        headers = [ws.cell(row=1, column=c).value for c in range(1, 9)]
+        assert headers == [
+            "Thứ",
+            "Tiết",
+            "Mã môn",
+            "Môn học",
+            "Số tín chỉ",
+            "Nhóm",
+            "Phòng",
+            "Tuần học",
+        ]
+        assert headers == DEMO_TEMPLATE_HEADERS
+
+        # Header styling on A1:H1
+        for col_idx in range(1, 9):
+            cell = ws.cell(row=1, column=col_idx)
+            assert cell.font.bold is True
+            assert (cell.font.color.rgb or "").endswith("FFFFFF")
+            assert cell.fill.fill_type == "solid"
+            assert (cell.fill.fgColor.rgb or "").endswith("1E3A8A")
+            assert cell.alignment.horizontal == "center"
+            assert cell.alignment.vertical == "center"
+
+        # Exact column widths
+        expected_widths = {
+            "A": 8,
+            "B": 12,
+            "C": 12,
+            "D": 28,
+            "E": 12,
+            "F": 10,
+            "G": 14,
+            "H": 26,
+        }
+        for col_letter, expected_width in expected_widths.items():
+            assert ws.column_dimensions[col_letter].width == expected_width
+
+        # Text '@' format pre-applied on columns B and H for rows 2..100
+        for r in range(2, 101):
+            assert ws.cell(row=r, column=2).number_format == "@"
+            assert ws.cell(row=r, column=8).number_format == "@"
+    finally:
+        wb.close()
+
+    # Round-trip through parse_demo_excel cleanly into 11 entries
+    parsed = parse_demo_excel(template_bytes, "20262")
+    assert parsed["semester"] == "20262"
+    assert parsed["raw_row_count"] == 11
+    assert parsed["warnings"] == []
+
+    entries = parsed["entries"]
+    assert len(entries) == 11
+
+    # Row 1: Thứ 2, Tiết 2 - 3 -> 07:00 - 08:50, MT1003, 4.0 credits
+    assert entries[0]["iso_weekday"] == 1
+    assert entries[0]["course_code"] == "MT1003"
+    assert entries[0]["subject_name"] == "Giải tích 1"
+    assert entries[0]["credits"] == 4.0
+    assert entries[0]["period_range"] == "2 - 3"
+    assert entries[0]["start_time"] == "07:00"
+    assert entries[0]["end_time"] == "08:50"
+    assert entries[0]["specific_weeks"] == [1, 2, 3, 5, 6, 7, 8]
+
+    # Row 2: forward-filled Thứ 2, Tiết 1 - 13 -> 06:00 - 18:50, MI1003, 0.0 credits
+    assert entries[1]["iso_weekday"] == 1
+    assert entries[1]["course_code"] == "MI1003"
+    assert entries[1]["subject_name"] == "Tự học / Sinh hoạt"
+    assert entries[1]["credits"] == 0.0
+    assert entries[1]["start_time"] == "06:00"
+    assert entries[1]["end_time"] == "18:50"
+    assert entries[1]["specific_weeks"] == [11, 12, 13, 14]
+
+    # Row 3: Thứ 3, Tiết 7 - 9 -> 12:00 - 14:50, PH1013, subject hyphen intact, 3.0 credits
+    assert entries[2]["iso_weekday"] == 2
+    assert entries[2]["course_code"] == "PH1013"
+    assert entries[2]["subject_name"] == "Vật lý - nhiệt, lượng tử"
+    assert entries[2]["credits"] == 3.0
+    assert entries[2]["start_time"] == "12:00"
+    assert entries[2]["end_time"] == "14:50"
+
+    # Row 5: Thứ 4, Tiết 13 - 14 -> 18:00 - 19:50
+    assert entries[4]["iso_weekday"] == 3
+    assert entries[4]["start_time"] == "18:00"
+    assert entries[4]["end_time"] == "19:50"
+
+    # Row 9: Thứ 6, PH1013 intact
+    assert entries[8]["iso_weekday"] == 5
+    assert entries[8]["course_code"] == "PH1013"
+    assert entries[8]["subject_name"] == "Vật lý - nhiệt, lượng tử"
+    assert entries[8]["credits"] == 3.0
+
+    # Row 11: Thứ 7 (Saturday -> iso_weekday=6), Tiết 1 - 13 -> 06:00 - 18:50
+    assert entries[10]["iso_weekday"] == 6
+    assert entries[10]["course_code"] == "MI1003"
+    assert entries[10]["start_time"] == "06:00"
+    assert entries[10]["end_time"] == "18:50"
+
+
+def test_parse_demo_excel_recovers_date_coerced_period_and_edge_cases():
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Class_Schedule"
+    ws.append(
+        [
+            "Thứ",
+            "Tiết",
+            "Mã môn học",
+            "Môn học",
+            "Số tín chỉ",
+            "Nhóm",
+            "Phòng",
+            "Tuần học",
+        ]
+    )
+    ws.append(
+        [
+            2,
+            datetime.datetime(2026, 2, 3, 0, 0),
+            "MT1003",
+            "Giải tích 1",
+            "3,5",
+            "L01",
+            "H6-301",
+            "1, 2",
+        ]
+    )
+    ws.append(
+        [
+            3,
+            datetime.date(2026, 1, 13),
+            "",
+            "PH1013 - Vật lý - nhiệt, lượng tử",
+            "bad",
+            "L02",
+            "B4-201",
+            "3, 4",
+        ]
+    )
+    ws.append(
+        [
+            4,
+            datetime.date(2026, 10, 5),
+            "",
+            "Tự học - buổi tối",
+            "99",
+            "TN01",
+            "Thư viện",
+            "5",
+        ]
+    )
+    ws.append(
+        [
+            5,
+            datetime.date(2026, 12, 25),
+            "EE1001",
+            "Mạch điện",
+            "2",
+            "L03",
+            "B1-102",
+            "6",
+        ]
+    )
+
+    stream = io.BytesIO()
+    wb.save(stream)
+    wb.close()
+
+    parsed = parse_demo_excel(stream.getvalue(), "20262")
+    entries = parsed["entries"]
+    assert len(entries) == 4
+    assert len(parsed["warnings"]) >= 6
+
+    # Row 1: datetime(2026, 2, 3) -> 2 - 3 (07:00 - 08:50), credits "3,5" -> 3.5
+    assert entries[0]["course_code"] == "MT1003"
+    assert entries[0]["subject_name"] == "Giải tích 1"
+    assert entries[0]["period_range"] == "2 - 3"
+    assert entries[0]["start_time"] == "07:00"
+    assert entries[0]["end_time"] == "08:50"
+    assert entries[0]["credits"] == 3.5
+
+    # Row 2: date(2026, 1, 13) -> 1 - 13 (06:00 - 18:50), blank Mã môn splits PH1013 prefix cleanly
+    assert entries[1]["course_code"] == "PH1013"
+    assert entries[1]["subject_name"] == "Vật lý - nhiệt, lượng tử"
+    assert entries[1]["period_range"] == "1 - 13"
+    assert entries[1]["start_time"] == "06:00"
+    assert entries[1]["end_time"] == "18:50"
+    assert entries[1]["credits"] == 0.0
+
+    # Row 3: date(2026, 10, 5) -> swapped to 5 - 10 (10:00 - 15:50), no code prefix not split
+    assert entries[2]["course_code"] == ""
+    assert entries[2]["subject_name"] == "Tự học - buổi tối"
+    assert entries[2]["period_range"] == "5 - 10"
+    assert entries[2]["start_time"] == "10:00"
+    assert entries[2]["end_time"] == "15:50"
+    assert entries[2]["credits"] == 0.0
+
+    # Row 4: date(2026, 12, 25) -> clamped to 12 - 16 (17:00 - 21:50)
+    assert entries[3]["period_range"] == "12 - 16"
+    assert entries[3]["start_time"] == "17:00"
+    assert entries[3]["end_time"] == "21:50"
+    assert entries[3]["credits"] == 2.0

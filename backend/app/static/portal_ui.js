@@ -102,6 +102,7 @@
       "schedule.colTime": "Khung giờ",
       "schedule.colCode": "Mã MH",
       "schedule.colSubject": "Môn học",
+      "demo.colCredits": "TC",
       "schedule.colGroup": "Nhóm",
       "schedule.colRoom": "Phòng",
       "schedule.colWeeks": "Tuần học",
@@ -156,6 +157,7 @@
 
       "popover.defaultTitle": "Chi tiết môn học",
       "popover.code": "Mã MH:",
+      "demo.popoverCredits": "Số tín chỉ:",
       "popover.groupPrefix": "Nhóm",
       "popover.time": "Thời gian:",
       "popover.periodPrefix": "Tiết",
@@ -286,6 +288,7 @@
       "schedule.colTime": "Time",
       "schedule.colCode": "Course Code",
       "schedule.colSubject": "Subject",
+      "demo.colCredits": "Credits",
       "schedule.colGroup": "Group",
       "schedule.colRoom": "Room",
       "schedule.colWeeks": "Weeks",
@@ -340,6 +343,7 @@
 
       "popover.defaultTitle": "Course Details",
       "popover.code": "Code:",
+      "demo.popoverCredits": "Credits:",
       "popover.groupPrefix": "Group",
       "popover.time": "Time:",
       "popover.periodPrefix": "Periods",
