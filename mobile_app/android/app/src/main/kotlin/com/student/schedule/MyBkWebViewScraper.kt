@@ -9,11 +9,13 @@ import android.webkit.CookieManager
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.ByteArrayInputStream
 import java.util.concurrent.atomic.AtomicBoolean
 
 class MyBkWebViewScraper(private val context: Context) {
@@ -205,6 +207,8 @@ class MyBkWebViewScraper(private val context: Context) {
         settings.cacheMode = WebSettings.LOAD_NO_CACHE
         settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
         settings.javaScriptCanOpenWindowsAutomatically = false
+        settings.loadsImagesAutomatically = false
+        settings.blockNetworkImage = true
 
         val cookieManager = CookieManager.getInstance()
         cookieManager.setAcceptCookie(true)
@@ -212,6 +216,49 @@ class MyBkWebViewScraper(private val context: Context) {
 
         wv.webChromeClient = WebChromeClient()
         wv.webViewClient = object : WebViewClient() {
+            override fun shouldInterceptRequest(
+                view: WebView?,
+                request: WebResourceRequest?
+            ): WebResourceResponse? {
+                if (request != null && !request.isForMainFrame) {
+                    val uri = request.url
+                    val host = (uri.host ?: "").lowercase()
+                    val path = (uri.path ?: "").lowercase()
+                    val isTrackerHost = host.contains("google-analytics.com") ||
+                        host.contains("googletagmanager.com") ||
+                        host.contains("facebook.com") ||
+                        host.contains("connect.facebook.net") ||
+                        host.contains("tiktok.com") ||
+                        host.contains("doubleclick.net") ||
+                        host.contains("fonts.googleapis.com") ||
+                        host.contains("fonts.gstatic.com")
+                    val isHeavyStaticAsset = path.endsWith(".png") ||
+                        path.endsWith(".jpg") ||
+                        path.endsWith(".jpeg") ||
+                        path.endsWith(".gif") ||
+                        path.endsWith(".webp") ||
+                        path.endsWith(".ico") ||
+                        path.endsWith(".svg") ||
+                        path.endsWith(".woff") ||
+                        path.endsWith(".woff2") ||
+                        path.endsWith(".ttf") ||
+                        path.endsWith(".eot") ||
+                        path.endsWith(".mp4") ||
+                        path.endsWith(".mp3")
+                    if (isTrackerHost || isHeavyStaticAsset) {
+                        return WebResourceResponse(
+                            "text/plain",
+                            "utf-8",
+                            204,
+                            "No Content",
+                            emptyMap(),
+                            ByteArrayInputStream(ByteArray(0))
+                        )
+                    }
+                }
+                return super.shouldInterceptRequest(view, request)
+            }
+
             override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
                 pageLoadSettled = false
             }

@@ -95,7 +95,30 @@ object ExamGuardScheduler {
 
         val now = System.currentTimeMillis()
         val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        scheduleExamGuardAlarmsOnly(context, alarmManager, record, now)
+    }
 
+    fun replaceAllExamGuards(context: Context, records: List<ExamGuardRecord>) {
+        ensureNotificationChannels(context)
+        val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        val existing = ExamGuardStore.getAll(context)
+        existing.forEach { cancelExamGuardIntentsOnly(context, alarmManager, nm, it.guardId) }
+        ExamGuardStore.replaceAll(context, records)
+        val now = System.currentTimeMillis()
+        records.forEach { record ->
+            if (!record.dismissed) {
+                scheduleExamGuardAlarmsOnly(context, alarmManager, record, now)
+            }
+        }
+    }
+
+    private fun scheduleExamGuardAlarmsOnly(
+        context: Context,
+        alarmManager: AlarmManager,
+        record: ExamGuardRecord,
+        now: Long
+    ) {
         if (record.warnAtMillis > now) {
             val warnIntent = Intent(context, ExamWarningReceiver::class.java).apply {
                 putExtrasFromRecord(this, record)
@@ -123,9 +146,12 @@ object ExamGuardScheduler {
         }
     }
 
-    fun cancelExamGuard(context: Context, guardId: Int) {
-        val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
-
+    private fun cancelExamGuardIntentsOnly(
+        context: Context,
+        alarmManager: AlarmManager,
+        nm: NotificationManager,
+        guardId: Int
+    ) {
         val warnIntent = Intent(context, ExamWarningReceiver::class.java)
         val warnPending = PendingIntent.getBroadcast(
             context,
@@ -138,11 +164,26 @@ object ExamGuardScheduler {
             warnPending.cancel()
         }
 
-        cancelEnforceAlarm(context, guardId)
+        val enforceIntent = Intent(context, ExamEnforceReceiver::class.java)
+        val enforcePending = PendingIntent.getBroadcast(
+            context,
+            enforceRequestCode(guardId),
+            enforceIntent,
+            PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE
+        )
+        if (enforcePending != null) {
+            alarmManager.cancel(enforcePending)
+            enforcePending.cancel()
+        }
 
-        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         nm.cancel(warnNotificationId(guardId))
         nm.cancel(enforceNotificationId(guardId))
+    }
+
+    fun cancelExamGuard(context: Context, guardId: Int) {
+        val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        cancelExamGuardIntentsOnly(context, alarmManager, nm, guardId)
         ExamGuardStore.remove(context, guardId)
     }
 
@@ -162,8 +203,10 @@ object ExamGuardScheduler {
     }
 
     fun cancelAllExamGuards(context: Context) {
+        val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         val records = ExamGuardStore.getAll(context)
-        records.forEach { cancelExamGuard(context, it.guardId) }
+        records.forEach { cancelExamGuardIntentsOnly(context, alarmManager, nm, it.guardId) }
         ExamGuardStore.clearAll(context)
     }
 

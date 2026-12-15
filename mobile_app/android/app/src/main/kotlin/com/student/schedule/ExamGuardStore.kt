@@ -112,6 +112,11 @@ object ExamGuardStore {
     }
 
     @Synchronized
+    fun replaceAll(context: Context, records: List<ExamGuardRecord>) {
+        persist(context, records)
+    }
+
+    @Synchronized
     fun getDndState(context: Context): DndRestoreState {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         return DndRestoreState(

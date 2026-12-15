@@ -80,6 +80,7 @@ class ServerConfigService {
 
   String? _cachedUrl;
   DateTime? _cachedAt;
+  Future<String?>? _inFlightFetch;
 
   ServerConfigService({
     http.Client? client,
@@ -88,7 +89,7 @@ class ServerConfigService {
     this.branch = ServerConfigProtocol.defaultBranch,
     this.configPath = ServerConfigProtocol.defaultConfigPath,
     this.timeout = const Duration(seconds: 3),
-    this.cacheTtl = const Duration(seconds: 30),
+    this.cacheTtl = const Duration(minutes: 15),
   }) : _client = client ?? http.Client();
 
   Future<String?> fetchRemoteServerUrl({bool forceRefresh = false}) async {
@@ -99,6 +100,22 @@ class ServerConfigService {
       return _cachedUrl;
     }
 
+    if (!forceRefresh && _inFlightFetch != null) {
+      return _inFlightFetch!;
+    }
+
+    final future = _fetchRemoteServerUrlInternal();
+    _inFlightFetch = future;
+    try {
+      return await future;
+    } finally {
+      if (identical(_inFlightFetch, future)) {
+        _inFlightFetch = null;
+      }
+    }
+  }
+
+  Future<String?> _fetchRemoteServerUrlInternal() async {
     final primaryUri = ServerConfigProtocol.contentsApiUri(
       repoOwner: repoOwner,
       repoName: repoName,
@@ -143,9 +160,8 @@ class ServerConfigService {
     required Map<String, String> headers,
   }) async {
     try {
-      final response = await _client
-          .get(uri, headers: headers)
-          .timeout(timeout);
+      final response =
+          await _client.get(uri, headers: headers).timeout(timeout);
       if (response.statusCode != 200) {
         return null;
       }

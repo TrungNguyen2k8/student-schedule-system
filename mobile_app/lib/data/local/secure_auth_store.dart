@@ -28,8 +28,8 @@ class StoredHcmutCredentials {
 class SecureAuthStore {
   static String get defaultServerUrl =>
       ServerConfigProtocol.compileTimeDefaultUrl.isNotEmpty
-      ? ServerConfigProtocol.compileTimeDefaultUrl
-      : 'https://bkcal-api.bkcal.workers.dev';
+          ? ServerConfigProtocol.compileTimeDefaultUrl
+          : 'https://bkcal-api.bkcal.workers.dev';
 
   static const String _keyEmail = 'auth_email';
   static const String _keyPassword = 'auth_password';
@@ -44,14 +44,33 @@ class SecureAuthStore {
 
   final FlutterSecureStorage _storage;
   final Uuid _uuid;
+  final Map<String, String?> _cache = {};
 
   SecureAuthStore({FlutterSecureStorage? storage, Uuid? uuid})
-    : _storage =
-          storage ??
-          const FlutterSecureStorage(
-            aOptions: AndroidOptions(encryptedSharedPreferences: true),
-          ),
-      _uuid = uuid ?? const Uuid();
+      : _storage = storage ??
+            const FlutterSecureStorage(
+              aOptions: AndroidOptions(encryptedSharedPreferences: true),
+            ),
+        _uuid = uuid ?? const Uuid();
+
+  Future<String?> _read(String key) async {
+    if (_cache.containsKey(key)) {
+      return _cache[key];
+    }
+    final value = await _storage.read(key: key);
+    _cache[key] = value;
+    return value;
+  }
+
+  Future<void> _write(String key, String value) async {
+    await _storage.write(key: key, value: value);
+    _cache[key] = value;
+  }
+
+  Future<void> _delete(String key) async {
+    await _storage.delete(key: key);
+    _cache[key] = null;
+  }
 
   Future<void> saveSessionBundle({
     required String email,
@@ -59,14 +78,15 @@ class SecureAuthStore {
     required String token,
     required UserSession user,
   }) async {
-    await _storage.write(key: _keyEmail, value: email.trim().toLowerCase());
-    if (password != null && password.isNotEmpty) {
-      await _storage.write(key: _keyPassword, value: password);
-    } else {
-      await _storage.delete(key: _keyPassword);
-    }
-    await _storage.write(key: _keyToken, value: token);
-    await saveCachedUser(user);
+    await Future.wait([
+      _write(_keyEmail, email.trim().toLowerCase()),
+      if (password != null && password.isNotEmpty)
+        _write(_keyPassword, password)
+      else
+        _delete(_keyPassword),
+      _write(_keyToken, token),
+      saveCachedUser(user),
+    ]);
   }
 
   Future<void> saveAuthBundle({
@@ -84,12 +104,16 @@ class SecureAuthStore {
   }
 
   Future<void> saveCachedUser(UserSession user) async {
-    await _storage.write(key: _keyCachedUser, value: jsonEncode(user.toJson()));
+    await _write(_keyCachedUser, jsonEncode(user.toJson()));
   }
 
   Future<StoredCredentials?> getCredentials() async {
-    final email = await _storage.read(key: _keyEmail);
-    final password = await _storage.read(key: _keyPassword);
+    final results = await Future.wait<String?>([
+      _read(_keyEmail),
+      _read(_keyPassword),
+    ]);
+    final email = results[0];
+    final password = results[1];
     if (email == null ||
         email.trim().isEmpty ||
         password == null ||
@@ -100,13 +124,13 @@ class SecureAuthStore {
   }
 
   Future<String?> getToken() async {
-    final token = await _storage.read(key: _keyToken);
+    final token = await _read(_keyToken);
     if (token == null || token.isEmpty) return null;
     return token;
   }
 
   Future<UserSession?> getCachedUser() async {
-    final raw = await _storage.read(key: _keyCachedUser);
+    final raw = await _read(_keyCachedUser);
     if (raw == null || raw.isEmpty) return null;
     try {
       final decoded = jsonDecode(raw) as Map<String, dynamic>;
@@ -117,17 +141,17 @@ class SecureAuthStore {
   }
 
   Future<String> getOrCreateDeviceId() async {
-    final existing = await _storage.read(key: _keyDeviceId);
+    final existing = await _read(_keyDeviceId);
     if (existing != null && existing.trim().isNotEmpty) {
       return existing.trim();
     }
     final generated = _uuid.v4();
-    await _storage.write(key: _keyDeviceId, value: generated);
+    await _write(_keyDeviceId, generated);
     return generated;
   }
 
   Future<String> getServerUrl() async {
-    final url = await _storage.read(key: _keyServerUrl);
+    final url = await _read(_keyServerUrl);
     if (url == null || url.trim().isEmpty) {
       return defaultServerUrl;
     }
@@ -135,37 +159,45 @@ class SecureAuthStore {
   }
 
   Future<void> setServerUrl(String url) async {
-    await _storage.write(key: _keyServerUrl, value: _normalizeUrl(url));
-    await _storage.write(key: _keyCustomServerOverride, value: 'true');
+    await Future.wait([
+      _write(_keyServerUrl, _normalizeUrl(url)),
+      _write(_keyCustomServerOverride, 'true'),
+    ]);
   }
 
   Future<bool> hasCustomServerOverride() async {
-    return (await _storage.read(key: _keyCustomServerOverride)) == 'true';
+    return (await _read(_keyCustomServerOverride)) == 'true';
   }
 
   Future<void> saveAutoServerUrl(String url) async {
-    await _storage.write(key: _keyServerUrl, value: _normalizeUrl(url));
-    await _storage.write(key: _keyCustomServerOverride, value: 'false');
+    await Future.wait([
+      _write(_keyServerUrl, _normalizeUrl(url)),
+      _write(_keyCustomServerOverride, 'false'),
+    ]);
   }
 
   Future<void> clearCustomServerOverride() async {
-    await _storage.delete(key: _keyCustomServerOverride);
-    await _storage.delete(key: _keyServerUrl);
+    await Future.wait([
+      _delete(_keyCustomServerOverride),
+      _delete(_keyServerUrl),
+    ]);
   }
 
   Future<bool> hasPromptedPermissions() async {
-    return (await _storage.read(key: _keyPermissionsPrompted)) == 'true';
+    return (await _read(_keyPermissionsPrompted)) == 'true';
   }
 
   Future<void> markPermissionsPrompted() async {
-    await _storage.write(key: _keyPermissionsPrompted, value: 'true');
+    await _write(_keyPermissionsPrompted, 'true');
   }
 
   Future<void> clearCredentialsAndSession() async {
-    await _storage.delete(key: _keyEmail);
-    await _storage.delete(key: _keyPassword);
-    await _storage.delete(key: _keyToken);
-    await _storage.delete(key: _keyCachedUser);
+    await Future.wait([
+      _delete(_keyEmail),
+      _delete(_keyPassword),
+      _delete(_keyToken),
+      _delete(_keyCachedUser),
+    ]);
   }
 
   String _normEmail(String userEmail) => userEmail.trim().toLowerCase();
@@ -181,16 +213,15 @@ class SecureAuthStore {
     final payload = jsonEncode({
       'username': username.trim(),
       'password': password,
-      'semester': (trimmedSem == null || trimmedSem.isEmpty)
-          ? null
-          : trimmedSem,
+      'semester':
+          (trimmedSem == null || trimmedSem.isEmpty) ? null : trimmedSem,
     });
-    await _storage.write(key: '$_prefixHcmutCreds$norm', value: payload);
+    await _write('$_prefixHcmutCreds$norm', payload);
   }
 
   Future<StoredHcmutCredentials?> getHcmutCredentials(String userEmail) async {
     final norm = _normEmail(userEmail);
-    final raw = await _storage.read(key: '$_prefixHcmutCreds$norm');
+    final raw = await _read('$_prefixHcmutCreds$norm');
     if (raw == null || raw.isEmpty) return null;
     try {
       final decoded = jsonDecode(raw) as Map<String, dynamic>;
@@ -210,27 +241,24 @@ class SecureAuthStore {
 
   Future<void> clearHcmutCredentials(String userEmail) async {
     final norm = _normEmail(userEmail);
-    await _storage.delete(key: '$_prefixHcmutCreds$norm');
+    await _delete('$_prefixHcmutCreds$norm');
   }
 
   Future<String?> getMyBkSnapshotHash(String userEmail) async {
     final norm = _normEmail(userEmail);
-    final hash = await _storage.read(key: '$_prefixMyBkSnapshotHash$norm');
+    final hash = await _read('$_prefixMyBkSnapshotHash$norm');
     if (hash == null || hash.trim().isEmpty) return null;
     return hash.trim();
   }
 
   Future<void> saveMyBkSnapshotHash(String userEmail, String hash) async {
     final norm = _normEmail(userEmail);
-    await _storage.write(
-      key: '$_prefixMyBkSnapshotHash$norm',
-      value: hash.trim(),
-    );
+    await _write('$_prefixMyBkSnapshotHash$norm', hash.trim());
   }
 
   Future<void> clearMyBkSnapshotHash(String userEmail) async {
     final norm = _normEmail(userEmail);
-    await _storage.delete(key: '$_prefixMyBkSnapshotHash$norm');
+    await _delete('$_prefixMyBkSnapshotHash$norm');
   }
 
   String _normalizeUrl(String url) {

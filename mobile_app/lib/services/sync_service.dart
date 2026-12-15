@@ -1,7 +1,10 @@
+import 'dart:async';
+
 import 'package:student_schedule_app/data/local/local_db.dart';
 import 'package:student_schedule_app/data/local/secure_auth_store.dart';
 import 'package:student_schedule_app/data/models/schedule_item.dart';
 import 'package:student_schedule_app/data/remote/api_client.dart';
+import 'package:student_schedule_app/services/auth_service.dart';
 import 'package:student_schedule_app/services/server_config_service.dart';
 
 class SyncOutcome {
@@ -28,21 +31,55 @@ class SyncService {
   final SecureAuthStore _authStore;
   final ServerConfigService? _serverConfigService;
 
+  bool _backgroundConfigRefreshScheduled = false;
+
   SyncService({
     required LocalDb localDb,
     required ApiClient apiClient,
     required SecureAuthStore authStore,
     ServerConfigService? serverConfigService,
-  }) : _localDb = localDb,
-       _apiClient = apiClient,
-       _authStore = authStore,
-       _serverConfigService = serverConfigService;
+  })  : _localDb = localDb,
+        _apiClient = apiClient,
+        _authStore = authStore,
+        _serverConfigService = serverConfigService;
+
+  Future<void> _refreshServerUrlInBackground(String currentUrl) async {
+    final service = _serverConfigService;
+    if (service == null) return;
+    try {
+      final remote = await service.fetchRemoteServerUrl();
+      if (remote != null &&
+          remote.isNotEmpty &&
+          remote != currentUrl &&
+          !(await _authStore.hasCustomServerOverride())) {
+        await _authStore.saveAutoServerUrl(remote);
+        _apiClient.setBaseUrl(remote);
+      }
+    } catch (_) {
+      // Best-effort background refresh
+    }
+  }
 
   Future<String> _resolveServerUrl({bool forceRefresh = false}) async {
-    if (await _authStore.hasCustomServerOverride()) {
-      final manual = await _authStore.getServerUrl();
-      _apiClient.setBaseUrl(manual);
-      return manual;
+    final meta = await Future.wait<dynamic>([
+      _authStore.hasCustomServerOverride(),
+      _authStore.getServerUrl(),
+    ]);
+    final hasCustom = meta[0] as bool;
+    final cached = meta[1] as String;
+
+    if (hasCustom) {
+      _apiClient.setBaseUrl(cached);
+      return cached;
+    }
+
+    if (!forceRefresh && AuthService.isStaticProductionUrl(cached)) {
+      _apiClient.setBaseUrl(cached);
+      if (_serverConfigService != null && !_backgroundConfigRefreshScheduled) {
+        _backgroundConfigRefreshScheduled = true;
+        unawaited(_refreshServerUrlInBackground(cached));
+      }
+      return cached;
     }
 
     if (_serverConfigService != null) {
@@ -56,7 +93,6 @@ class SyncService {
       }
     }
 
-    final cached = await _authStore.getServerUrl();
     _apiClient.setBaseUrl(cached);
     return cached;
   }
@@ -66,9 +102,14 @@ class SyncService {
     bool runMybkScrape = true,
     bool preserveLocalMyBk = false,
   }) async {
-    final localVersion = await _localDb.getServerScheduleVersion(userEmail);
-    final beforeUrl = await _resolveServerUrl();
-    final token = await _authStore.getToken();
+    final prep = await Future.wait<dynamic>([
+      _localDb.getServerScheduleVersion(userEmail),
+      _resolveServerUrl(),
+      _authStore.getToken(),
+    ]);
+    final localVersion = prep[0] as int;
+    final beforeUrl = prep[1] as String;
+    final token = prep[2] as String?;
 
     if (token == null || token.isEmpty) {
       final localSchedules = await _localDb.getSchedules(userEmail);
@@ -100,11 +141,11 @@ class SyncService {
       }).toList();
 
       Future<ServerSyncResponse> sendSync() => _apiClient.syncSchedules(
-        token,
-        clientScheduleVersion: localVersion,
-        runMybkScrape: runMybkScrape,
-        dirtyChanges: dirtyChanges,
-      );
+            token,
+            clientScheduleVersion: localVersion,
+            runMybkScrape: runMybkScrape,
+            dirtyChanges: dirtyChanges,
+          );
 
       late final ServerSyncResponse response;
       try {

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import 'package:student_schedule_app/data/models/user_session.dart';
 import 'package:student_schedule_app/l10n/app_localizations.dart';
 import 'package:student_schedule_app/presentation/providers/schedule_provider.dart';
 import 'package:student_schedule_app/presentation/screens/account_profile_screen.dart';
@@ -156,8 +157,14 @@ class _AccountDrawerState extends State<AccountDrawer> {
     final l10n = AppLocalizations.of(context)!;
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
-    final provider = context.watch<ScheduleProvider>();
-    final session = provider.session;
+    final drawerSlice = context.select<
+        ScheduleProvider,
+        ({
+          UserSession? session,
+          CalendarViewMode viewMode
+        })>((p) => (session: p.session, viewMode: p.viewMode));
+    final session = drawerSlice.session;
+    final viewMode = drawerSlice.viewMode;
 
     AppUpdateService? updateService;
     try {
@@ -167,7 +174,7 @@ class _AccountDrawerState extends State<AccountDrawer> {
     }
 
     final updateState = updateService?.state;
-    final currentVersion = updateState?.currentVersion ?? '1.15.0';
+    final currentVersion = updateState?.currentVersion ?? '1.16.0';
     final isCheckingUpdate = updateState?.status == UpdateStatus.checking;
 
     String updateSubtitle = 'v$currentVersion';
@@ -263,9 +270,11 @@ class _AccountDrawerState extends State<AccountDrawer> {
                     tileKey: const Key('drawer_view_day'),
                     icon: Icons.view_day_outlined,
                     title: l10n.viewDay,
-                    selected: provider.viewMode == CalendarViewMode.day,
+                    selected: viewMode == CalendarViewMode.day,
                     onTap: () {
-                      provider.setViewMode(CalendarViewMode.day);
+                      context.read<ScheduleProvider>().setViewMode(
+                            CalendarViewMode.day,
+                          );
                       Navigator.of(context).pop();
                     },
                   ),
@@ -273,9 +282,11 @@ class _AccountDrawerState extends State<AccountDrawer> {
                     tileKey: const Key('drawer_view_week'),
                     icon: Icons.view_week_outlined,
                     title: l10n.viewWeek,
-                    selected: provider.viewMode == CalendarViewMode.week,
+                    selected: viewMode == CalendarViewMode.week,
                     onTap: () {
-                      provider.setViewMode(CalendarViewMode.week);
+                      context.read<ScheduleProvider>().setViewMode(
+                            CalendarViewMode.week,
+                          );
                       Navigator.of(context).pop();
                     },
                   ),
@@ -283,9 +294,11 @@ class _AccountDrawerState extends State<AccountDrawer> {
                     tileKey: const Key('drawer_view_month'),
                     icon: Icons.calendar_view_month_outlined,
                     title: l10n.viewMonth,
-                    selected: provider.viewMode == CalendarViewMode.month,
+                    selected: viewMode == CalendarViewMode.month,
                     onTap: () {
-                      provider.setViewMode(CalendarViewMode.month);
+                      context.read<ScheduleProvider>().setViewMode(
+                            CalendarViewMode.month,
+                          );
                       Navigator.of(context).pop();
                     },
                   ),

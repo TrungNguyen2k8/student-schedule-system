@@ -74,6 +74,32 @@ class _SimpleCookieJar {
   }
 }
 
+class _CachedMyBkSession {
+  final String username;
+  final String password;
+  final String jwt;
+  final DateTime expiresAt;
+  final _SimpleCookieJar jar;
+  String? studentId;
+  String? masv;
+  String? fullName;
+
+  _CachedMyBkSession({
+    required this.username,
+    required this.password,
+    required this.jwt,
+    required this.expiresAt,
+    required this.jar,
+  });
+}
+
+class _MyBkSessionExpiredException implements Exception {
+  final int statusCode;
+  final String endpoint;
+
+  const _MyBkSessionExpiredException(this.statusCode, this.endpoint);
+}
+
 class MyBkApiClient {
   static const String casLoginUrl =
       'https://sso.hcmut.edu.vn/cas/login?service=https%3A%2F%2Fmybk.hcmut.edu.vn%2Fapp%2Flogin%2Fcas';
@@ -104,17 +130,83 @@ class MyBkApiClient {
   final http.Client _client;
   final bool _ownsClient;
   final Duration timeout;
+  final DateTime Function() _nowProvider;
+  _CachedMyBkSession? _cachedSession;
 
   MyBkApiClient({
     http.Client? client,
     this.timeout = const Duration(seconds: 15),
+    DateTime Function()? nowProvider,
   })  : _client = client ?? http.Client(),
-        _ownsClient = client == null;
+        _ownsClient = client == null,
+        _nowProvider = nowProvider ?? DateTime.now;
 
   void close() {
+    _cachedSession = null;
     if (_ownsClient) {
       _client.close();
     }
+  }
+
+  void clearSessionCache() {
+    _cachedSession = null;
+  }
+
+  static DateTime _computeJwtExpiry(String jwt, DateTime now) {
+    try {
+      final parts = jwt.split('.');
+      if (parts.length >= 2) {
+        final normalized = base64Url.normalize(parts[1]);
+        final decoded = utf8.decode(base64Url.decode(normalized));
+        final payload = jsonDecode(decoded);
+        if (payload is Map && payload['exp'] is num) {
+          final expSeconds = (payload['exp'] as num).toInt();
+          if (expSeconds > 0) {
+            final expAt = DateTime.fromMillisecondsSinceEpoch(
+              expSeconds * 1000,
+            ).subtract(const Duration(minutes: 5));
+            final maxCap = now.add(const Duration(minutes: 90));
+            return expAt.isAfter(maxCap) ? maxCap : expAt;
+          }
+        }
+      }
+    } catch (_) {
+      // Fall back to conservative default TTL below
+    }
+    return now.add(const Duration(minutes: 30));
+  }
+
+  Future<_CachedMyBkSession> _getOrAuthenticateSession({
+    required String username,
+    required String password,
+    bool forceReauth = false,
+  }) async {
+    final trimmedUser = username.trim();
+    final now = _nowProvider();
+    final cached = _cachedSession;
+    if (!forceReauth &&
+        cached != null &&
+        cached.username == trimmedUser &&
+        cached.password == password &&
+        now.isBefore(cached.expiresAt)) {
+      return cached;
+    }
+
+    final jar = _SimpleCookieJar();
+    final jwt = await _authenticateCasAndGetJwt(
+      username: trimmedUser,
+      password: password,
+      jar: jar,
+    );
+    final fresh = _CachedMyBkSession(
+      username: trimmedUser,
+      password: password,
+      jwt: jwt,
+      expiresAt: _computeJwtExpiry(jwt, now),
+      jar: jar,
+    );
+    _cachedSession = fresh;
+    return fresh;
   }
 
   static String? extractJwt({
@@ -329,55 +421,79 @@ class MyBkApiClient {
     required String password,
   }) async {
     final trimmed = username.trim();
-    final jar = _SimpleCookieJar();
-    final jwt = await _authenticateCasAndGetJwt(
-      username: trimmed,
-      password: password,
-      jar: jar,
+    for (var attempt = 0; attempt < 2; attempt++) {
+      final session = await _getOrAuthenticateSession(
+        username: trimmed,
+        password: password,
+        forceReauth: attempt > 0,
+      );
+      if (attempt == 0 &&
+          session.fullName != null &&
+          session.fullName!.isNotEmpty) {
+        return (fullName: session.fullName!, casUsername: trimmed);
+      }
+
+      final http.Response infoRes;
+      try {
+        infoRes = await _sendManual(
+          'GET',
+          Uri.parse(studentInfoUrl),
+          session.jar,
+          headers: _apiHeaders(session.jwt, appHomeUrl),
+        );
+      } catch (e) {
+        throw MyBkFallbackNeededException('Student info request failed: $e');
+      }
+      if ((infoRes.statusCode == 401 || infoRes.statusCode == 403) &&
+          attempt == 0) {
+        clearSessionCache();
+        continue;
+      }
+      if (infoRes.statusCode != 200) {
+        throw MyBkFallbackNeededException(
+          'get-student-info returned ${infoRes.statusCode}',
+        );
+      }
+
+      final decoded = _decodeUtf8Json(infoRes);
+      final info = MyBkParser.unwrapJsonData(decoded);
+      if (info is! Map) {
+        throw const MyBkFallbackNeededException(
+          'Unexpected get-student-info payload.',
+        );
+      }
+
+      final lastName = MyBkParser.cleanCellText(info['lastName']);
+      final firstName = MyBkParser.cleanCellText(info['firstName']);
+      final fullName = [
+        lastName,
+        firstName,
+      ]
+          .where((p) => p.isNotEmpty)
+          .join(' ')
+          .replaceAll(RegExp(r'\s+'), ' ')
+          .trim();
+      if (fullName.isEmpty) {
+        throw const MyBkFallbackNeededException(
+          'Student full name missing in get-student-info.',
+        );
+      }
+
+      if (info['id'] != null) {
+        session.studentId = info['id'].toString().trim();
+      }
+      final masv = (info['code'] ?? '').toString().trim();
+      if (masv.isNotEmpty) {
+        session.masv = masv;
+      }
+      session.fullName = fullName;
+
+      return (fullName: fullName, casUsername: trimmed);
+    }
+
+    throw const MyBkFallbackNeededException(
+      'Unable to authenticate MyBK student profile.',
     );
-
-    final http.Response infoRes;
-    try {
-      infoRes = await _sendManual(
-        'GET',
-        Uri.parse(studentInfoUrl),
-        jar,
-        headers: _apiHeaders(jwt, appHomeUrl),
-      );
-    } catch (e) {
-      throw MyBkFallbackNeededException('Student info request failed: $e');
-    }
-    if (infoRes.statusCode != 200) {
-      throw MyBkFallbackNeededException(
-        'get-student-info returned ${infoRes.statusCode}',
-      );
-    }
-
-    final decoded = _decodeUtf8Json(infoRes);
-    final info = MyBkParser.unwrapJsonData(decoded);
-    if (info is! Map) {
-      throw const MyBkFallbackNeededException(
-        'Unexpected get-student-info payload.',
-      );
-    }
-
-    final lastName = MyBkParser.cleanCellText(info['lastName']);
-    final firstName = MyBkParser.cleanCellText(info['firstName']);
-    final fullName = [
-      lastName,
-      firstName,
-    ]
-        .where((p) => p.isNotEmpty)
-        .join(' ')
-        .replaceAll(RegExp(r'\s+'), ' ')
-        .trim();
-    if (fullName.isEmpty) {
-      throw const MyBkFallbackNeededException(
-        'Student full name missing in get-student-info.',
-      );
-    }
-
-    return (fullName: fullName, casUsername: trimmed);
   }
 
   Future<Map<String, dynamic>> fetchScheduleAndExams({
@@ -385,81 +501,182 @@ class MyBkApiClient {
     required String password,
     String? semester,
   }) async {
-    final jar = _SimpleCookieJar();
-    final jwt = await _authenticateCasAndGetJwt(
-      username: username.trim(),
-      password: password,
-      jar: jar,
-    );
+    final trimmed = username.trim();
+    for (var attempt = 0; attempt < 2; attempt++) {
+      final session = await _getOrAuthenticateSession(
+        username: trimmed,
+        password: password,
+        forceReauth: attempt > 0,
+      );
+      try {
+        return await _fetchScheduleAndExamsWithSession(
+          session,
+          semester: semester,
+        );
+      } on _MyBkSessionExpiredException {
+        clearSessionCache();
+        if (attempt == 0) {
+          continue;
+        }
+        throw const MyBkFallbackNeededException(
+          'MyBK JWT session rejected after re-authentication.',
+        );
+      }
+    }
 
-    // 1. Student info -> id + masv
-    final http.Response infoRes;
-    try {
-      infoRes = await _sendManual(
+    throw const MyBkFallbackNeededException(
+      'Unable to fetch MyBK schedule and exams.',
+    );
+  }
+
+  Future<Map<String, dynamic>> _fetchScheduleAndExamsWithSession(
+    _CachedMyBkSession session, {
+    String? semester,
+  }) async {
+    final needInfo = session.studentId == null || session.studentId!.isEmpty;
+
+    Future<http.Response>? infoFuture;
+    if (needInfo) {
+      infoFuture = _sendManual(
         'GET',
         Uri.parse(studentInfoUrl),
-        jar,
-        headers: _apiHeaders(jwt, appHomeUrl),
-      );
-    } catch (e) {
-      throw MyBkFallbackNeededException('Student info request failed: $e');
-    }
-    if (infoRes.statusCode != 200) {
-      throw MyBkFallbackNeededException(
-        'get-student-info returned ${infoRes.statusCode}',
+        session.jar,
+        headers: _apiHeaders(session.jwt, appHomeUrl),
       );
     }
-    final info = MyBkParser.unwrapJsonData(_decodeUtf8Json(infoRes));
-    if (info is! Map || info['id'] == null) {
-      throw const MyBkFallbackNeededException(
-        'Missing studentId in get-student-info.',
-      );
-    }
-    final studentId = info['id'].toString().trim();
-    final masv = (info['code'] ?? '').toString().trim();
+    final semFuture = _sendManual(
+      'GET',
+      Uri.parse(semesterShortUrl),
+      session.jar,
+      headers: _apiHeaders(session.jwt, tkbPageUrl),
+    );
 
-    // 2. Semester list -> resolve requested or isCurrent
+    final http.Response? infoRes;
     final http.Response semRes;
     try {
-      semRes = await _sendManual(
-        'GET',
-        Uri.parse(semesterShortUrl),
-        jar,
-        headers: _apiHeaders(jwt, tkbPageUrl),
-      );
+      if (infoFuture != null) {
+        final round1 = await Future.wait<http.Response>([
+          infoFuture,
+          semFuture,
+        ]);
+        infoRes = round1[0];
+        semRes = round1[1];
+      } else {
+        infoRes = null;
+        semRes = await semFuture;
+      }
     } catch (e) {
-      throw MyBkFallbackNeededException('Semester request failed: $e');
+      throw MyBkFallbackNeededException('MyBK API round 1 failed: $e');
+    }
+
+    if (infoRes != null) {
+      if (infoRes.statusCode == 401 || infoRes.statusCode == 403) {
+        throw _MyBkSessionExpiredException(infoRes.statusCode, studentInfoUrl);
+      }
+      if (infoRes.statusCode != 200) {
+        throw MyBkFallbackNeededException(
+          'get-student-info returned ${infoRes.statusCode}',
+        );
+      }
+      final info = MyBkParser.unwrapJsonData(_decodeUtf8Json(infoRes));
+      if (info is! Map || info['id'] == null) {
+        throw const MyBkFallbackNeededException(
+          'Missing studentId in get-student-info.',
+        );
+      }
+      session.studentId = info['id'].toString().trim();
+      session.masv = (info['code'] ?? '').toString().trim();
+      final fullName = [
+        MyBkParser.cleanCellText(info['lastName']),
+        MyBkParser.cleanCellText(info['firstName']),
+      ]
+          .where((p) => p.isNotEmpty)
+          .join(' ')
+          .replaceAll(RegExp(r'\s+'), ' ')
+          .trim();
+      if (fullName.isNotEmpty) {
+        session.fullName = fullName;
+      }
+    }
+
+    if (semRes.statusCode == 401 || semRes.statusCode == 403) {
+      throw _MyBkSessionExpiredException(semRes.statusCode, semesterShortUrl);
     }
     if (semRes.statusCode != 200) {
       throw MyBkFallbackNeededException(
         'semester-year/short returned ${semRes.statusCode}',
       );
     }
+
     final resolvedSemester = MyBkParser.resolveSemesterFromShortList(
       _decodeUtf8Json(semRes),
       requested: semester,
     );
     if (resolvedSemester == null || resolvedSemester.isEmpty) {
       throw const HttpException(
-          'Requested semester not found in MyBK options.');
+        'Requested semester not found in MyBK options.',
+      );
     }
 
-    // 3. Timetable JSON
+    final studentId = session.studentId!;
+    final masv = (session.masv ?? '').trim();
+
+    // Round 2: Timetable JSON + Exam JSON in parallel
     final schedUri = Uri.parse(
       'https://mybk.hcmut.edu.vn/api/v1/student/schedule'
       '?studentId=${Uri.encodeQueryComponent(studentId)}'
       '&semesterYear=${Uri.encodeQueryComponent(resolvedSemester)}&null',
     );
-    final http.Response schedRes;
-    try {
-      schedRes = await _sendManual(
-        'GET',
-        schedUri,
-        jar,
-        headers: _apiHeaders(jwt, tkbPageUrl),
+    final schedFuture = _sendManual(
+      'GET',
+      schedUri,
+      session.jar,
+      headers: _apiHeaders(session.jwt, tkbPageUrl),
+    );
+
+    final canFetchExam = masv.isNotEmpty &&
+        resolvedSemester.length >= 5 &&
+        RegExp(r'^\d{4}').hasMatch(resolvedSemester);
+
+    Future<http.Response?>? examFuture;
+    if (canFetchExam) {
+      final namhoc = resolvedSemester.substring(0, 4);
+      final hocky = resolvedSemester.substring(4);
+      final examUri = Uri.parse(
+        'https://mybk.hcmut.edu.vn/api/thoi-khoa-bieu/lich-thi-sinh-vien/v1'
+        '?masv=${Uri.encodeQueryComponent(masv)}'
+        '&namhoc=${Uri.encodeQueryComponent(namhoc)}'
+        '&hocky=${Uri.encodeQueryComponent(hocky)}&null',
       );
+      examFuture = _sendManual(
+        'GET',
+        examUri,
+        session.jar,
+        headers: _apiHeaders(session.jwt, examPageUrl),
+      ).then<http.Response?>((res) => res).catchError((_) => null);
+    }
+
+    final http.Response schedRes;
+    final http.Response? examRes;
+    try {
+      if (examFuture != null) {
+        final schedTask = schedFuture;
+        final round2 = await Future.wait<dynamic>([schedTask, examFuture]);
+        schedRes = round2[0] as http.Response;
+        examRes = round2[1] as http.Response?;
+      } else {
+        schedRes = await schedFuture;
+        examRes = null;
+      }
     } catch (e) {
       throw MyBkFallbackNeededException('Schedule API request failed: $e');
+    }
+
+    if (schedRes.statusCode == 401 || schedRes.statusCode == 403) {
+      throw _MyBkSessionExpiredException(
+        schedRes.statusCode,
+        schedUri.toString(),
+      );
     }
     if (schedRes.statusCode != 200) {
       throw MyBkFallbackNeededException(
@@ -473,35 +690,16 @@ class MyBkApiClient {
       );
     }
 
-    // 4. Exam JSON (best effort: keep examsLoaded=false on error)
     var examsLoaded = false;
     var examJson = <dynamic>[];
-    if (masv.isNotEmpty &&
-        resolvedSemester.length >= 5 &&
-        RegExp(r'^\d{4}').hasMatch(resolvedSemester)) {
-      final namhoc = resolvedSemester.substring(0, 4);
-      final hocky = resolvedSemester.substring(4);
-      final examUri = Uri.parse(
-        'https://mybk.hcmut.edu.vn/api/thoi-khoa-bieu/lich-thi-sinh-vien/v1'
-        '?masv=${Uri.encodeQueryComponent(masv)}'
-        '&namhoc=${Uri.encodeQueryComponent(namhoc)}'
-        '&hocky=${Uri.encodeQueryComponent(hocky)}&null',
-      );
+    if (examRes != null && examRes.statusCode == 200) {
       try {
-        final examRes = await _sendManual(
-          'GET',
-          examUri,
-          jar,
-          headers: _apiHeaders(jwt, examPageUrl),
+        final parsedExams = MyBkParser.unwrapJsonData(
+          _decodeUtf8Json(examRes),
         );
-        if (examRes.statusCode == 200) {
-          final parsedExams = MyBkParser.unwrapJsonData(
-            _decodeUtf8Json(examRes),
-          );
-          if (parsedExams is List) {
-            examJson = parsedExams;
-            examsLoaded = true;
-          }
+        if (parsedExams is List) {
+          examJson = parsedExams;
+          examsLoaded = true;
         }
       } catch (_) {
         examsLoaded = false;

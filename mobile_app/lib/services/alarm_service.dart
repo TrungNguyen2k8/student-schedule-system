@@ -96,9 +96,32 @@ class AlarmService {
   static const int maxScheduledAlarms = 50;
 
   final MethodChannel _channel;
+  String? _lastScheduledSignature;
 
   AlarmService({MethodChannel? channel})
       : _channel = channel ?? const MethodChannel(channelName);
+
+  static String _buildBatchSignature(
+    List<PlannedAlarm> alarms,
+    List<PlannedExamGuard> guards,
+  ) {
+    final buf = StringBuffer();
+    for (final a in alarms) {
+      buf.write(
+        'A:${a.alarmId}|${a.triggerAt.millisecondsSinceEpoch}|'
+        '${a.classStart.millisecondsSinceEpoch}|${a.escalationDelayMinutes}|'
+        '${a.subjectName}|${a.room};',
+      );
+    }
+    for (final g in guards) {
+      buf.write(
+        'G:${g.guardId}|${g.warnAt.millisecondsSinceEpoch}|'
+        '${g.enforceAt.millisecondsSinceEpoch}|'
+        '${g.examEnd.millisecondsSinceEpoch}|${g.subjectName}|${g.room};',
+      );
+    }
+    return buf.toString();
+  }
 
   /// Generates a deterministic positive integer ID in [1, 100_000_000]
   /// from (scheduleId, week) so Tier 1/Tier 2/Ack request codes never overflow.
@@ -256,15 +279,43 @@ class AlarmService {
       prefs,
       now: now,
       horizonDays: horizonDays,
-    ).take(maxScheduledAlarms);
+    ).take(maxScheduledAlarms).toList(growable: false);
     final plannedGuards = computePlannedExamGuards(
       schedules,
       prefs,
       now: now,
       horizonDays: horizonDays,
-    ).take(maxScheduledAlarms);
+    ).take(maxScheduledAlarms).toList(growable: false);
 
-    await cancelAllAlarms();
+    final signature = _buildBatchSignature(planned, plannedGuards);
+    if (signature == _lastScheduledSignature) {
+      return;
+    }
+
+    try {
+      await _channel.invokeMethod<bool>(
+        'replaceAllAlarmsAndGuards',
+        <String, dynamic>{
+          'alarms': planned.map((a) => a.toChannelArgs()).toList(),
+          'examGuards': plannedGuards.map((g) => g.toChannelArgs()).toList(),
+        },
+      );
+      _lastScheduledSignature = signature;
+      return;
+    } on MissingPluginException {
+      // Fall back below for hosts implementing legacy individual channel calls
+    } on PlatformException {
+      // Fall back below if batch call rejects an individual record
+    }
+
+    try {
+      await _channel.invokeMethod<bool>('cancelAllAlarms');
+    } on MissingPluginException {
+      return;
+    } on PlatformException {
+      // Continue trying to schedule alarms below
+    }
+
     for (final alarm in planned) {
       try {
         await _channel.invokeMethod<bool>(
@@ -278,7 +329,6 @@ class AlarmService {
       }
     }
 
-    await cancelAllExamGuards();
     for (final guard in plannedGuards) {
       try {
         await _channel.invokeMethod<bool>(
@@ -291,9 +341,11 @@ class AlarmService {
         // Ignore platform scheduling error per item so remaining guards still schedule
       }
     }
+    _lastScheduledSignature = signature;
   }
 
   Future<void> cancelAlarm(int alarmId) async {
+    _lastScheduledSignature = null;
     try {
       await _channel.invokeMethod<bool>('cancelAlarm', {'alarmId': alarmId});
     } on MissingPluginException {
@@ -304,6 +356,7 @@ class AlarmService {
   }
 
   Future<void> cancelAllAlarms() async {
+    _lastScheduledSignature = null;
     try {
       await _channel.invokeMethod<bool>('cancelAllAlarms');
     } on MissingPluginException {
@@ -315,6 +368,7 @@ class AlarmService {
   }
 
   Future<void> cancelExamGuard(int guardId) async {
+    _lastScheduledSignature = null;
     try {
       await _channel.invokeMethod<bool>('cancelExamGuard', {
         'guardId': guardId,
@@ -327,6 +381,7 @@ class AlarmService {
   }
 
   Future<void> cancelAllExamGuards() async {
+    _lastScheduledSignature = null;
     try {
       await _channel.invokeMethod<bool>('cancelAllExamGuards');
     } on MissingPluginException {

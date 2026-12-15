@@ -39,6 +39,7 @@ class MyBkLocalSyncService {
   final SecureAuthStore _authStore;
   final MethodChannel _channel;
   final MyBkApiClient? _apiClient;
+  MyBkApiClient? _ownedApiClient;
   final MyBkScraperFn? _scraperOverride;
 
   MyBkLocalSyncService({
@@ -53,6 +54,14 @@ class MyBkLocalSyncService {
         _apiClient = apiClient,
         _scraperOverride = scraperOverride;
 
+  MyBkApiClient get _effectiveApiClient =>
+      _apiClient ?? (_ownedApiClient ??= MyBkApiClient());
+
+  void clearSessionCache() {
+    _apiClient?.clearSessionCache();
+    _ownedApiClient?.clearSessionCache();
+  }
+
   Future<bool> hasLinkedCredentials(String userEmail) async {
     final creds = await _authStore.getHcmutCredentials(userEmail);
     return creds != null;
@@ -63,6 +72,7 @@ class MyBkLocalSyncService {
   }
 
   Future<void> unlink(String userEmail) async {
+    clearSessionCache();
     await _authStore.clearHcmutCredentials(userEmail);
     await _authStore.clearMyBkSnapshotHash(userEmail);
   }
@@ -89,8 +99,7 @@ class MyBkLocalSyncService {
       );
     }
 
-    final client = _apiClient ?? MyBkApiClient();
-    final ownsClient = _apiClient == null;
+    final client = _effectiveApiClient;
     try {
       return await client.fetchProfile(
         username: trimmed,
@@ -100,10 +109,6 @@ class MyBkLocalSyncService {
       throw PlatformException(code: 'AUTH_FAILED', message: e.message);
     } on MyBkFallbackNeededException {
       // Fall back to Android WebView scraper below
-    } finally {
-      if (ownsClient) {
-        client.close();
-      }
     }
 
     final channelMap = await _channel.invokeMapMethod<String, dynamic>(
@@ -199,8 +204,7 @@ class MyBkLocalSyncService {
         );
       } else {
         Map<String, dynamic>? apiResult;
-        final client = _apiClient ?? MyBkApiClient();
-        final ownsClient = _apiClient == null;
+        final client = _effectiveApiClient;
         try {
           apiResult = await client.fetchScheduleAndExams(
             username: username,
@@ -215,10 +219,6 @@ class MyBkLocalSyncService {
           );
         } on MyBkFallbackNeededException {
           apiResult = null;
-        } finally {
-          if (ownsClient) {
-            client.close();
-          }
         }
 
         if (apiResult != null) {

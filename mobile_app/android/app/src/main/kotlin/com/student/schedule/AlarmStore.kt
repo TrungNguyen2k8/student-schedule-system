@@ -123,6 +123,11 @@ object AlarmStore {
         prefs.edit().remove(KEY_ALARMS).apply()
     }
 
+    @Synchronized
+    fun replaceAll(context: Context, records: List<AlarmRecord>) {
+        persist(context, records)
+    }
+
     private fun getAllMutable(context: Context): MutableList<AlarmRecord> {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val raw = prefs.getString(KEY_ALARMS, null) ?: return mutableListOf()

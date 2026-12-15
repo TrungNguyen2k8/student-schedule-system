@@ -61,6 +61,7 @@ class MainActivity : FlutterActivity() {
     private val mainHandler = Handler(Looper.getMainLooper())
     private val updateExecutor = Executors.newSingleThreadExecutor()
     private val mediaExecutor = Executors.newSingleThreadExecutor()
+    private val alarmExecutor = Executors.newSingleThreadExecutor()
     private val downloadCancelled = AtomicBoolean(false)
     @Volatile
     private var progressSink: EventChannel.EventSink? = null
@@ -78,6 +79,75 @@ class MainActivity : FlutterActivity() {
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL_NAME)
             .setMethodCallHandler { call: MethodCall, result: MethodChannel.Result ->
                 when (call.method) {
+                    "replaceAllAlarmsAndGuards" -> {
+                        try {
+                            val rawAlarms = call.argument<List<*>>("alarms") ?: emptyList<Any?>()
+                            val rawGuards = call.argument<List<*>>("examGuards") ?: emptyList<Any?>()
+
+                            val alarmRecords = rawAlarms.mapNotNull { entry ->
+                                val map = entry as? Map<*, *> ?: return@mapNotNull null
+                                val alarmId = (map["alarmId"] as? Number)?.toInt() ?: 0
+                                val triggerAtMillis = (map["triggerAtMillis"] as? Number)?.toLong() ?: 0L
+                                if (alarmId <= 0 || triggerAtMillis <= 0L) return@mapNotNull null
+                                val escalationDelayMinutes =
+                                    (map["escalationDelayMinutes"] as? Number)?.toInt() ?: 10
+                                AlarmRecord(
+                                    alarmId = alarmId,
+                                    scheduleId = (map["scheduleId"] as? String) ?: "",
+                                    week = (map["week"] as? Number)?.toInt() ?: 0,
+                                    subjectName = (map["subjectName"] as? String) ?: "Class",
+                                    courseCode = (map["courseCode"] as? String) ?: "",
+                                    room = (map["room"] as? String) ?: "",
+                                    classTimeText = (map["classTimeText"] as? String) ?: "",
+                                    tier1AtMillis = triggerAtMillis,
+                                    tier2AtMillis = triggerAtMillis + escalationDelayMinutes * 60_000L,
+                                    classStartMillis = (map["classStartMillis"] as? Number)?.toLong() ?: 0L,
+                                    escalationDelayMinutes = escalationDelayMinutes
+                                )
+                            }
+
+                            val guardRecords = rawGuards.mapNotNull { entry ->
+                                val map = entry as? Map<*, *> ?: return@mapNotNull null
+                                val guardId = (map["guardId"] as? Number)?.toInt() ?: 0
+                                val enforceAtMillis = (map["enforceAtMillis"] as? Number)?.toLong() ?: 0L
+                                val examEndMillis = (map["examEndMillis"] as? Number)?.toLong() ?: 0L
+                                if (guardId <= 0 || enforceAtMillis <= 0L || examEndMillis <= 0L) {
+                                    return@mapNotNull null
+                                }
+                                ExamGuardRecord(
+                                    guardId = guardId,
+                                    scheduleId = (map["scheduleId"] as? String) ?: "",
+                                    week = (map["week"] as? Number)?.toInt() ?: 0,
+                                    subjectName = (map["subjectName"] as? String) ?: "Exam",
+                                    courseCode = (map["courseCode"] as? String) ?: "",
+                                    room = (map["room"] as? String) ?: "",
+                                    examTimeText = (map["examTimeText"] as? String) ?: "",
+                                    warnAtMillis = (map["warnAtMillis"] as? Number)?.toLong() ?: 0L,
+                                    enforceAtMillis = enforceAtMillis,
+                                    examStartMillis = (map["examStartMillis"] as? Number)?.toLong() ?: 0L,
+                                    examEndMillis = examEndMillis
+                                )
+                            }
+
+                            val appCtx = applicationContext
+                            alarmExecutor.execute {
+                                try {
+                                    AlarmSchedulerHelper.replaceAllAlarms(appCtx, alarmRecords)
+                                    ExamGuardScheduler.replaceAllExamGuards(appCtx, guardRecords)
+                                    mainHandler.post {
+                                        result.success(true)
+                                    }
+                                } catch (e: Exception) {
+                                    mainHandler.post {
+                                        result.error("BATCH_SCHEDULE_ERROR", e.message, null)
+                                    }
+                                }
+                            }
+                        } catch (e: Exception) {
+                            result.error("BATCH_SCHEDULE_ERROR", e.message, null)
+                        }
+                    }
+
                     "scheduleTwoTierAlarm" -> {
                         try {
                             val alarmId = call.argument<Int>("alarmId") ?: 0
@@ -177,7 +247,6 @@ class MainActivity : FlutterActivity() {
                                 examStartMillis = examStartMillis,
                                 examEndMillis = examEndMillis
                             )
-                            ExamGuardStore.save(this, record)
                             ExamGuardScheduler.scheduleExamGuard(this, record)
                             result.success(true)
                         } catch (e: Exception) {
@@ -803,6 +872,7 @@ class MainActivity : FlutterActivity() {
         activeMyBkScraper = null
         updateExecutor.shutdownNow()
         mediaExecutor.shutdownNow()
+        alarmExecutor.shutdownNow()
         super.onDestroy()
     }
 

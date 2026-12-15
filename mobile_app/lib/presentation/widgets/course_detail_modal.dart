@@ -1,4 +1,7 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import 'package:student_schedule_app/core/theme/app_theme.dart';
@@ -306,6 +309,11 @@ class CourseDetailModal extends StatelessWidget {
               value: liveItem.instructor.trim().isNotEmpty
                   ? liveItem.instructor
                   : '-',
+              copyValue: liveItem.instructor.trim().isNotEmpty
+                  ? liveItem.instructor.trim()
+                  : null,
+              copyButtonKey: const Key('copy_instructor_button'),
+              scaffoldMessenger: scaffoldMessenger,
             ),
             _DetailRow(
               icon: Icons.email_outlined,
@@ -313,6 +321,11 @@ class CourseDetailModal extends StatelessWidget {
               value: liveItem.instructorEmail.trim().isNotEmpty
                   ? liveItem.instructorEmail
                   : '-',
+              copyValue: liveItem.instructorEmail.trim().isNotEmpty
+                  ? liveItem.instructorEmail.trim()
+                  : null,
+              copyButtonKey: const Key('copy_email_button'),
+              scaffoldMessenger: scaffoldMessenger,
             ),
           ],
           _DetailRow(
@@ -381,18 +394,25 @@ class _DetailRow extends StatelessWidget {
   final IconData icon;
   final String label;
   final String value;
+  final String? copyValue;
+  final Key? copyButtonKey;
+  final ScaffoldMessengerState? scaffoldMessenger;
 
   const _DetailRow({
     super.key,
     required this.icon,
     required this.label,
     required this.value,
+    this.copyValue,
+    this.copyButtonKey,
+    this.scaffoldMessenger,
   });
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
+    final trimmedCopy = copyValue?.trim();
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 6),
       child: Row(
@@ -417,7 +437,82 @@ class _DetailRow extends StatelessWidget {
               ),
             ),
           ),
+          if (trimmedCopy != null && trimmedCopy.isNotEmpty) ...[
+            const SizedBox(width: 4),
+            _CopyValueButton(
+              key: copyButtonKey,
+              value: trimmedCopy,
+              scaffoldMessenger: scaffoldMessenger,
+            ),
+          ],
         ],
+      ),
+    );
+  }
+}
+
+class _CopyValueButton extends StatefulWidget {
+  final String value;
+  final ScaffoldMessengerState? scaffoldMessenger;
+
+  const _CopyValueButton({
+    super.key,
+    required this.value,
+    this.scaffoldMessenger,
+  });
+
+  @override
+  State<_CopyValueButton> createState() => _CopyValueButtonState();
+}
+
+class _CopyValueButtonState extends State<_CopyValueButton> {
+  bool _copied = false;
+  Timer? _resetTimer;
+
+  @override
+  void dispose() {
+    _resetTimer?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _copy() async {
+    await Clipboard.setData(ClipboardData(text: widget.value));
+    if (!mounted) return;
+    _resetTimer?.cancel();
+    setState(() => _copied = true);
+    _resetTimer = Timer(const Duration(milliseconds: 1500), () {
+      if (mounted) {
+        setState(() => _copied = false);
+      }
+    });
+
+    final l10n = AppLocalizations.of(context)!;
+    final messenger =
+        widget.scaffoldMessenger ?? ScaffoldMessenger.maybeOf(context);
+    if (messenger != null) {
+      messenger.clearSnackBars();
+      messenger.showSnackBar(
+        SnackBar(
+          duration: const Duration(seconds: 2),
+          content: Text(l10n.copiedToClipboard),
+        ),
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return IconButton(
+      onPressed: _copy,
+      visualDensity: VisualDensity.compact,
+      constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+      padding: EdgeInsets.zero,
+      iconSize: 18,
+      tooltip: MaterialLocalizations.of(context).copyButtonLabel,
+      icon: Icon(
+        _copied ? Icons.check_rounded : Icons.copy_rounded,
+        color: _copied ? scheme.primary : scheme.onSurfaceVariant,
       ),
     );
   }

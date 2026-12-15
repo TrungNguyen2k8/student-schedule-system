@@ -68,6 +68,16 @@ object AlarmSchedulerHelper {
         scheduleTier1(context, record)
     }
 
+    fun replaceAllAlarms(context: Context, records: List<AlarmRecord>) {
+        ensureNotificationChannels(context)
+        val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        val existing = AlarmStore.getAll(context)
+        existing.forEach { cancelAlarmIntentsOnly(context, alarmManager, nm, it.alarmId) }
+        AlarmStore.replaceAll(context, records)
+        records.forEach { scheduleTier1(context, it) }
+    }
+
     fun scheduleTier1(context: Context, record: AlarmRecord) {
         val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
         val intent = Intent(context, Tier1AlarmReceiver::class.java).apply {
@@ -96,9 +106,12 @@ object AlarmSchedulerHelper {
         scheduleAlarmClock(context, alarmManager, triggerAtMillis, pendingIntent)
     }
 
-    fun cancelAlarm(context: Context, alarmId: Int) {
-        val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
-
+    private fun cancelAlarmIntentsOnly(
+        context: Context,
+        alarmManager: AlarmManager,
+        nm: NotificationManager,
+        alarmId: Int
+    ) {
         val tier1Intent = Intent(context, Tier1AlarmReceiver::class.java)
         val tier1Pending = PendingIntent.getBroadcast(
             context,
@@ -111,10 +124,25 @@ object AlarmSchedulerHelper {
             tier1Pending.cancel()
         }
 
-        cancelTier2(context, alarmId)
+        val tier2Intent = Intent(context, Tier2AlarmReceiver::class.java)
+        val tier2Pending = PendingIntent.getBroadcast(
+            context,
+            tier2RequestCode(alarmId),
+            tier2Intent,
+            PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE
+        )
+        if (tier2Pending != null) {
+            alarmManager.cancel(tier2Pending)
+            tier2Pending.cancel()
+        }
 
-        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         nm.cancel(tier1NotificationId(alarmId))
+    }
+
+    fun cancelAlarm(context: Context, alarmId: Int) {
+        val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        cancelAlarmIntentsOnly(context, alarmManager, nm, alarmId)
         AlarmStore.remove(context, alarmId)
     }
 
@@ -134,8 +162,10 @@ object AlarmSchedulerHelper {
     }
 
     fun cancelAllAlarms(context: Context) {
+        val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         val records = AlarmStore.getAll(context)
-        records.forEach { cancelAlarm(context, it.alarmId) }
+        records.forEach { cancelAlarmIntentsOnly(context, alarmManager, nm, it.alarmId) }
         AlarmStore.clearAll(context)
     }
 

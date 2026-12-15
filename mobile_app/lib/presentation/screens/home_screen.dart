@@ -219,8 +219,13 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
-    final provider = context.watch<ScheduleProvider>();
-    final showIndeterminate = provider.isSyncing || _isPullRefreshing;
+    final homeSlice = context.select<
+        ScheduleProvider,
+        ({
+          bool isSyncing,
+          CalendarViewMode viewMode
+        })>((p) => (isSyncing: p.isSyncing, viewMode: p.viewMode));
+    final showIndeterminate = homeSlice.isSyncing || _isPullRefreshing;
     final pullProgress = (_pullExtent / _pullTriggerExtent).clamp(0.0, 1.0);
 
     return Scaffold(
@@ -262,7 +267,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                           _openCourseDetail(context, session),
                     ),
                     Expanded(
-                      child: provider.viewMode == CalendarViewMode.month
+                      child: homeSlice.viewMode == CalendarViewMode.month
                           ? MonthGrid(
                               onSessionTap: (session) =>
                                   _openCourseDetail(context, session),

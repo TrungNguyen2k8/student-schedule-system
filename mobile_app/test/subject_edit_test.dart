@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
@@ -1300,6 +1301,130 @@ void main() {
           find.text('On • 90 min before (alarm after 25 min)'),
           findsOneWidget,
         );
+      },
+    );
+
+    testWidgets(
+      'CourseDetailModal shows copy buttons for non-empty Instructor and Email, copies to clipboard, and hides them when empty',
+      (tester) async {
+        final clipboardHistory = <String>[];
+        tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          SystemChannels.platform,
+          (call) async {
+            if (call.method == 'Clipboard.setData') {
+              final args = call.arguments as Map<dynamic, dynamic>;
+              clipboardHistory.add((args['text'] ?? '').toString());
+            }
+            return null;
+          },
+        );
+        addTearDown(() {
+          tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+            SystemChannels.platform,
+            null,
+          );
+        });
+
+        final now = DateTime(2027, 1, 4, 8, 0);
+        final itemWithInstructor = ScheduleItem(
+          id: 'mybk-copy-1',
+          source: 'mybk',
+          semester: '20261',
+          courseCode: 'CO2003',
+          subjectName: 'Data Structures',
+          room: 'H6-301',
+          groupSection: 'L01',
+          instructor: 'Nguyễn Văn An',
+          instructorEmail: 'nvan@hcmut.edu.vn',
+          isoWeekday: 1,
+          startTime: '09:00',
+          endTime: '10:50',
+          specificWeeks: const [1],
+          colorHex: '#3B82F6',
+          updatedAt: now,
+        );
+        final itemEmptyInstructor = ScheduleItem(
+          id: 'mybk-copy-2',
+          source: 'mybk',
+          semester: '20261',
+          courseCode: 'MT1007',
+          subjectName: 'Linear Algebra',
+          room: 'B4-202',
+          groupSection: 'L02',
+          instructor: '',
+          instructorEmail: '  ',
+          isoWeekday: 2,
+          startTime: '09:00',
+          endTime: '10:50',
+          specificWeeks: const [1],
+          colorHex: '#10B981',
+          updatedAt: now,
+        );
+
+        final provider = ScheduleProvider(
+          localDb: _InMemoryPrefLocalDb([
+            itemWithInstructor,
+            itemEmptyInstructor,
+          ]),
+          session: _dummySession(),
+          initialSchedules: [itemWithInstructor, itemEmptyInstructor],
+          now: now,
+          enableClockTimer: false,
+        );
+
+        final sessionWith = itemWithInstructor.expandSessions().first;
+        await tester.pumpWidget(
+          _wrapModalHost(
+            provider: provider,
+            bodyBuilder: (ctx) => ElevatedButton(
+              onPressed: () =>
+                  CourseDetailModal.show(ctx, session: sessionWith),
+              child: const Text('Open'),
+            ),
+          ),
+        );
+        await tester.tap(find.text('Open'));
+        await tester.pumpAndSettle();
+
+        final copyInstructorFinder =
+            find.byKey(const Key('copy_instructor_button'));
+        final copyEmailFinder = find.byKey(const Key('copy_email_button'));
+        expect(copyInstructorFinder, findsOneWidget);
+        expect(copyEmailFinder, findsOneWidget);
+
+        await tester.tap(copyInstructorFinder);
+        await tester.pump();
+        expect(clipboardHistory, ['Nguyễn Văn An']);
+        expect(find.byIcon(Icons.check_rounded), findsOneWidget);
+        expect(find.text('Copied to clipboard'), findsOneWidget);
+
+        await tester.tap(copyEmailFinder);
+        await tester.pump();
+        expect(clipboardHistory, ['Nguyễn Văn An', 'nvan@hcmut.edu.vn']);
+
+        // Let the 1500ms icon-reset timer complete before tearing down
+        await tester.pump(const Duration(milliseconds: 1600));
+
+        await tester.tap(find.byKey(const Key('course_detail_close')));
+        await tester.pumpAndSettle();
+
+        // Now open an item without instructor/email -> copy buttons must not render
+        final sessionEmpty = itemEmptyInstructor.expandSessions().first;
+        await tester.pumpWidget(
+          _wrapModalHost(
+            provider: provider,
+            bodyBuilder: (ctx) => ElevatedButton(
+              onPressed: () =>
+                  CourseDetailModal.show(ctx, session: sessionEmpty),
+              child: const Text('Open Empty'),
+            ),
+          ),
+        );
+        await tester.tap(find.text('Open Empty'));
+        await tester.pumpAndSettle();
+
+        expect(find.byKey(const Key('copy_instructor_button')), findsNothing);
+        expect(find.byKey(const Key('copy_email_button')), findsNothing);
       },
     );
   });

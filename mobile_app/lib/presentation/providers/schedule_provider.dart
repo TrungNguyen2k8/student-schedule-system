@@ -43,16 +43,20 @@ class ScheduleProvider extends ChangeNotifier {
   UserSession? _session;
   List<ScheduleItem> _schedules = [];
   List<SessionInstance> _cachedSessions = [];
+  Map<int, List<SessionInstance>> _sessionsByDateKey = const {};
   Map<String, SubjectReminderPref> _reminderPrefs = {};
   CalendarViewMode _viewMode;
   DateTime _focusedDate;
   DateTime _now;
+  late final ValueNotifier<DateTime> clockNotifier;
   bool _isSyncing = false;
   String? _lastSyncError;
   Timer? _clockTimer;
   DateTime? _lastMyBkSyncAttempt;
   int _mutationEpoch = 0;
   bool _disposed = false;
+
+  static int _dateKey(DateTime d) => d.year * 10000 + d.month * 100 + d.day;
 
   ScheduleProvider({
     LocalDb? localDb,
@@ -80,6 +84,7 @@ class ScheduleProvider extends ChangeNotifier {
         _viewMode = viewMode,
         _now = now ?? DateTime.now(),
         _focusedDate = focusedDate ?? (now ?? DateTime.now()) {
+    clockNotifier = ValueNotifier<DateTime>(_now);
     if (initialSchedules != null) {
       _schedules = List<ScheduleItem>.from(initialSchedules);
     }
@@ -109,8 +114,17 @@ class ScheduleProvider extends ChangeNotifier {
     _clockTimer?.cancel();
     _clockTimer = Timer.periodic(const Duration(seconds: 1), (_) {
       if (_disposed) return;
-      _now = DateTime.now();
-      notifyListeners();
+      final nextNow = DateTime.now();
+      final minuteChanged = nextNow.minute != _now.minute ||
+          nextNow.hour != _now.hour ||
+          nextNow.day != _now.day ||
+          nextNow.month != _now.month ||
+          nextNow.year != _now.year;
+      _now = nextNow;
+      clockNotifier.value = nextNow;
+      if (minuteChanged) {
+        notifyListeners();
+      }
     });
   }
 
@@ -121,6 +135,7 @@ class ScheduleProvider extends ChangeNotifier {
 
   void updateNow(DateTime newNow) {
     _now = newNow;
+    clockNotifier.value = newNow;
     notifyListeners();
   }
 
@@ -212,7 +227,14 @@ class ScheduleProvider extends ChangeNotifier {
 
   SessionInstance? get nextUpcomingSessionWithinHour {
     SessionInstance? best;
-    for (final s in _cachedSessions) {
+    final todayKey = _dateKey(_now);
+    final tomorrow = DateTime(_now.year, _now.month, _now.day + 1);
+    final tomorrowKey = _dateKey(tomorrow);
+    final candidates = <SessionInstance>[
+      ...?_sessionsByDateKey[todayKey],
+      if (_now.hour >= 23) ...?_sessionsByDateKey[tomorrowKey],
+    ];
+    for (final s in candidates) {
       final mins = s.upcomingMinutesWithinHour(_now);
       if (mins == null) continue;
       if (best == null || s.startDateTime.isBefore(best.startDateTime)) {
@@ -223,34 +245,42 @@ class ScheduleProvider extends ChangeNotifier {
   }
 
   List<SessionInstance> sessionsForDate(DateTime date) {
-    final matches = _cachedSessions
-        .where(
-          (s) =>
-              s.date.year == date.year &&
-              s.date.month == date.month &&
-              s.date.day == date.day,
-        )
-        .toList();
-    matches.sort((a, b) => a.startMinutes.compareTo(b.startMinutes));
-    return matches;
+    return _sessionsByDateKey[_dateKey(date)] ?? const <SessionInstance>[];
   }
 
   List<SessionInstance> sessionsForIsoWeek(DateTime anyDateInWeek) {
     final monday = IsoCalendar.startOfIsoWeek(anyDateInWeek);
-    final sunday = monday.add(const Duration(days: 6));
-    return _cachedSessions.where((s) {
-      return !s.date.isBefore(monday) && !s.date.isAfter(sunday);
-    }).toList();
+    final result = <SessionInstance>[];
+    for (var i = 0; i < 7; i++) {
+      final d = DateTime(monday.year, monday.month, monday.day + i);
+      final daySessions = _sessionsByDateKey[_dateKey(d)];
+      if (daySessions != null && daySessions.isNotEmpty) {
+        result.addAll(daySessions);
+      }
+    }
+    return result;
   }
 
   void _recomputeSessions() {
     final list = <SessionInstance>[];
+    final grouped = <int, List<SessionInstance>>{};
     for (final item in _schedules) {
       if (item.isDeleted) continue;
-      list.addAll(item.expandSessions());
+      final expanded = item.expandSessions();
+      list.addAll(expanded);
+      for (final session in expanded) {
+        final key = _dateKey(session.date);
+        grouped.putIfAbsent(key, () => <SessionInstance>[]).add(session);
+      }
     }
     list.sort((a, b) => a.startDateTime.compareTo(b.startDateTime));
+    final immutableIndex = <int, List<SessionInstance>>{};
+    grouped.forEach((key, dayList) {
+      dayList.sort((a, b) => a.startMinutes.compareTo(b.startMinutes));
+      immutableIndex[key] = List<SessionInstance>.unmodifiable(dayList);
+    });
     _cachedSessions = list;
+    _sessionsByDateKey = immutableIndex;
   }
 
   Future<void> initializeForSession(
@@ -260,22 +290,23 @@ class ScheduleProvider extends ChangeNotifier {
     _session = session;
     _focusedDate = DateTime(_now.year, _now.month, _now.day);
     _lastSyncError = null;
+
+    final mybkFuture = _mybkLocalSyncService != null
+        ? _mybkLocalSyncService.getStoredCredentials(session.email)
+        : Future<StoredHcmutCredentials?>.value(null);
+
     await loadFromLocalDb();
+    if (_disposed || _session == null) return;
     unawaited(_rescheduleAlarms());
 
-    StoredHcmutCredentials? localCreds;
-    if (_mybkLocalSyncService != null) {
-      localCreds = await _mybkLocalSyncService.getStoredCredentials(
-        session.email,
+    final localCreds = await mybkFuture;
+    if (localCreds != null && !_disposed && _session != null) {
+      _session = _session!.copyWith(
+        hasHcmutLinked: true,
+        hcmutUsername: localCreds.username,
+        hcmutSemester: localCreds.semester ?? _session!.hcmutSemester,
       );
-      if (localCreds != null && !_disposed && _session != null) {
-        _session = _session!.copyWith(
-          hasHcmutLinked: true,
-          hcmutUsername: localCreds.username,
-          hcmutSemester: localCreds.semester ?? _session!.hcmutSemester,
-        );
-        notifyListeners();
-      }
+      notifyListeners();
     }
 
     final shouldRunServerSync =
@@ -370,7 +401,10 @@ class ScheduleProvider extends ChangeNotifier {
       if (_disposed || _session == null) return outcome;
 
       if (outcome.synced) {
-        await loadFromLocalDb();
+        final needsReload = outcome.changed || _schedules.isEmpty;
+        if (needsReload) {
+          await loadFromLocalDb();
+        }
         _session = _session!.copyWith(
           hasHcmutLinked: true,
           hcmutUsername: creds.username,
@@ -379,7 +413,9 @@ class ScheduleProvider extends ChangeNotifier {
           lastSyncAt: DateTime.now(),
         );
         await _authStore?.saveCachedUser(_session!);
-        await _rescheduleAlarms();
+        if (needsReload) {
+          await _rescheduleAlarms();
+        }
       } else {
         _lastSyncError = outcome.error;
       }
@@ -473,8 +509,12 @@ class ScheduleProvider extends ChangeNotifier {
     final user = _session;
     if (db == null || user == null) return;
 
-    _schedules = await db.getSchedules(user.email, includeDeleted: false);
-    _reminderPrefs = await db.getReminderPrefs(user.email);
+    final results = await Future.wait<dynamic>([
+      db.getSchedules(user.email, includeDeleted: false),
+      db.getReminderPrefs(user.email),
+    ]);
+    _schedules = results[0] as List<ScheduleItem>;
+    _reminderPrefs = results[1] as Map<String, SubjectReminderPref>;
     _recomputeSessions();
     if (!_disposed) {
       notifyListeners();
@@ -513,8 +553,9 @@ class ScheduleProvider extends ChangeNotifier {
       if (_disposed || _session == null) return false;
 
       if (_mutationEpoch == epochAtStart) {
+        final hadSchedules = _schedules.isNotEmpty;
         _schedules = outcome.schedules;
-        if (_localDb != null) {
+        if (_localDb != null && (outcome.changed || _reminderPrefs.isEmpty)) {
           _reminderPrefs = await _localDb.getReminderPrefs(user.email);
         }
         _recomputeSessions();
@@ -525,7 +566,9 @@ class ScheduleProvider extends ChangeNotifier {
               outcome.syncedOnline ? DateTime.now() : _session!.lastSyncAt,
         );
         _lastSyncError = outcome.mybkError ?? outcome.error;
-        await _rescheduleAlarms();
+        if (outcome.changed || !hadSchedules) {
+          await _rescheduleAlarms();
+        }
         return outcome.syncedOnline;
       } else {
         // Local mutations happened while sync was in flight; trigger follow-up sync.
@@ -901,9 +944,11 @@ class ScheduleProvider extends ChangeNotifier {
     _mutationEpoch++;
     await _authService?.logout();
     await _alarmService?.cancelAllAlarms();
+    _mybkLocalSyncService?.clearSessionCache();
     _session = null;
     _schedules = [];
     _cachedSessions = [];
+    _sessionsByDateKey = const {};
     _reminderPrefs = {};
     _lastSyncError = null;
     if (!_disposed) notifyListeners();
@@ -924,6 +969,7 @@ class ScheduleProvider extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     _clockTimer?.cancel();
+    clockNotifier.dispose();
     super.dispose();
   }
 }

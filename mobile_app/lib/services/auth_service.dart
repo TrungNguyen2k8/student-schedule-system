@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/services.dart';
@@ -111,11 +112,53 @@ class AuthService {
     return resolveServerUrl(forceRefresh: true);
   }
 
+  bool _backgroundConfigRefreshScheduled = false;
+
+  static bool isStaticProductionUrl(String url) {
+    final trimmed = url.trim();
+    if (trimmed == SecureAuthStore.defaultServerUrl) return true;
+    final uri = Uri.tryParse(trimmed);
+    final host = uri?.host.toLowerCase() ?? '';
+    return host.endsWith('.workers.dev');
+  }
+
+  Future<void> _refreshServerUrlInBackground(String currentUrl) async {
+    final service = _serverConfigService;
+    if (service == null) return;
+    try {
+      final remote = await service.fetchRemoteServerUrl();
+      if (remote != null &&
+          remote.isNotEmpty &&
+          remote != currentUrl &&
+          !(await _authStore.hasCustomServerOverride())) {
+        await _authStore.saveAutoServerUrl(remote);
+        _apiClient.setBaseUrl(remote);
+      }
+    } catch (_) {
+      // Best-effort background refresh
+    }
+  }
+
   Future<String> resolveServerUrl({bool forceRefresh = false}) async {
-    if (await _authStore.hasCustomServerOverride()) {
-      final manual = await _authStore.getServerUrl();
-      _apiClient.setBaseUrl(manual);
-      return manual;
+    final meta = await Future.wait<dynamic>([
+      _authStore.hasCustomServerOverride(),
+      _authStore.getServerUrl(),
+    ]);
+    final hasCustom = meta[0] as bool;
+    final cached = meta[1] as String;
+
+    if (hasCustom) {
+      _apiClient.setBaseUrl(cached);
+      return cached;
+    }
+
+    if (!forceRefresh && isStaticProductionUrl(cached)) {
+      _apiClient.setBaseUrl(cached);
+      if (_serverConfigService != null && !_backgroundConfigRefreshScheduled) {
+        _backgroundConfigRefreshScheduled = true;
+        unawaited(_refreshServerUrlInBackground(cached));
+      }
+      return cached;
     }
 
     if (_serverConfigService != null) {
@@ -129,7 +172,6 @@ class AuthService {
       }
     }
 
-    final cached = await _authStore.getServerUrl();
     _apiClient.setBaseUrl(cached);
     return cached;
   }
@@ -197,9 +239,13 @@ class AuthService {
 
   Future<UserSession?> getInstantCachedSession() async {
     try {
-      final cached = await _authStore.getCachedUser();
+      final initial = await Future.wait<dynamic>([
+        _authStore.getCachedUser(),
+        _authStore.getToken(),
+      ]);
+      final cached = initial[0] as UserSession?;
       if (cached == null) return null;
-      final token = await _authStore.getToken();
+      final token = initial[1] as String?;
       if (token != null && token.isNotEmpty) {
         return cached.copyWith(token: token, isOffline: true);
       }
@@ -220,9 +266,14 @@ class AuthService {
   /// - Network/timeout error -> falls back to cached [UserSession] (`isOffline: true`) -> [AutoLoginStatus.authenticatedOffline]
   /// - No token and no credentials -> [AutoLoginStatus.noCredentials]
   Future<AutoLoginResult> tryAutoLogin() async {
-    final token = await _authStore.getToken();
-    final creds = await _authStore.getCredentials();
-    final cached = await _authStore.getCachedUser();
+    final stored = await Future.wait<dynamic>([
+      _authStore.getToken(),
+      _authStore.getCredentials(),
+      _authStore.getCachedUser(),
+    ]);
+    final token = stored[0] as String?;
+    final creds = stored[1] as StoredCredentials?;
+    final cached = stored[2] as UserSession?;
 
     if (token != null && token.isNotEmpty) {
       try {

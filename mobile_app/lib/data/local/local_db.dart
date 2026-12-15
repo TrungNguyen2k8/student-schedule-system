@@ -26,11 +26,21 @@ class LocalDb {
       path,
       options: OpenDatabaseOptions(
         version: 5,
+        onConfigure: path == inMemoryDatabasePath ? null : _onConfigure,
         onCreate: _onCreate,
         onUpgrade: _onUpgrade,
       ),
     );
     return _db!;
+  }
+
+  Future<void> _onConfigure(Database db) async {
+    try {
+      await db.rawQuery('PRAGMA journal_mode = WAL');
+      await db.rawQuery('PRAGMA synchronous = NORMAL');
+    } catch (_) {
+      // Ignore on platforms/in-memory drivers that do not support WAL PRAGMAs.
+    }
   }
 
   Future<void> _onCreate(Database db, int version) async {
@@ -412,31 +422,37 @@ class LocalDb {
     if (pref.subjectKey.startsWith('DEMO::')) return;
     final db = await database;
     final norm = _normEmail(userEmail);
-    await db.insert(
-      'subject_reminder_prefs',
-      pref.toDbRow(norm),
-      conflictAlgorithm: ConflictAlgorithm.replace,
-    );
+    final nowIso = DateTime.now().toIso8601String();
+    await db.transaction((txn) async {
+      await txn.insert(
+        'subject_reminder_prefs',
+        pref.toDbRow(norm),
+        conflictAlgorithm: ConflictAlgorithm.replace,
+      );
 
-    // Reflect pref onto matching local schedule rows
-    final schedules = await getSchedules(norm, includeDeleted: false);
-    for (final item in schedules) {
-      if (item.isDemo) continue;
-      if (item.subjectKey == pref.subjectKey) {
-        await db.update(
-          'local_schedules',
-          {
-            'reminder_enabled': pref.enabled ? 1 : 0,
-            'reminder_lead_minutes': pref.leadMinutes,
-            'reminder_escalation_minutes': pref.escalationDelayMinutes,
-            'dirty': 1,
-            'updated_at': DateTime.now().toIso8601String(),
-          },
-          where: 'user_email = ? AND id = ?',
-          whereArgs: [norm, item.id],
-        );
+      final rows = await txn.query(
+        'local_schedules',
+        where: "user_email = ? AND is_deleted = 0 AND source != 'demo'",
+        whereArgs: [norm],
+      );
+      for (final row in rows) {
+        final item = ScheduleItem.fromDbRow(row);
+        if (!item.isDemo && item.subjectKey == pref.subjectKey) {
+          await txn.update(
+            'local_schedules',
+            {
+              'reminder_enabled': pref.enabled ? 1 : 0,
+              'reminder_lead_minutes': pref.leadMinutes,
+              'reminder_escalation_minutes': pref.escalationDelayMinutes,
+              'dirty': 1,
+              'updated_at': nowIso,
+            },
+            where: 'user_email = ? AND id = ?',
+            whereArgs: [norm, item.id],
+          );
+        }
       }
-    }
+    });
   }
 
   Future<void> updateSubjectSettings(

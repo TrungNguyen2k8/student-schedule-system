@@ -19,10 +19,8 @@ class UserAvatar extends StatelessWidget {
   static String computeInitials(String name) {
     final trimmed = name.trim();
     if (trimmed.isEmpty) return '?';
-    final parts = trimmed
-        .split(RegExp(r'\s+'))
-        .where((p) => p.isNotEmpty)
-        .toList();
+    final parts =
+        trimmed.split(RegExp(r'\s+')).where((p) => p.isNotEmpty).toList();
     if (parts.isEmpty) return '?';
     if (parts.length == 1) {
       final runes = parts.first.runes.toList();
@@ -34,21 +32,30 @@ class UserAvatar extends StatelessWidget {
     return '$first$last'.toUpperCase();
   }
 
+  static const int _maxDecodedDataUrls = 8;
+  static final Map<String, MemoryImage> _decodedDataUrlCache = {};
+
   static ImageProvider<Object>? resolveImageProvider(String rawUrl) {
     final trimmed = rawUrl.trim();
     if (trimmed.isEmpty) return null;
 
     if (trimmed.startsWith('data:image/')) {
+      final cached = _decodedDataUrlCache[trimmed];
+      if (cached != null) return cached;
       final base64Index = trimmed.indexOf(';base64,');
       if (base64Index != -1) {
-        final encoded = trimmed
-            .substring(base64Index + 8)
-            .replaceAll(RegExp(r'\s+'), '');
+        final encoded =
+            trimmed.substring(base64Index + 8).replaceAll(RegExp(r'\s+'), '');
         if (encoded.isNotEmpty) {
           try {
             final bytes = base64Decode(encoded);
             if (bytes.isNotEmpty) {
-              return MemoryImage(bytes);
+              if (_decodedDataUrlCache.length >= _maxDecodedDataUrls) {
+                _decodedDataUrlCache.remove(_decodedDataUrlCache.keys.first);
+              }
+              final image = MemoryImage(bytes);
+              _decodedDataUrlCache[trimmed] = image;
+              return image;
             }
           } catch (_) {
             return null;
@@ -79,7 +86,7 @@ class UserAvatar extends StatelessWidget {
       bgColor = scheme.primaryContainer;
       fgColor = scheme.onPrimaryContainer;
     } else {
-      final palette = AppTheme.coursePalette;
+      const palette = AppTheme.coursePalette;
       bgColor = palette[trimmedName.hashCode.abs() % palette.length];
       fgColor = ThemeData.estimateBrightnessForColor(bgColor) == Brightness.dark
           ? Colors.white
