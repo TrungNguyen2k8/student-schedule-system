@@ -29,8 +29,6 @@ class _EditSubjectModalState extends State<EditSubjectModal> {
   static const List<int> escalationOptions = [5, 10, 15, 20, 30];
 
   final _formKey = GlobalKey<FormState>();
-  late final TextEditingController _instructorController;
-  late final TextEditingController _emailController;
   late final TextEditingController _escalationController;
 
   late String _selectedColorHex;
@@ -46,13 +44,6 @@ class _EditSubjectModalState extends State<EditSubjectModal> {
     final provider = context.read<ScheduleProvider>();
     final pref = provider.prefForSchedule(widget.item);
 
-    _instructorController = TextEditingController(
-      text: pref.instructor ?? widget.item.instructor,
-    );
-    _emailController = TextEditingController(
-      text: pref.instructorEmail ?? widget.item.instructorEmail,
-    );
-
     final rawColor = (pref.colorHex != null && pref.colorHex!.trim().isNotEmpty)
         ? pref.colorHex!
         : widget.item.colorHex;
@@ -67,8 +58,6 @@ class _EditSubjectModalState extends State<EditSubjectModal> {
 
   @override
   void dispose() {
-    _instructorController.dispose();
-    _emailController.dispose();
     _escalationController.dispose();
     super.dispose();
   }
@@ -87,10 +76,8 @@ class _EditSubjectModalState extends State<EditSubjectModal> {
       final provider = context.read<ScheduleProvider>();
       await provider.updateSubjectSettings(
         referenceItem: widget.item,
-        instructor:
-            widget.item.isExam ? null : _instructorController.text.trim(),
-        instructorEmail:
-            widget.item.isExam ? null : _emailController.text.trim(),
+        instructor: null,
+        instructorEmail: null,
         colorHex: widget.item.isExam ? null : _selectedColorHex,
         reminderEnabled: _reminderEnabled,
         reminderLeadMinutes: _leadMinutes,
@@ -183,19 +170,6 @@ class _EditSubjectModalState extends State<EditSubjectModal> {
             ),
             const SizedBox(height: 16),
             if (!widget.item.isExam) ...[
-              TextFormField(
-                key: const Key('edit_subject_instructor'),
-                controller: _instructorController,
-                decoration: InputDecoration(labelText: l10n.instructor),
-              ),
-              const SizedBox(height: 12),
-              TextFormField(
-                key: const Key('edit_subject_email'),
-                controller: _emailController,
-                keyboardType: TextInputType.emailAddress,
-                decoration: InputDecoration(labelText: l10n.email),
-              ),
-              const SizedBox(height: 16),
               Text(l10n.color, style: theme.textTheme.labelLarge),
               const SizedBox(height: 8),
               if (allColorsUsed)

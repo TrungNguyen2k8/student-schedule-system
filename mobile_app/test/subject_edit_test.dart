@@ -717,7 +717,7 @@ void main() {
     );
 
     testWidgets(
-      'Regular class modal shows Room above divider, Group/Instructor/Email, plain weeks, summary, Edit left of Delete, and EditSubjectModal hides used colors & updates all sessions',
+      'Regular class modal shows Room above divider, Group/Instructor/Email, plain weeks, summary, Edit left of Delete, and EditSubjectModal hides instructor/email, hides used colors & updates all sessions',
       (tester) async {
         final now = DateTime(2026, 9, 7, 8, 0);
         final clsSession1 = ScheduleItem(
@@ -852,20 +852,13 @@ void main() {
           find.byKey(const Key('edit_exam_guard_switch')),
           findsNothing,
         );
+        expect(find.byKey(const Key('edit_subject_instructor')), findsNothing);
+        expect(find.byKey(const Key('edit_subject_email')), findsNothing);
 
         // Emerald (#10B981) used by MT1007 is hidden; own color (#3B82F6) & Amber (#F59E0B) are shown
         expect(find.byKey(const Key('edit_color_#10B981')), findsNothing);
         expect(find.byKey(const Key('edit_color_#3B82F6')), findsOneWidget);
         expect(find.byKey(const Key('edit_color_#F59E0B')), findsOneWidget);
-
-        await tester.enterText(
-          find.byKey(const Key('edit_subject_instructor')),
-          'Assoc. Prof. Pham',
-        );
-        await tester.enterText(
-          find.byKey(const Key('edit_subject_email')),
-          'pham@hcmut.edu.vn',
-        );
 
         final amberSwatch = find.byKey(const Key('edit_color_#F59E0B'));
         await tester.ensureVisible(amberSwatch);
@@ -882,20 +875,20 @@ void main() {
         await tester.tap(saveBtn);
         await tester.pumpAndSettle();
 
-        // Both sessions of CO2003 are updated
+        // Both sessions of CO2003 are updated; read-only MyBK instructor/email preserved
         final updatedSessions =
             provider.schedules.where((s) => s.courseCode == 'CO2003').toList();
         expect(updatedSessions.length, 2);
         for (final s in updatedSessions) {
-          expect(s.instructor, 'Assoc. Prof. Pham');
-          expect(s.instructorEmail, 'pham@hcmut.edu.vn');
+          expect(s.instructor, 'Dr. Nguyen');
+          expect(s.instructorEmail, 'nguyen@hcmut.edu.vn');
           expect(s.colorHex, '#F59E0B');
           expect(s.reminderEscalationMinutes, 15);
         }
 
-        // CourseDetailModal reflects updated info
-        expect(find.text('Assoc. Prof. Pham'), findsOneWidget);
-        expect(find.text('pham@hcmut.edu.vn'), findsOneWidget);
+        // CourseDetailModal reflects updated color/reminder & preserved MyBK instructor/email
+        expect(find.text('Dr. Nguyen'), findsOneWidget);
+        expect(find.text('nguyen@hcmut.edu.vn'), findsOneWidget);
         expect(
           find.text('On • 60 min before (alarm after 15 min)'),
           findsOneWidget,
@@ -1071,6 +1064,240 @@ void main() {
         expect(summaryFinder, findsOneWidget);
         expect(
           find.descendant(of: summaryFinder, matching: find.text('Off')),
+          findsOneWidget,
+        );
+      },
+    );
+
+    testWidgets(
+      'Manual course Edit opens pre-populated AddCourseModal, persists all edited fields + dirty=true to provider & LocalDb, and updates CourseDetailModal',
+      (tester) async {
+        final now = DateTime(2026, 9, 7, 8, 0);
+        final userEmail = _dummySession().email;
+        final manualCourse = ScheduleItem(
+          id: 'manual-course-1',
+          source: 'manual',
+          semester: '20261',
+          courseCode: 'CO3001',
+          subjectName: 'Software Engineering',
+          room: 'H1-101',
+          campus: 'BK-CS1',
+          groupSection: 'L01',
+          instructor: 'Dr. Le',
+          instructorEmail: 'le@hcmut.edu.vn',
+          credits: 3.0,
+          isoWeekday: 2,
+          startTime: '07:00',
+          endTime: '08:50',
+          specificWeeks: const [35, 36],
+          colorHex: '#3B82F6',
+          reminderEnabled: true,
+          reminderLeadMinutes: 60,
+          reminderEscalationMinutes: 10,
+          dirty: false,
+          updatedAt: now,
+        );
+
+        final localDb = LocalDb(
+          databaseFactoryOverride: databaseFactoryFfi,
+          dbPathOverride: inMemoryDatabasePath,
+        );
+        addTearDown(() async {
+          await tester.runAsync(() => localDb.close());
+        });
+
+        late ScheduleProvider provider;
+        await tester.runAsync(() async {
+          await localDb.upsertSchedule(userEmail, manualCourse, dirty: false);
+          provider = ScheduleProvider(
+            localDb: localDb,
+            now: now,
+            focusedDate: now,
+            enableClockTimer: false,
+          );
+          await provider.initializeForSession(
+            _dummySession(),
+            syncOnline: false,
+          );
+        });
+
+        final session = provider.schedules.first.expandSessions().first;
+
+        await tester.pumpWidget(
+          _wrapModalHost(
+            provider: provider,
+            bodyBuilder: (context) => ElevatedButton(
+              onPressed: () =>
+                  CourseDetailModal.show(context, session: session),
+              child: const Text('Open Manual'),
+            ),
+          ),
+        );
+        await tester.tap(find.text('Open Manual'));
+        await tester.pumpAndSettle();
+
+        expect(find.byType(CourseDetailModal), findsOneWidget);
+        await tester.tap(find.byKey(const Key('course_detail_edit')));
+        await tester.pumpAndSettle();
+
+        // Opens AddCourseModal (not EditSubjectModal)
+        expect(find.byType(AddCourseModal), findsOneWidget);
+        expect(find.byType(EditSubjectModal), findsNothing);
+
+        String fieldText(String key) =>
+            tester.widget<TextFormField>(find.byKey(Key(key))).controller!.text;
+
+        // Verify all fields are pre-populated
+        expect(fieldText('add_subject_name_field'), 'Software Engineering');
+        expect(fieldText('add_room_field'), 'H1-101');
+        expect(fieldText('add_campus_field'), 'BK-CS1');
+        expect(fieldText('add_course_code_field'), 'CO3001');
+        expect(fieldText('add_group_field'), 'L01');
+        expect(fieldText('add_credits_field'), '3.0');
+        expect(fieldText('add_instructor_field'), 'Dr. Le');
+        expect(fieldText('add_email_field'), 'le@hcmut.edu.vn');
+        expect(fieldText('add_semester_field'), '20261');
+        expect(fieldText('add_weeks_field'), '35, 36');
+        expect(fieldText('edit_escalation_custom_field'), '10');
+        expect(
+          tester
+              .widget<SwitchListTile>(
+                find.byKey(const Key('edit_subject_reminder_switch')),
+              )
+              .value,
+          isTrue,
+        );
+        expect(
+          find.descendant(
+            of: find.byKey(const Key('add_color_#3B82F6')),
+            matching: find.byIcon(Icons.check),
+          ),
+          findsOneWidget,
+        );
+
+        Future<void> enterField(String key, String text) async {
+          final finder = find.byKey(Key(key));
+          await tester.ensureVisible(finder);
+          await tester.enterText(finder, text);
+        }
+
+        await enterField('add_subject_name_field', 'Distributed Systems');
+        await enterField('add_room_field', 'H6-502');
+        await enterField('add_campus_field', 'BK-CS2');
+        await enterField('add_course_code_field', 'CO3093');
+        await enterField('add_group_field', 'L02');
+        await enterField('add_credits_field', '4.0');
+        await enterField('add_instructor_field', 'Prof. Tran');
+        await enterField('add_email_field', 'tran@hcmut.edu.vn');
+        await enterField('add_semester_field', '20262');
+        await enterField('add_weeks_field', '37, 38, 39');
+
+        final amberSwatch = find.byKey(const Key('add_color_#F59E0B'));
+        await tester.ensureVisible(amberSwatch);
+        await tester.tap(amberSwatch);
+        await tester.pumpAndSettle();
+
+        // Toggle reminder switch off then back on, then update lead & escalation
+        final reminderSwitch = find.byKey(
+          const Key('edit_subject_reminder_switch'),
+        );
+        await tester.ensureVisible(reminderSwitch);
+        await tester.tap(reminderSwitch);
+        await tester.pumpAndSettle();
+        expect(
+          tester.widget<SwitchListTile>(reminderSwitch).value,
+          isFalse,
+        );
+        await tester.tap(reminderSwitch);
+        await tester.pumpAndSettle();
+        expect(
+          tester.widget<SwitchListTile>(reminderSwitch).value,
+          isTrue,
+        );
+
+        final lead90Chip = find.text('90 min before');
+        await tester.ensureVisible(lead90Chip);
+        await tester.tap(lead90Chip);
+        await tester.pumpAndSettle();
+
+        await enterField('edit_escalation_custom_field', '25');
+        await tester.pumpAndSettle();
+
+        final saveBtn = find.byKey(const Key('add_course_save_button'));
+        await tester.ensureVisible(saveBtn);
+        await tester.runAsync(() async {
+          await tester.tap(saveBtn);
+          await Future<void>.delayed(const Duration(milliseconds: 50));
+        });
+        await tester.pumpAndSettle();
+
+        expect(find.byType(AddCourseModal), findsNothing);
+        expect(find.byType(CourseDetailModal), findsOneWidget);
+
+        // Verify provider.schedules
+        final inProvider = provider.schedules.firstWhere(
+          (s) => s.id == 'manual-course-1',
+        );
+        expect(inProvider.source, 'manual');
+        expect(inProvider.subjectName, 'Distributed Systems');
+        expect(inProvider.room, 'H6-502');
+        expect(inProvider.campus, 'BK-CS2');
+        expect(inProvider.courseCode, 'CO3093');
+        expect(inProvider.groupSection, 'L02');
+        expect(inProvider.credits, 4.0);
+        expect(inProvider.instructor, 'Prof. Tran');
+        expect(inProvider.instructorEmail, 'tran@hcmut.edu.vn');
+        expect(inProvider.semester, '20262');
+        expect(inProvider.specificWeeks, [37, 38, 39]);
+        expect(inProvider.colorHex, '#F59E0B');
+        expect(inProvider.reminderEnabled, isTrue);
+        expect(inProvider.reminderLeadMinutes, 90);
+        expect(inProvider.reminderEscalationMinutes, 25);
+        expect(inProvider.dirty, isTrue);
+
+        // Verify localDb.getSchedules
+        final persistedList = await tester.runAsync(
+          () => localDb.getSchedules(userEmail),
+        );
+        final persisted = persistedList!.firstWhere(
+          (s) => s.id == 'manual-course-1',
+        );
+        expect(persisted.source, 'manual');
+        expect(persisted.subjectName, 'Distributed Systems');
+        expect(persisted.room, 'H6-502');
+        expect(persisted.campus, 'BK-CS2');
+        expect(persisted.courseCode, 'CO3093');
+        expect(persisted.groupSection, 'L02');
+        expect(persisted.credits, 4.0);
+        expect(persisted.instructor, 'Prof. Tran');
+        expect(persisted.instructorEmail, 'tran@hcmut.edu.vn');
+        expect(persisted.semester, '20262');
+        expect(persisted.specificWeeks, [37, 38, 39]);
+        expect(persisted.colorHex, '#F59E0B');
+        expect(persisted.reminderEnabled, isTrue);
+        expect(persisted.reminderLeadMinutes, 90);
+        expect(persisted.reminderEscalationMinutes, 25);
+        expect(persisted.dirty, isTrue);
+
+        // Verify CourseDetailModal displays the updated fields
+        expect(find.text('Distributed Systems'), findsOneWidget);
+        expect(find.text('CO3093'), findsOneWidget);
+        expect(
+          find.descendant(
+            of: find.byKey(const Key('course_detail_room_section')),
+            matching: find.text('H6-502'),
+          ),
+          findsOneWidget,
+        );
+        expect(find.text('BK-CS2'), findsOneWidget);
+        expect(find.text('L02'), findsOneWidget);
+        expect(find.text('4.0'), findsOneWidget);
+        expect(find.text('Prof. Tran'), findsOneWidget);
+        expect(find.text('tran@hcmut.edu.vn'), findsOneWidget);
+        expect(find.text('20262'), findsOneWidget);
+        expect(find.text('37, 38, 39'), findsOneWidget);
+        expect(
+          find.text('On • 90 min before (alarm after 25 min)'),
           findsOneWidget,
         );
       },

@@ -826,6 +826,77 @@ class ScheduleProvider extends ChangeNotifier {
     }
   }
 
+  Future<void> updateManualSchedule(
+    ScheduleItem updatedItem, {
+    bool? examGuardEnabled,
+  }) async {
+    if (updatedItem.isDemo || updatedItem.source != 'manual') return;
+
+    _mutationEpoch++;
+    final nowTs = DateTime.now();
+    final clampedEsc = updatedItem.reminderEscalationMinutes.clamp(1, 120);
+    final normalizedColor = updatedItem.isExam
+        ? AppTheme.examColorHex
+        : AppTheme.normalizeHex(updatedItem.colorHex);
+    final effectiveItem = updatedItem.copyWith(
+      source: 'manual',
+      dirty: true,
+      isDeleted: false,
+      colorHex: normalizedColor,
+      reminderEscalationMinutes: clampedEsc,
+      updatedAt: nowTs,
+    );
+
+    final updatedList = List<ScheduleItem>.from(_schedules);
+    final idx = updatedList.indexWhere((s) => s.id == effectiveItem.id);
+    if (idx >= 0) {
+      updatedList[idx] = effectiveItem;
+    } else {
+      updatedList.add(effectiveItem);
+    }
+    _schedules = updatedList;
+
+    final existingPref = _reminderPrefs[effectiveItem.subjectKey];
+    final pref = SubjectReminderPref(
+      subjectKey: effectiveItem.subjectKey,
+      enabled: effectiveItem.reminderEnabled,
+      leadMinutes: effectiveItem.reminderLeadMinutes,
+      escalationDelayMinutes: clampedEsc,
+      examGuardEnabled:
+          examGuardEnabled ?? existingPref?.examGuardEnabled ?? true,
+      instructor: effectiveItem.isExam
+          ? null
+          : (effectiveItem.instructor.trim().isEmpty
+              ? null
+              : effectiveItem.instructor.trim()),
+      instructorEmail: effectiveItem.isExam
+          ? null
+          : (effectiveItem.instructorEmail.trim().isEmpty
+              ? null
+              : effectiveItem.instructorEmail.trim()),
+      colorHex: effectiveItem.isExam ? null : effectiveItem.colorHex,
+      updatedAt: nowTs,
+    );
+    _reminderPrefs = Map<String, SubjectReminderPref>.from(_reminderPrefs)
+      ..[effectiveItem.subjectKey] = pref;
+
+    _recomputeSessions();
+    if (!_disposed) notifyListeners();
+
+    final db = _localDb;
+    final user = _session;
+    if (db != null && user != null) {
+      await db.upsertSchedule(user.email, effectiveItem, dirty: true);
+      await db.upsertReminderPref(user.email, pref);
+    }
+
+    await _rescheduleAlarms();
+
+    if (user != null && !user.isOffline && _syncService != null) {
+      unawaited(syncWithServer(runMybkScrape: false));
+    }
+  }
+
   Future<void> logout() async {
     _mutationEpoch++;
     await _authService?.logout();

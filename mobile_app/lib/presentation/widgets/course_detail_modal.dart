@@ -6,6 +6,7 @@ import 'package:student_schedule_app/core/utils/iso_calendar.dart';
 import 'package:student_schedule_app/data/models/schedule_item.dart';
 import 'package:student_schedule_app/l10n/app_localizations.dart';
 import 'package:student_schedule_app/presentation/providers/schedule_provider.dart';
+import 'package:student_schedule_app/presentation/widgets/add_course_modal.dart';
 import 'package:student_schedule_app/presentation/widgets/edit_subject_modal.dart';
 
 class CourseDetailModal extends StatelessWidget {
@@ -64,9 +65,19 @@ class CourseDetailModal extends StatelessWidget {
 
     if (confirmed != true) return;
 
+    final live = provider.schedules.cast<ScheduleItem?>().firstWhere(
+          (item) => item?.id == session.schedule.id,
+          orElse: () => session.schedule,
+        )!;
+    final weekToDelete = live.specificWeeks.contains(session.week)
+        ? session.week
+        : (live.specificWeeks.isNotEmpty
+            ? live.specificWeeks.first
+            : session.week);
+
     final snapshot = await provider.deleteSessionWeek(
-      session.schedule,
-      session.week,
+      live,
+      weekToDelete,
     );
 
     if (navigator.canPop()) {
@@ -133,8 +144,9 @@ class CourseDetailModal extends StatelessWidget {
                   children: [
                     TextButton.icon(
                       key: const Key('course_detail_edit'),
-                      onPressed: () =>
-                          EditSubjectModal.show(context, item: liveItem),
+                      onPressed: () => liveItem.source == 'manual'
+                          ? AddCourseModal.show(context, initialItem: liveItem)
+                          : EditSubjectModal.show(context, item: liveItem),
                       icon: const Icon(Icons.edit_outlined),
                       label: Text(l10n.edit),
                     ),
