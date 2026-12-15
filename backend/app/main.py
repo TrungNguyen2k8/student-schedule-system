@@ -7,6 +7,7 @@ from pathlib import Path
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from app.config import settings
@@ -78,3 +79,29 @@ app.include_router(admin_router)
 def health() -> dict[str, str]:
     """Liveness check endpoint."""
     return {"status": "ok"}
+
+
+@app.get("/.well-known/assetlinks.json")
+def assetlinks() -> JSONResponse:
+    """Serve Android Digital Asset Links for App Links and Credential Manager passkeys."""
+    fingerprints = [
+        fp.strip()
+        for fp in settings.ANDROID_CERT_SHA256.split(",")
+        if fp.strip()
+    ]
+    return JSONResponse(
+        content=[
+            {
+                "relation": [
+                    "delegate_permission/common.handle_all_urls",
+                    "delegate_permission/common.get_login_creds",
+                ],
+                "target": {
+                    "namespace": "android_app",
+                    "package_name": "com.student.schedule",
+                    "sha256_cert_fingerprints": fingerprints,
+                },
+            }
+        ],
+        headers={"Cache-Control": "public, max-age=3600"},
+    )

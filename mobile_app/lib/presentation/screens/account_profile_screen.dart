@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
+import 'package:student_schedule_app/data/models/passkey_info.dart';
 import 'package:student_schedule_app/data/remote/api_client.dart';
 import 'package:student_schedule_app/l10n/app_localizations.dart';
 import 'package:student_schedule_app/presentation/providers/schedule_provider.dart';
@@ -32,6 +33,11 @@ class _AccountProfileScreenState extends State<AccountProfileScreen> {
   int _remainingSeconds = 0;
   Timer? _codeTimer;
   int _devTapCount = 0;
+  List<PasskeyInfo> _passkeys = const [];
+  bool _loadingPasskeys = false;
+  bool _registeringPasskey = false;
+  String? _deletingPasskeyId;
+  String? _passkeyError;
 
   @override
   void initState() {
@@ -40,6 +46,9 @@ class _AccountProfileScreenState extends State<AccountProfileScreen> {
     _fullNameController.text = session?.fullName ?? '';
     _avatarUrl = session?.avatarUrl ?? '';
     _fullNameController.addListener(_onNameChanged);
+    if (widget.authService != null) {
+      _loadPasskeys();
+    }
   }
 
   void _onNameChanged() {
@@ -282,6 +291,173 @@ class _AccountProfileScreenState extends State<AccountProfileScreen> {
     messenger
       ..hideCurrentSnackBar()
       ..showSnackBar(SnackBar(content: Text(l10n.copiedToClipboard)));
+  }
+
+  Future<void> _loadPasskeys() async {
+    final auth = widget.authService;
+    if (auth == null) return;
+    setState(() {
+      _loadingPasskeys = true;
+      _passkeyError = null;
+    });
+
+    try {
+      final list = await auth.listPasskeys();
+      if (!mounted) return;
+      setState(() {
+        _passkeys = list;
+      });
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      final l10n = AppLocalizations.of(context);
+      setState(() {
+        _passkeyError = e.isNetworkError
+            ? (l10n?.networkError ?? e.message)
+            : e.message;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _passkeyError = e.toString().replaceFirst('Exception: ', '').trim();
+      });
+    } finally {
+      if (mounted) {
+        setState(() => _loadingPasskeys = false);
+      }
+    }
+  }
+
+  Future<void> _registerPasskey() async {
+    final auth = widget.authService;
+    if (auth == null || _registeringPasskey || _deletingPasskeyId != null) {
+      return;
+    }
+    final l10n = AppLocalizations.of(context)!;
+    final messenger = ScaffoldMessenger.of(context);
+
+    setState(() {
+      _registeringPasskey = true;
+      _passkeyError = null;
+    });
+
+    try {
+      await auth.registerPasskey(deviceName: 'Android');
+      if (!mounted) return;
+      await _loadPasskeys();
+      if (!mounted) return;
+      messenger
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text(l10n.passkeyAddedSuccess)));
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      if (e.message == 'PASSKEY_CANCELLED') {
+        return;
+      }
+      setState(() {
+        _passkeyError = e.isNetworkError
+            ? l10n.networkError
+            : l10n.passkeyFailed(e.message);
+      });
+    } catch (e) {
+      if (!mounted) return;
+      final msg = e.toString().replaceFirst('Exception: ', '').trim();
+      setState(() {
+        _passkeyError = l10n.passkeyFailed(msg);
+      });
+    } finally {
+      if (mounted) {
+        setState(() => _registeringPasskey = false);
+      }
+    }
+  }
+
+  Future<void> _confirmDeletePasskey(PasskeyInfo passkey) async {
+    final auth = widget.authService;
+    if (auth == null || _deletingPasskeyId != null || _registeringPasskey) {
+      return;
+    }
+    final l10n = AppLocalizations.of(context)!;
+    final messenger = ScaffoldMessenger.of(context);
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) {
+        final dialogScheme = Theme.of(dialogContext).colorScheme;
+        return AlertDialog(
+          key: const Key('passkey_delete_confirm_dialog'),
+          title: Text(l10n.areYouSure),
+          content: Text(l10n.passkeyDeleteConfirm),
+          actions: [
+            TextButton(
+              key: const Key('passkey_delete_cancel'),
+              onPressed: () => Navigator.of(dialogContext).pop(false),
+              child: Text(l10n.cancel),
+            ),
+            FilledButton(
+              key: const Key('passkey_delete_confirm'),
+              style: FilledButton.styleFrom(
+                backgroundColor: dialogScheme.error,
+                foregroundColor: dialogScheme.onError,
+              ),
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+              child: Text(l10n.delete),
+            ),
+          ],
+        );
+      },
+    );
+    if (confirmed != true || !mounted) return;
+
+    setState(() {
+      _deletingPasskeyId = passkey.id;
+      _passkeyError = null;
+    });
+
+    try {
+      await auth.deletePasskey(passkey.id);
+      if (!mounted) return;
+      await _loadPasskeys();
+      if (!mounted) return;
+      messenger
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text(l10n.passkeyDeletedSuccess)));
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _passkeyError = e.isNetworkError ? l10n.networkError : e.message;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _passkeyError = e.toString().replaceFirst('Exception: ', '').trim();
+      });
+    } finally {
+      if (mounted) {
+        setState(() => _deletingPasskeyId = null);
+      }
+    }
+  }
+
+  String _formatPasskeyDate(DateTime dt) {
+    final local = dt.toLocal();
+    final d = local.day.toString().padLeft(2, '0');
+    final m = local.month.toString().padLeft(2, '0');
+    final y = local.year.toString();
+    return '$d/$m/$y';
+  }
+
+  String _passkeySubtitle(PasskeyInfo passkey) {
+    final parts = <String>[];
+    if (passkey.createdAt != null) {
+      parts.add(_formatPasskeyDate(passkey.createdAt!));
+    }
+    if (passkey.lastUsedAt != null) {
+      parts.add(_formatPasskeyDate(passkey.lastUsedAt!));
+    }
+    if (parts.isEmpty) {
+      return passkey.deviceType;
+    }
+    return parts.join(' • ');
   }
 
   @override
@@ -594,6 +770,123 @@ class _AccountProfileScreenState extends State<AccountProfileScreen> {
                                 )
                               : const Icon(Icons.key_outlined),
                           label: Text(l10n.generateWebCode),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 16),
+                Card(
+                  key: const Key('profile_passkey_card'),
+                  child: Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Row(
+                          children: [
+                            Icon(Icons.fingerprint, color: scheme.primary),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Text(
+                                l10n.passkeySectionTitle,
+                                style: theme.textTheme.titleMedium?.copyWith(
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          l10n.passkeySectionHint,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: scheme.onSurfaceVariant,
+                          ),
+                        ),
+                        if (_passkeyError != null) ...[
+                          const SizedBox(height: 12),
+                          Container(
+                            padding: const EdgeInsets.all(10),
+                            decoration: BoxDecoration(
+                              color: scheme.errorContainer,
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            child: Text(
+                              _passkeyError!,
+                              style: TextStyle(color: scheme.onErrorContainer),
+                            ),
+                          ),
+                        ],
+                        if (_loadingPasskeys && _passkeys.isEmpty) ...[
+                          const SizedBox(height: 14),
+                          const Center(
+                            child: SizedBox(
+                              width: 22,
+                              height: 22,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            ),
+                          ),
+                        ] else if (_passkeys.isEmpty) ...[
+                          const SizedBox(height: 12),
+                          Text(
+                            l10n.passkeyEmpty,
+                            style: theme.textTheme.bodyMedium?.copyWith(
+                              color: scheme.onSurfaceVariant,
+                            ),
+                          ),
+                        ] else ...[
+                          const SizedBox(height: 12),
+                          for (final passkey in _passkeys)
+                            ListTile(
+                              key: ValueKey('passkey_row_${passkey.id}'),
+                              contentPadding: EdgeInsets.zero,
+                              leading: const Icon(Icons.key_outlined),
+                              title: Text(
+                                passkey.deviceName.trim().isNotEmpty
+                                    ? passkey.deviceName
+                                    : l10n.passkeyDeviceLabel,
+                              ),
+                              subtitle: Text(_passkeySubtitle(passkey)),
+                              trailing: IconButton(
+                                key: ValueKey('delete_passkey_${passkey.id}'),
+                                onPressed:
+                                    (!canInteract ||
+                                        _registeringPasskey ||
+                                        _deletingPasskeyId != null)
+                                    ? null
+                                    : () => _confirmDeletePasskey(passkey),
+                                icon: _deletingPasskeyId == passkey.id
+                                    ? const SizedBox(
+                                        width: 18,
+                                        height: 18,
+                                        child: CircularProgressIndicator(
+                                          strokeWidth: 2,
+                                        ),
+                                      )
+                                    : const Icon(Icons.delete_outline),
+                              ),
+                            ),
+                        ],
+                        const SizedBox(height: 14),
+                        FilledButton.tonalIcon(
+                          key: const Key('register_passkey_button'),
+                          onPressed:
+                              (!canInteract ||
+                                  _registeringPasskey ||
+                                  _deletingPasskeyId != null)
+                              ? null
+                              : _registerPasskey,
+                          icon: _registeringPasskey
+                              ? const SizedBox(
+                                  width: 18,
+                                  height: 18,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                  ),
+                                )
+                              : const Icon(Icons.fingerprint),
+                          label: Text(l10n.addPasskeyButton),
                         ),
                       ],
                     ),

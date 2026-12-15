@@ -22,7 +22,7 @@ export interface LayoutOptions {
   isAdmin?: boolean;
   canViewStats?: boolean;
   portalUser?: PortalUserSummary | null;
-  defaultTab?: "analytics" | "schedule";
+  defaultTab?: "analytics" | "schedule" | "security";
   head?: string;
   content: string;
   scripts?: string;
@@ -163,8 +163,10 @@ export function renderLayout(options: LayoutOptions): string {
       ? "badge-emerald"
       : "";
 
-  const defaultTab: "analytics" | "schedule" =
-    options.defaultTab === "analytics" && canViewStats
+  const defaultTab: "analytics" | "schedule" | "security" =
+    options.defaultTab === "security"
+      ? "security"
+      : options.defaultTab === "analytics" && canViewStats
       ? "analytics"
       : options.defaultTab === "schedule"
       ? "schedule"
@@ -206,6 +208,19 @@ export function renderLayout(options: LayoutOptions): string {
           <line x1="3" y1="10" x2="21" y2="10"></line>
         </svg>
         <span data-i18n="nav.schedule">Thời khóa biểu Excel</span>
+      </button>`;
+
+  const securityNavHtml = `<button
+        type="button"
+        class="sidebar-nav-item${defaultTab === "security" ? " is-active" : ""}"
+        data-nav-tab="security"
+        ${defaultTab === "security" ? 'aria-current="page"' : ""}
+      >
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
+          <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
+        </svg>
+        <span data-i18n="nav.security">Bảo mật &amp; Passkey</span>
       </button>`;
 
   return `<!DOCTYPE html>
@@ -263,6 +278,7 @@ export function renderLayout(options: LayoutOptions): string {
         <nav class="sidebar-nav" aria-label="Portal navigation">
           ${analyticsNavHtml}
           ${scheduleNavHtml}
+          ${securityNavHtml}
         </nav>
       </div>
 

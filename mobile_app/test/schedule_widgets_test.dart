@@ -677,7 +677,7 @@ void main() {
         expect(permY < updateY, isTrue);
         expect(updateY < changePasswordY, isTrue);
         expect(changePasswordY < logoutY, isTrue);
-        expect(find.textContaining('v1.11.0'), findsOneWidget);
+        expect(find.textContaining('v1.12.0'), findsOneWidget);
 
         // Online/offline icons & status labels must not appear anywhere in header or drawer
         expect(find.byIcon(Icons.cloud_off), findsNothing);

@@ -7,6 +7,7 @@ export interface Env {
   ACCESS_TOKEN_EXPIRE_MINUTES: string;
   GOOGLE_CLIENT_ID?: string;
   GOOGLE_CLIENT_SECRET?: string;
+  ANDROID_CERT_SHA256?: string;
 }
 
 export interface UserRow {
@@ -166,4 +167,37 @@ export interface AppVariables {
 export interface AppEnv {
   Bindings: Env;
   Variables: AppVariables;
+}
+
+export interface UserPasskeyRow {
+  id: string;
+  user_id: number;
+  credential_id: string;
+  public_key: string;
+  counter: number;
+  transports: string;
+  device_type: string;
+  backed_up: number;
+  device_name: string;
+  created_at: string;
+  last_used_at: string | null;
+}
+
+export interface UserPasskeyOut {
+  id: string;
+  credential_id: string;
+  device_name: string;
+  device_type: string;
+  backed_up: boolean;
+  created_at: string;
+  last_used_at: string | null;
+}
+
+export interface WebauthnChallengeRow {
+  id: string;
+  challenge: string;
+  user_id: number | null;
+  purpose: string;
+  expires_at: string;
+  created_at: string;
 }

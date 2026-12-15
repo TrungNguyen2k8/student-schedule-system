@@ -184,5 +184,16 @@
   "codeExpiresIn": "Hết hạn sau {time}",
   "copiedToClipboard": "Đã sao chép vào bộ nhớ tạm",
   "tapCodeToCopy": "Chạm vào mã để sao chép",
-  "codeExpired": "Mã đã hết hạn. Vui lòng tạo mã mới."
+  "codeExpired": "Mã đã hết hạn. Vui lòng tạo mã mới.",
+  "signInWithPasskey": "Đăng nhập bằng Passkey",
+  "passkeyNoCredential": "Không tìm thấy Passkey trên thiết bị này. Vui lòng đăng nhập và thêm Passkey trong Hồ sơ tài khoản.",
+  "passkeyFailed": "Đăng nhập Passkey thất bại: {error}",
+  "passkeySectionTitle": "Vân tay & Khóa màn hình",
+  "passkeySectionHint": "Sử dụng vân tay, khuôn mặt hoặc khóa màn hình trên thiết bị để đăng nhập nhanh mà không cần nhập mật khẩu.",
+  "addPasskeyButton": "Thêm Passkey trên thiết bị này",
+  "passkeyEmpty": "Chưa có Passkey nào được đăng ký.",
+  "passkeyAddedSuccess": "Đã thêm Passkey cho thiết bị này.",
+  "passkeyDeletedSuccess": "Đã xóa Passkey.",
+  "passkeyDeleteConfirm": "Xóa Passkey này? Bạn sẽ không thể dùng nó để đăng nhập trên thiết bị đó nữa.",
+  "passkeyDeviceLabel": "Thiết bị Android"
 }

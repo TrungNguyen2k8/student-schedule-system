@@ -9,7 +9,7 @@ from typing import Any
 import bcrypt
 import jwt
 from cryptography.fernet import Fernet, InvalidToken
-from fastapi import Depends, HTTPException, status
+from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import func
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
@@ -138,6 +138,40 @@ def get_current_user(
 
     try:
         payload = decode_access_token(credentials.credentials)
+        user_id = int(payload.get("sub", ""))
+    except (jwt.PyJWTError, ValueError, TypeError) as exc:
+        raise auth_error from exc
+
+    user = db.get(User, user_id)
+    if user is None:
+        raise auth_error
+    return user
+
+
+def get_current_user_or_cookie(
+    request: Request,
+    credentials: HTTPAuthorizationCredentials | None = Depends(_bearer_scheme),
+    db: Session = Depends(get_db),
+) -> User:
+    """FastAPI dependency accepting either Bearer JWT or the admin_token HttpOnly cookie."""
+    auth_error = HTTPException(
+        status_code=status.HTTP_401_UNAUTHORIZED,
+        detail="Not authenticated",
+        headers={"WWW-Authenticate": "Bearer"},
+    )
+    token: str | None = None
+    if credentials is not None and credentials.scheme.lower() == "bearer":
+        token = credentials.credentials
+    else:
+        cookie_token = request.cookies.get("admin_token")
+        if cookie_token:
+            token = cookie_token
+
+    if not token:
+        raise auth_error
+
+    try:
+        payload = decode_access_token(token)
         user_id = int(payload.get("sub", ""))
     except (jwt.PyJWTError, ValueError, TypeError) as exc:
         raise auth_error from exc

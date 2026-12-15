@@ -8,6 +8,8 @@ import type {
   ScheduleOut,
   ScheduleRow,
   UserOut,
+  UserPasskeyOut,
+  UserPasskeyRow,
   UserRow,
 } from "./types";
 
@@ -17,11 +19,14 @@ const PBKDF2_DK_BYTES = 32;
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 
+export const DEFAULT_ANDROID_CERT_SHA256 =
+  "38:D1:7E:CB:AD:73:16:FD:33:C7:30:2E:E0:69:E2:32:AB:BF:30:D5:EC:57:0E:F1:4C:31:01:81:B2:20:52:E2";
+
 export function utcNowIso(): string {
   return new Date().toISOString();
 }
 
-function bytesToBase64Url(bytes: Uint8Array): string {
+export function bytesToBase64Url(bytes: Uint8Array): string {
   let binary = "";
   for (let i = 0; i < bytes.length; i++) {
     binary += String.fromCharCode(bytes[i]);
@@ -29,18 +34,68 @@ function bytesToBase64Url(bytes: Uint8Array): string {
   return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
 }
 
-function base64UrlToBytes(input: string): Uint8Array {
+export function base64UrlToBytes(input: string): Uint8Array<ArrayBuffer> {
   let b64 = input.replace(/-/g, "+").replace(/_/g, "/");
   const mod = b64.length % 4;
   if (mod === 2) b64 += "==";
   else if (mod === 3) b64 += "=";
   else if (mod === 1) throw new Error("Invalid base64url string");
   const binary = atob(b64);
-  const bytes = new Uint8Array(binary.length);
+  const bytes = new Uint8Array(new ArrayBuffer(binary.length));
   for (let i = 0; i < binary.length; i++) {
     bytes[i] = binary.charCodeAt(i);
   }
   return bytes;
+}
+
+export function hexToBase64UrlNoPad(hexWithColons: string): string {
+  const cleanHex = hexWithColons.replace(/[^0-9a-fA-F]/g, "");
+  if (cleanHex.length === 0 || cleanHex.length % 2 !== 0) {
+    throw new Error("Invalid hex fingerprint");
+  }
+  const bytes = new Uint8Array(cleanHex.length / 2);
+  for (let i = 0; i < bytes.length; i++) {
+    bytes[i] = Number.parseInt(cleanHex.slice(i * 2, i * 2 + 2), 16);
+  }
+  return bytesToBase64Url(bytes);
+}
+
+export function getAndroidCertFingerprints(
+  env: Pick<Env, "ANDROID_CERT_SHA256">
+): string[] {
+  const raw = (env.ANDROID_CERT_SHA256 || "").trim();
+  if (!raw) {
+    return [DEFAULT_ANDROID_CERT_SHA256];
+  }
+  const parsed = raw
+    .split(",")
+    .map((fp) => fp.trim().toUpperCase())
+    .filter(Boolean);
+  return parsed.length > 0 ? parsed : [DEFAULT_ANDROID_CERT_SHA256];
+}
+
+export function getWebAuthnConfig(c: Context<AppEnv>): {
+  rpName: string;
+  rpID: string;
+  requestOrigin: string;
+  fingerprints: string[];
+  allowedOrigins: string[];
+} {
+  const url = new URL(c.req.url);
+  const requestOrigin = url.origin;
+  const rpID = url.hostname;
+  const fingerprints = getAndroidCertFingerprints(c.env);
+  const allowedOrigins = [
+    requestOrigin,
+    ...fingerprints.map((fp) => `android:apk-key-hash:${hexToBase64UrlNoPad(fp)}`),
+  ];
+  return {
+    rpName: "BK Cal",
+    rpID,
+    requestOrigin,
+    fingerprints,
+    allowedOrigins,
+  };
 }
 
 function utf8ToBase64Url(text: string): string {
@@ -690,5 +745,17 @@ export function serializeDemoSchedule(row: DemoScheduleRow): ScheduleOut {
     reminder_escalation_minutes: 10,
     is_deleted: false,
     updated_at: row.updated_at,
+  };
+}
+
+export function serializePasskey(row: UserPasskeyRow): UserPasskeyOut {
+  return {
+    id: row.id,
+    credential_id: row.credential_id,
+    device_name: row.device_name ?? "",
+    device_type: row.device_type ?? "multiDevice",
+    backed_up: Boolean(row.backed_up),
+    created_at: row.created_at,
+    last_used_at: row.last_used_at ?? null,
   };
 }

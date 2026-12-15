@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:http/http.dart' as http;
 
+import 'package:student_schedule_app/data/models/passkey_info.dart';
 import 'package:student_schedule_app/data/models/schedule_item.dart';
 import 'package:student_schedule_app/data/models/user_session.dart';
 
@@ -376,6 +377,115 @@ class ApiClient {
     );
     final data = _decodeOrThrow(res) as Map<String, dynamic>;
     return UserSession.fromJson(data, token: token, isOffline: false);
+  }
+
+  Future<({String challengeId, Map<String, dynamic> options})>
+  getPasskeyRegisterOptions(String token) async {
+    final res = await _send(
+      () => _client.post(
+        _uri('/api/auth/passkey/register/options'),
+        headers: _headers(token: token),
+      ),
+    );
+    final data = _decodeOrThrow(res) as Map<String, dynamic>;
+    final challengeId = (data['challenge_id'] ?? '').toString();
+    final rawOptions = data['options'];
+    final options = rawOptions is Map
+        ? Map<String, dynamic>.from(rawOptions)
+        : <String, dynamic>{};
+    return (challengeId: challengeId, options: options);
+  }
+
+  Future<PasskeyInfo> verifyPasskeyRegister(
+    String token, {
+    required String challengeId,
+    required Map<String, dynamic> credential,
+    String? deviceName,
+  }) async {
+    final trimmedName = deviceName?.trim();
+    final res = await _send(
+      () => _client.post(
+        _uri('/api/auth/passkey/register/verify'),
+        headers: _headers(token: token),
+        body: jsonEncode({
+          'challenge_id': challengeId,
+          'credential': credential,
+          if (trimmedName != null && trimmedName.isNotEmpty)
+            'device_name': trimmedName,
+        }),
+      ),
+    );
+    final data = _decodeOrThrow(res) as Map<String, dynamic>;
+    final rawPasskey = data['passkey'];
+    final passkeyJson = rawPasskey is Map
+        ? Map<String, dynamic>.from(rawPasskey)
+        : data;
+    return PasskeyInfo.fromJson(passkeyJson);
+  }
+
+  Future<({String challengeId, Map<String, dynamic> options})>
+  getPasskeyLoginOptions({String? identifier}) async {
+    final trimmed = identifier?.trim();
+    final res = await _send(
+      () => _client.post(
+        _uri('/api/auth/passkey/login/options'),
+        headers: _headers(),
+        body: jsonEncode({
+          if (trimmed != null && trimmed.isNotEmpty) 'identifier': trimmed,
+        }),
+      ),
+    );
+    final data = _decodeOrThrow(res) as Map<String, dynamic>;
+    final challengeId = (data['challenge_id'] ?? '').toString();
+    final rawOptions = data['options'];
+    final options = rawOptions is Map
+        ? Map<String, dynamic>.from(rawOptions)
+        : <String, dynamic>{};
+    return (challengeId: challengeId, options: options);
+  }
+
+  Future<AuthApiResult> verifyPasskeyLogin({
+    required String challengeId,
+    required Map<String, dynamic> credential,
+    String? deviceId,
+  }) async {
+    final res = await _send(
+      () => _client.post(
+        _uri('/api/auth/passkey/login/verify'),
+        headers: _headers(),
+        body: jsonEncode({
+          'challenge_id': challengeId,
+          'credential': credential,
+          if (deviceId != null && deviceId.trim().isNotEmpty)
+            'device_id': deviceId.trim(),
+        }),
+      ),
+    );
+    return _parseAuthApiResult(res);
+  }
+
+  Future<List<PasskeyInfo>> listPasskeys(String token) async {
+    final res = await _send(
+      () => _client.get(
+        _uri('/api/auth/passkeys'),
+        headers: _headers(token: token),
+      ),
+    );
+    final data = _decodeOrThrow(res) as Map<String, dynamic>;
+    final rawList = data['passkeys'] as List<dynamic>? ?? const [];
+    return rawList
+        .map((e) => PasskeyInfo.fromJson(Map<String, dynamic>.from(e as Map)))
+        .toList();
+  }
+
+  Future<void> deletePasskey(String token, String passkeyId) async {
+    final res = await _send(
+      () => _client.delete(
+        _uri('/api/auth/passkeys/$passkeyId'),
+        headers: _headers(token: token),
+      ),
+    );
+    _decodeOrThrow(res);
   }
 
   Future<({int scheduleVersion, List<ScheduleItem> schedules})> listSchedules(

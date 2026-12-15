@@ -11,6 +11,7 @@
       "brand.portal": "Web Portal",
       "nav.analytics": "Thống kê & Tài khoản",
       "nav.schedule": "Nhập lịch Excel",
+      "nav.security": "Bảo mật & Passkey",
       "pref.theme": "Giao diện",
       "pref.language": "Ngôn ngữ",
       "theme.light": "Sáng",
@@ -22,6 +23,7 @@
       "login.title": "Đăng nhập Web Portal",
       "login.subtitle": "Quản lý và đồng bộ thời khóa biểu Excel lên ứng dụng BK Cal trên điện thoại.",
       "login.googleBtn": "Đăng nhập bằng Google",
+      "login.passkeyBtn": "Đăng nhập bằng Passkey",
       "login.codeDivider": "hoặc dùng mã từ app điện thoại",
       "login.codeLabel": "Mã đăng nhập 6 chữ số (Web Login Code)",
       "login.codePlaceholder": "Nhập 6 chữ số từ app (VD: 123456)",
@@ -190,6 +192,31 @@
       "msg.userDeleted": "Đã xóa tài khoản \"{email}\" và dữ liệu liên quan.",
       "confirm.deleteDemo": "Xác nhận xóa toàn bộ thời khóa biểu Excel đang lưu? Hành động này không thể hoàn tác.",
       "confirm.deleteUser": "Xác nhận xóa vĩnh viễn tài khoản \"{email}\" (bao gồm toàn bộ lịch và lịch sử đăng nhập)?",
+
+      "passkey.title": "Bảo mật & Passkey (Đăng nhập không mật khẩu)",
+      "passkey.subtitle": "Thêm Passkey bằng vân tay, Face ID, Windows Hello hoặc khóa bảo mật để đăng nhập nhanh trên trình duyệt và ứng dụng Android.",
+      "passkey.deviceNameLabel": "Tên thiết bị (tùy chọn)",
+      "passkey.deviceNamePlaceholder": "VD: Laptop cá nhân, Pixel 8...",
+      "passkey.registerBtn": "Thêm Passkey mới",
+      "passkey.registeringBtn": "Đang tạo Passkey...",
+      "passkey.loggingInBtn": "Đang xác thực Passkey...",
+      "passkey.listTitle": "Passkey đã đăng ký",
+      "passkey.loading": "Đang tải danh sách Passkey...",
+      "passkey.empty": "Chưa có Passkey nào được đăng ký cho tài khoản này.",
+      "passkey.unsupported": "Trình duyệt hoặc kết nối hiện tại không hỗ trợ WebAuthn Passkey (cần HTTPS hoặc localhost).",
+      "passkey.cancelled": "Thao tác Passkey đã bị hủy hoặc hết thời gian chờ.",
+      "passkey.registerSuccess": "Đã thêm Passkey mới thành công!",
+      "passkey.deleteBtn": "Xóa",
+      "passkey.deleteConfirm": "Xóa Passkey \"{name}\"? Bạn sẽ không thể dùng Passkey này để đăng nhập nữa.",
+      "passkey.deleteSuccess": "Đã xóa Passkey \"{name}\".",
+      "passkey.backedUp": "Đã đồng bộ",
+      "passkey.deviceTypeMulti": "Đa thiết bị",
+      "passkey.deviceTypeSingle": "Một thiết bị",
+      "passkey.createdAt": "Tạo lúc:",
+      "passkey.lastUsedAt": "Dùng gần nhất:",
+      "passkey.neverUsed": "Chưa sử dụng",
+      "passkey.unnamedDevice": "Passkey không tên",
+      "passkey.errorGeneric": "Xác thực Passkey thất bại.",
     },
     en: {
       "brand.admin": "Admin Console & Web Portal",
@@ -197,6 +224,7 @@
       "brand.portal": "Web Portal",
       "nav.analytics": "Analytics & Users",
       "nav.schedule": "Excel Schedule",
+      "nav.security": "Security & Passkeys",
       "pref.theme": "Theme",
       "pref.language": "Language",
       "theme.light": "Light",
@@ -208,6 +236,7 @@
       "login.title": "Sign in to Web Portal",
       "login.subtitle": "Manage and sync your Excel timetable directly to the BK Cal mobile app.",
       "login.googleBtn": "Sign in with Google",
+      "login.passkeyBtn": "Sign in with Passkey",
       "login.codeDivider": "or use a 6-digit code from the mobile app",
       "login.codeLabel": "6-digit Web Login Code",
       "login.codePlaceholder": "Enter 6-digit code from app (e.g. 123456)",
@@ -376,6 +405,31 @@
       "msg.userDeleted": "Deleted account \"{email}\" and related records.",
       "confirm.deleteDemo": "Delete all saved Excel timetable entries? This action cannot be undone.",
       "confirm.deleteUser": "Permanently delete account \"{email}\" (including all schedules and login history)?",
+
+      "passkey.title": "Security & Passkeys (Passwordless Sign-In)",
+      "passkey.subtitle": "Add a Passkey using fingerprint, Face ID, Windows Hello, or a security key for fast sign-in on browsers and Android.",
+      "passkey.deviceNameLabel": "Device Name (optional)",
+      "passkey.deviceNamePlaceholder": "e.g. Personal Laptop, Pixel 8...",
+      "passkey.registerBtn": "Add New Passkey",
+      "passkey.registeringBtn": "Creating Passkey...",
+      "passkey.loggingInBtn": "Verifying Passkey...",
+      "passkey.listTitle": "Registered Passkeys",
+      "passkey.loading": "Loading passkeys...",
+      "passkey.empty": "No passkeys registered for this account yet.",
+      "passkey.unsupported": "WebAuthn Passkeys are not supported in this browser or context (requires HTTPS or localhost).",
+      "passkey.cancelled": "Passkey prompt was cancelled or timed out.",
+      "passkey.registerSuccess": "New passkey registered successfully!",
+      "passkey.deleteBtn": "Delete",
+      "passkey.deleteConfirm": "Delete passkey \"{name}\"? You will no longer be able to sign in with it.",
+      "passkey.deleteSuccess": "Deleted passkey \"{name}\".",
+      "passkey.backedUp": "Synced",
+      "passkey.deviceTypeMulti": "Multi-device",
+      "passkey.deviceTypeSingle": "Single-device",
+      "passkey.createdAt": "Created:",
+      "passkey.lastUsedAt": "Last used:",
+      "passkey.neverUsed": "Never used",
+      "passkey.unnamedDevice": "Unnamed Passkey",
+      "passkey.errorGeneric": "Passkey authentication failed.",
     },
   };
 
@@ -574,14 +628,414 @@
     });
 
     const hashTab = (window.location.hash || "").replace(/^#/, "");
-    if (hashTab === "analytics" || hashTab === "schedule") {
+    if (hashTab === "analytics" || hashTab === "schedule" || hashTab === "security") {
       activateTab(hashTab, false);
     }
   }
 
-  if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", initPortalUi);
-  } else {
+  function b64urlToBuf(value) {
+    const cleaned = String(value || "").replace(/-/g, "+").replace(/_/g, "/");
+    const padLen = (4 - (cleaned.length % 4)) % 4;
+    const padded = cleaned + "=".repeat(padLen);
+    const bin = window.atob(padded);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i += 1) {
+      bytes[i] = bin.charCodeAt(i);
+    }
+    return bytes.buffer;
+  }
+
+  function bufToB64url(buffer) {
+    const bytes = buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer);
+    let bin = "";
+    for (let i = 0; i < bytes.length; i += 1) {
+      bin += String.fromCharCode(bytes[i]);
+    }
+    return window.btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
+  }
+
+  function isWebAuthnSupported() {
+    return (
+      typeof window !== "undefined" &&
+      window.isSecureContext !== false &&
+      typeof window.PublicKeyCredential !== "undefined" &&
+      navigator.credentials &&
+      typeof navigator.credentials.create === "function" &&
+      typeof navigator.credentials.get === "function"
+    );
+  }
+
+  function escapeHtml(raw) {
+    return String(raw || "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
+  }
+
+  function formatPasskeyTimestamp(isoText) {
+    if (!isoText) return t("passkey.neverUsed");
+    const raw = String(isoText);
+    const normalized = raw.endsWith("Z") || /[+-]\d{2}:\d{2}$/.test(raw) ? raw : `${raw}Z`;
+    const dt = new Date(normalized);
+    if (Number.isNaN(dt.getTime())) return raw;
+    try {
+      return dt.toLocaleString(getLang() === "en" ? "en-US" : "vi-VN", {
+        dateStyle: "medium",
+        timeStyle: "short",
+      });
+    } catch (_err) {
+      return dt.toISOString();
+    }
+  }
+
+  async function apiJson(url, options) {
+    const resp = await fetch(url, {
+      credentials: "same-origin",
+      headers: {
+        "Content-Type": "application/json",
+        ...(options && options.headers ? options.headers : {}),
+      },
+      ...options,
+    });
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok) {
+      throw new Error(data.detail || t("msg.requestFailed", { status: resp.status }));
+    }
+    return data;
+  }
+
+  let cachedPasskeys = null;
+
+  function showPasskeyFeedback(message, kind) {
+    const box = document.getElementById("passkey-feedback");
+    if (!box) return;
+    box.textContent = message;
+    box.className = `alert alert-${kind || "info"}`;
+    box.classList.remove("hidden");
+  }
+
+  function renderPasskeys(list) {
+    const container = document.getElementById("passkey-list");
+    if (!container) return;
+    if (!Array.isArray(list) || list.length === 0) {
+      container.innerHTML = `<div class="passkey-empty muted">${escapeHtml(t("passkey.empty"))}</div>`;
+      return;
+    }
+
+    container.innerHTML = list
+      .map((pk) => {
+        const displayName = (pk.device_name || "").trim() || t("passkey.unnamedDevice");
+        const typeLabel =
+          pk.device_type === "singleDevice"
+            ? t("passkey.deviceTypeSingle")
+            : t("passkey.deviceTypeMulti");
+        const backedUpHtml = pk.backed_up
+          ? `<span class="badge badge-emerald">${escapeHtml(t("passkey.backedUp"))}</span>`
+          : "";
+        const createdText = formatPasskeyTimestamp(pk.created_at);
+        const lastUsedText = pk.last_used_at
+          ? formatPasskeyTimestamp(pk.last_used_at)
+          : t("passkey.neverUsed");
+
+        return `
+          <article class="passkey-item" data-passkey-id="${escapeHtml(pk.id)}">
+            <div class="passkey-item-main">
+              <div class="passkey-item-header">
+                <strong class="passkey-item-title">${escapeHtml(displayName)}</strong>
+                <div class="passkey-item-badges">
+                  <span class="badge">${escapeHtml(typeLabel)}</span>
+                  ${backedUpHtml}
+                </div>
+              </div>
+              <div class="passkey-item-meta">
+                <span>${escapeHtml(t("passkey.createdAt"))} <span class="cell-mono">${escapeHtml(createdText)}</span></span>
+                <span>${escapeHtml(t("passkey.lastUsedAt"))} <span class="cell-mono">${escapeHtml(lastUsedText)}</span></span>
+              </div>
+            </div>
+            <div class="passkey-item-actions">
+              <button
+                type="button"
+                class="btn btn-danger-outline btn-sm btn-delete-passkey"
+                data-passkey-id="${escapeHtml(pk.id)}"
+                data-passkey-name="${escapeHtml(displayName)}"
+              >${escapeHtml(t("passkey.deleteBtn"))}</button>
+            </div>
+          </article>
+        `;
+      })
+      .join("");
+  }
+
+  async function loadPasskeys() {
+    const container = document.getElementById("passkey-list");
+    if (!container) return;
+    container.innerHTML = `<div class="passkey-empty muted">${escapeHtml(t("passkey.loading"))}</div>`;
+    try {
+      const data = await apiJson("/api/auth/passkeys", { method: "GET" });
+      cachedPasskeys = Array.isArray(data.passkeys) ? data.passkeys : [];
+      renderPasskeys(cachedPasskeys);
+    } catch (err) {
+      container.innerHTML = `<div class="passkey-empty muted">${escapeHtml(err.message || t("passkey.errorGeneric"))}</div>`;
+    }
+  }
+
+  async function loginWithPasskey() {
+    const btn = document.getElementById("btn-passkey-login");
+    const errBox = document.getElementById("passkey-login-error");
+    if (!btn) return;
+    if (errBox) {
+      errBox.textContent = "";
+      errBox.classList.add("hidden");
+    }
+
+    if (!isWebAuthnSupported()) {
+      if (errBox) {
+        errBox.textContent = t("passkey.unsupported");
+        errBox.classList.remove("hidden");
+      }
+      return;
+    }
+
+    const labelSpan = btn.querySelector("[data-i18n]");
+    btn.disabled = true;
+    if (labelSpan) labelSpan.textContent = t("passkey.loggingInBtn");
+
+    try {
+      const optRes = await apiJson("/api/auth/passkey/login/options", {
+        method: "POST",
+        body: JSON.stringify({}),
+      });
+      const opts = optRes.options || {};
+      const publicKey = {
+        challenge: b64urlToBuf(opts.challenge),
+        timeout: opts.timeout || 60000,
+        rpId: opts.rpId,
+        userVerification: opts.userVerification || "preferred",
+        allowCredentials: Array.isArray(opts.allowCredentials)
+          ? opts.allowCredentials.map((item) => ({
+              ...item,
+              id: b64urlToBuf(item.id),
+            }))
+          : [],
+      };
+
+      const assertion = await navigator.credentials.get({ publicKey });
+      if (!assertion) {
+        throw new Error(t("passkey.cancelled"));
+      }
+
+      const credential = {
+        id: assertion.id,
+        rawId: bufToB64url(assertion.rawId),
+        type: assertion.type,
+        authenticatorAttachment: assertion.authenticatorAttachment || undefined,
+        clientExtensionResults:
+          typeof assertion.getClientExtensionResults === "function"
+            ? assertion.getClientExtensionResults()
+            : {},
+        response: {
+          clientDataJSON: bufToB64url(assertion.response.clientDataJSON),
+          authenticatorData: bufToB64url(assertion.response.authenticatorData),
+          signature: bufToB64url(assertion.response.signature),
+          userHandle: assertion.response.userHandle
+            ? bufToB64url(assertion.response.userHandle)
+            : null,
+        },
+      };
+
+      const verifyRes = await apiJson("/api/auth/passkey/login/verify", {
+        method: "POST",
+        body: JSON.stringify({
+          challenge_id: optRes.challenge_id,
+          credential,
+          device_id: "web-portal",
+          set_cookie: true,
+        }),
+      });
+
+      window.location.assign(verifyRes.redirect || "/portal");
+    } catch (err) {
+      const msg =
+        err && err.name === "NotAllowedError"
+          ? t("passkey.cancelled")
+          : (err && err.message) || t("passkey.errorGeneric");
+      if (errBox) {
+        errBox.textContent = msg;
+        errBox.classList.remove("hidden");
+      }
+    } finally {
+      btn.disabled = false;
+      if (labelSpan) labelSpan.textContent = t("login.passkeyBtn");
+    }
+  }
+
+  async function registerPasskey() {
+    const btn = document.getElementById("btn-register-passkey");
+    const nameInput = document.getElementById("passkey-device-name");
+    if (!btn) return;
+
+    if (!isWebAuthnSupported()) {
+      showPasskeyFeedback(t("passkey.unsupported"), "error");
+      return;
+    }
+
+    btn.disabled = true;
+    btn.textContent = t("passkey.registeringBtn");
+
+    try {
+      const optRes = await apiJson("/api/auth/passkey/register/options", {
+        method: "POST",
+        body: JSON.stringify({}),
+      });
+      const opts = optRes.options || {};
+      const publicKey = {
+        rp: opts.rp,
+        user: {
+          ...opts.user,
+          id: b64urlToBuf(opts.user.id),
+        },
+        challenge: b64urlToBuf(opts.challenge),
+        pubKeyCredParams: opts.pubKeyCredParams || [
+          { alg: -7, type: "public-key" },
+          { alg: -257, type: "public-key" },
+        ],
+        timeout: opts.timeout || 60000,
+        attestation: opts.attestation || "none",
+        excludeCredentials: Array.isArray(opts.excludeCredentials)
+          ? opts.excludeCredentials.map((item) => ({
+              ...item,
+              id: b64urlToBuf(item.id),
+            }))
+          : [],
+        authenticatorSelection: opts.authenticatorSelection,
+        extensions: opts.extensions,
+      };
+
+      const attestation = await navigator.credentials.create({ publicKey });
+      if (!attestation) {
+        throw new Error(t("passkey.cancelled"));
+      }
+
+      const transports =
+        typeof attestation.response.getTransports === "function"
+          ? attestation.response.getTransports()
+          : [];
+
+      const credential = {
+        id: attestation.id,
+        rawId: bufToB64url(attestation.rawId),
+        type: attestation.type,
+        authenticatorAttachment: attestation.authenticatorAttachment || undefined,
+        clientExtensionResults:
+          typeof attestation.getClientExtensionResults === "function"
+            ? attestation.getClientExtensionResults()
+            : {},
+        response: {
+          clientDataJSON: bufToB64url(attestation.response.clientDataJSON),
+          attestationObject: bufToB64url(attestation.response.attestationObject),
+          transports,
+        },
+      };
+
+      const deviceName = nameInput ? nameInput.value.trim() : "";
+      await apiJson("/api/auth/passkey/register/verify", {
+        method: "POST",
+        body: JSON.stringify({
+          challenge_id: optRes.challenge_id,
+          credential,
+          device_name: deviceName,
+        }),
+      });
+
+      if (nameInput) nameInput.value = "";
+      showPasskeyFeedback(t("passkey.registerSuccess"), "success");
+      await loadPasskeys();
+    } catch (err) {
+      const msg =
+        err && err.name === "NotAllowedError"
+          ? t("passkey.cancelled")
+          : (err && err.message) || t("passkey.errorGeneric");
+      showPasskeyFeedback(msg, "error");
+    } finally {
+      btn.disabled = false;
+      btn.textContent = t("passkey.registerBtn");
+    }
+  }
+
+  async function deletePasskey(passkeyId, displayName, btn) {
+    if (!passkeyId) return;
+    if (!window.confirm(t("passkey.deleteConfirm", { name: displayName }))) {
+      return;
+    }
+    if (btn) btn.disabled = true;
+    try {
+      await apiJson(`/api/auth/passkeys/${encodeURIComponent(passkeyId)}`, {
+        method: "DELETE",
+      });
+      showPasskeyFeedback(t("passkey.deleteSuccess", { name: displayName }), "success");
+      await loadPasskeys();
+    } catch (err) {
+      showPasskeyFeedback((err && err.message) || t("passkey.errorGeneric"), "error");
+      if (btn) btn.disabled = false;
+    }
+  }
+
+  function initPasskeyUi() {
+    const loginBtn = document.getElementById("btn-passkey-login");
+    if (loginBtn) {
+      loginBtn.addEventListener("click", loginWithPasskey);
+    }
+
+    const regBtn = document.getElementById("btn-register-passkey");
+    if (regBtn) {
+      regBtn.addEventListener("click", registerPasskey);
+    }
+
+    const listEl = document.getElementById("passkey-list");
+    if (listEl) {
+      loadPasskeys();
+      listEl.addEventListener("click", (event) => {
+        const delBtn = event.target.closest(".btn-delete-passkey");
+        if (!delBtn) return;
+        deletePasskey(
+          delBtn.dataset.passkeyId,
+          delBtn.dataset.passkeyName || t("passkey.unnamedDevice"),
+          delBtn
+        );
+      });
+    }
+
+    window.addEventListener("bkcal:langchange", () => {
+      if (document.getElementById("passkey-list")) {
+        if (cachedPasskeys !== null) {
+          renderPasskeys(cachedPasskeys);
+        } else {
+          loadPasskeys();
+        }
+      }
+    });
+  }
+
+  window.BKCalPasskey = {
+    b64urlToBuf,
+    bufToB64url,
+    isWebAuthnSupported,
+    loginWithPasskey,
+    registerPasskey,
+    loadPasskeys,
+    deletePasskey,
+  };
+
+  function bootAll() {
     initPortalUi();
+    initPasskeyUi();
+  }
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", bootAll);
+  } else {
+    bootAll();
   }
 })();

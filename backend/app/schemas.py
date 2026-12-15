@@ -106,6 +106,43 @@ class AuthResponse(BaseModel):
 TokenResponse = AuthResponse
 
 
+class PasskeyOut(BaseModel):
+    """Public metadata for a registered WebAuthn passkey."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    credential_id: str
+    device_name: str = ""
+    device_type: str = "multiDevice"
+    backed_up: bool = False
+    created_at: datetime
+    last_used_at: datetime | None = None
+
+
+class PasskeyRegisterVerifyIn(BaseModel):
+    """Payload to verify a new WebAuthn passkey registration."""
+
+    challenge_id: str = Field(..., min_length=1, max_length=64)
+    credential: dict[str, Any]
+    device_name: str = Field(default="", max_length=100)
+
+
+class PasskeyLoginOptionsIn(BaseModel):
+    """Optional identifier payload when requesting passkey login options."""
+
+    identifier: str | None = Field(default=None, max_length=255)
+
+
+class PasskeyLoginVerifyIn(BaseModel):
+    """Payload to verify a WebAuthn passkey authentication assertion."""
+
+    challenge_id: str = Field(..., min_length=1, max_length=64)
+    credential: dict[str, Any]
+    device_id: str | None = Field(default=None, max_length=255)
+    set_cookie: bool = False
+
+
 class ChangePasswordIn(BaseModel):
     """Payload for changing the authenticated user's password."""
 

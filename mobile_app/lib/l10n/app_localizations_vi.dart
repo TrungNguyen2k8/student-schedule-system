@@ -599,4 +599,42 @@ class AppLocalizationsVi extends AppLocalizations {
 
   @override
   String get codeExpired => 'Mã đã hết hạn. Vui lòng tạo mã mới.';
+
+  @override
+  String get signInWithPasskey => 'Đăng nhập bằng Passkey';
+
+  @override
+  String get passkeyNoCredential =>
+      'Không tìm thấy Passkey trên thiết bị này. Vui lòng đăng nhập và thêm Passkey trong Hồ sơ tài khoản.';
+
+  @override
+  String passkeyFailed(String error) {
+    return 'Đăng nhập Passkey thất bại: $error';
+  }
+
+  @override
+  String get passkeySectionTitle => 'Vân tay & Khóa màn hình';
+
+  @override
+  String get passkeySectionHint =>
+      'Sử dụng vân tay, khuôn mặt hoặc khóa màn hình trên thiết bị để đăng nhập nhanh mà không cần nhập mật khẩu.';
+
+  @override
+  String get addPasskeyButton => 'Thêm Passkey trên thiết bị này';
+
+  @override
+  String get passkeyEmpty => 'Chưa có Passkey nào được đăng ký.';
+
+  @override
+  String get passkeyAddedSuccess => 'Đã thêm Passkey cho thiết bị này.';
+
+  @override
+  String get passkeyDeletedSuccess => 'Đã xóa Passkey.';
+
+  @override
+  String get passkeyDeleteConfirm =>
+      'Xóa Passkey này? Bạn sẽ không thể dùng nó để đăng nhập trên thiết bị đó nữa.';
+
+  @override
+  String get passkeyDeviceLabel => 'Thiết bị Android';
 }

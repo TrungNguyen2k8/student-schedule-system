@@ -1415,6 +1415,12 @@ adminRoutes.delete("/admin/users/:id", async (c) => {
     c.env.DB.prepare("DELETE FROM web_login_codes WHERE user_id = ?").bind(
       targetUser.id
     ),
+    c.env.DB.prepare("DELETE FROM user_passkeys WHERE user_id = ?").bind(
+      targetUser.id
+    ),
+    c.env.DB.prepare("DELETE FROM webauthn_challenges WHERE user_id = ?").bind(
+      targetUser.id
+    ),
     c.env.DB.prepare("DELETE FROM users WHERE id = ?").bind(targetUser.id),
     c.env.DB.prepare(
       "DELETE FROM unique_login_emails WHERE LOWER(email) = ?"

@@ -547,8 +547,46 @@ export function renderDashboardPage(data: DashboardViewData): string {
   ${legacyImportHtml}
 </section>`;
 
+  const securityPanelHtml = `<section class="portal-panel hidden" id="panel-security" data-panel="security">
+  <section class="card" id="passkey-manager">
+    <div class="section-header">
+      <div>
+        <h2 data-i18n="passkey.title">Bảo mật &amp; Passkey</h2>
+        <p class="muted" data-i18n="passkey.subtitle">Đăng ký Passkey (vân tay, Face ID, khóa bảo mật hoặc trình quản lý mật khẩu) để đăng nhập nhanh không cần mật khẩu.</p>
+      </div>
+    </div>
+
+    <div id="passkey-feedback" class="alert hidden" role="status" aria-live="polite"></div>
+
+    <form id="passkey-register-form" class="passkey-register-form">
+      <div class="form-group">
+        <label for="passkey-device-name" data-i18n="passkey.deviceNameLabel">Tên thiết bị (tùy chọn)</label>
+        <input
+          id="passkey-device-name"
+          name="device_name"
+          type="text"
+          maxlength="120"
+          placeholder="Ví dụ: Laptop Chrome, Pixel 9"
+          data-i18n-placeholder="passkey.deviceNamePlaceholder"
+        >
+      </div>
+      <div class="passkey-register-actions">
+        <button type="button" class="btn btn-primary" id="btn-register-passkey" data-i18n="passkey.registerBtn">Đăng ký Passkey mới</button>
+      </div>
+    </form>
+
+    <div class="passkey-list-section">
+      <h3 data-i18n="passkey.listHeading">Passkey đã đăng ký</h3>
+      <div id="passkey-list" class="passkey-list">
+        <p class="muted" data-i18n="passkey.loading">Đang tải danh sách Passkey...</p>
+      </div>
+    </div>
+  </section>
+</section>`;
+
   const content = `${analyticsPanelHtml}
-${schedulePanelHtml}`;
+${schedulePanelHtml}
+${securityPanelHtml}`;
 
   const scripts = `<script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js" defer></script>
 <script src="/static/admin_demo.js" defer></script>`;

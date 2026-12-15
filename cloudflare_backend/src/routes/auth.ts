@@ -1,14 +1,27 @@
-import { Hono } from "hono";
-import { setCookie } from "hono/cookie";
+import { Hono, type Context } from "hono";
+import { getCookie, setCookie } from "hono/cookie";
 import {
+  generateAuthenticationOptions,
+  generateRegistrationOptions,
+  verifyAuthenticationResponse,
+  verifyRegistrationResponse,
+  type AuthenticationResponseJSON,
+  type RegistrationResponseJSON,
+} from "@simplewebauthn/server";
+import {
+  base64UrlToBytes,
+  bytesToBase64Url,
   completeGoogleUserUpsert,
   createAccessToken,
   deriveUniqueUsername,
   encryptSecret,
   getCurrentUser,
+  getUserFromToken,
+  getWebAuthnConfig,
   hashPassword,
   recordUniqueLoginEmail,
   redeemWebLoginCode,
+  serializePasskey,
   serializeUser,
   signShortToken,
   utcNowIso,
@@ -17,13 +30,54 @@ import {
   verifyShortToken,
   type GooglePendingPayload,
 } from "../security";
-import type { AppEnv, UserRow } from "../types";
+import type {
+  AppEnv,
+  UserPasskeyRow,
+  UserRow,
+  WebauthnChallengeRow,
+} from "../types";
 
 export const authRoutes = new Hono<AppEnv>();
 
 const ADMIN_COOKIE_NAME = "admin_token";
 const WEB_CODE_TTL_SECONDS = 180;
 const SHORT_TOKEN_TTL_SECONDS = 600;
+const WEBAUTHN_CHALLENGE_TTL_MS = 5 * 60 * 1000;
+
+async function getAuthenticatedUserAny(c: Context<AppEnv>): Promise<UserRow | null> {
+  const bearerUser = await getCurrentUser(c);
+  if (bearerUser) {
+    return bearerUser;
+  }
+  const cookieToken = getCookie(c, ADMIN_COOKIE_NAME);
+  if (!cookieToken) {
+    return null;
+  }
+  const cookieUser = await getUserFromToken(
+    c.env.DB,
+    cookieToken,
+    c.env.JWT_SECRET
+  );
+  if (cookieUser) {
+    c.set("currentUser", cookieUser);
+  }
+  return cookieUser;
+}
+
+function parseTransportsJson(raw: string | null | undefined): string[] {
+  if (!raw) {
+    return [];
+  }
+  try {
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) {
+      return [];
+    }
+    return parsed.filter((item): item is string => typeof item === "string" && item.length > 0);
+  } catch {
+    return [];
+  }
+}
 
 function unauthorizedResponse(c: {
   json: (body: unknown, status?: number, headers?: Record<string, string>) => Response;
@@ -836,4 +890,398 @@ authRoutes.delete("/hcmut-credentials", async (c) => {
   }
 
   return c.json(serializeUser(updated), 200);
+});
+
+// --- WebAuthn / Passkey Endpoints ---
+
+authRoutes.post("/passkey/register/options", async (c) => {
+  const user = await getAuthenticatedUserAny(c);
+  if (!user) {
+    return unauthorizedResponse(c);
+  }
+
+  const { rpName, rpID } = getWebAuthnConfig(c);
+  const { results: existingPasskeys } = await c.env.DB.prepare(
+    "SELECT credential_id, transports FROM user_passkeys WHERE user_id = ?"
+  )
+    .bind(user.id)
+    .all<{ credential_id: string; transports: string }>();
+
+  const excludeCredentials = (existingPasskeys ?? []).map((pk) => {
+    const transports = parseTransportsJson(pk.transports);
+    return transports.length > 0
+      ? { id: pk.credential_id, transports }
+      : { id: pk.credential_id };
+  });
+
+  const options = await generateRegistrationOptions({
+    rpName,
+    rpID,
+    userName: user.email,
+    userDisplayName: user.full_name || user.username,
+    userID: new TextEncoder().encode("user:" + user.id),
+    attestationType: "none",
+    excludeCredentials,
+    authenticatorSelection: {
+      residentKey: "required",
+      userVerification: "preferred",
+    },
+    supportedAlgorithmIDs: [-7, -257],
+  });
+
+  const now = utcNowIso();
+  const expiresAt = new Date(Date.now() + WEBAUTHN_CHALLENGE_TTL_MS).toISOString();
+  const challengeId = crypto.randomUUID();
+
+  await c.env.DB.batch([
+    c.env.DB.prepare("DELETE FROM webauthn_challenges WHERE expires_at < ?").bind(now),
+    c.env.DB.prepare(
+      `INSERT INTO webauthn_challenges (id, challenge, user_id, purpose, expires_at, created_at)
+       VALUES (?, ?, ?, 'register', ?, ?)`
+    ).bind(challengeId, options.challenge, user.id, expiresAt, now),
+  ]);
+
+  return c.json({ challenge_id: challengeId, options }, 200);
+});
+
+authRoutes.post("/passkey/register/verify", async (c) => {
+  const user = await getAuthenticatedUserAny(c);
+  if (!user) {
+    return unauthorizedResponse(c);
+  }
+
+  let body: Record<string, unknown>;
+  try {
+    body = (await c.req.json()) as Record<string, unknown>;
+  } catch {
+    return c.json({ detail: "Invalid JSON payload" }, 400);
+  }
+
+  const challengeId =
+    typeof body.challenge_id === "string" ? body.challenge_id.trim() : "";
+  const credential = body.credential;
+  const deviceName =
+    typeof body.device_name === "string"
+      ? body.device_name.trim().slice(0, 120)
+      : "";
+
+  if (
+    !challengeId ||
+    !credential ||
+    typeof credential !== "object" ||
+    typeof (credential as { id?: unknown }).id !== "string"
+  ) {
+    return c.json({ detail: "challenge_id and credential are required" }, 400);
+  }
+
+  const now = utcNowIso();
+  const ch = await c.env.DB.prepare(
+    `DELETE FROM webauthn_challenges
+     WHERE id = ? AND purpose = 'register' AND user_id = ? AND expires_at > ?
+     RETURNING *`
+  )
+    .bind(challengeId, user.id, now)
+    .first<WebauthnChallengeRow>();
+
+  if (!ch) {
+    return c.json({ detail: "Invalid or expired WebAuthn challenge" }, 400);
+  }
+
+  const { rpID, allowedOrigins } = getWebAuthnConfig(c);
+  let verification;
+  try {
+    verification = await verifyRegistrationResponse({
+      response: credential as RegistrationResponseJSON,
+      expectedChallenge: ch.challenge,
+      expectedOrigin: allowedOrigins,
+      expectedRPID: rpID,
+      requireUserVerification: false,
+    });
+  } catch (err) {
+    const detail =
+      err instanceof Error ? err.message : "Passkey registration verification failed";
+    return c.json({ detail }, 400);
+  }
+
+  if (!verification.verified || !verification.registrationInfo) {
+    return c.json({ detail: "Passkey registration could not be verified" }, 400);
+  }
+
+  const regInfo = verification.registrationInfo;
+  const rawTransports = (
+    credential as { response?: { transports?: unknown } }
+  ).response?.transports;
+  const transportsList = Array.isArray(rawTransports)
+    ? rawTransports.filter((t): t is string => typeof t === "string" && t.length > 0)
+    : regInfo.credential.transports ?? [];
+
+  const passkeyId = crypto.randomUUID();
+  const publicKeyB64 = bytesToBase64Url(regInfo.credential.publicKey);
+  const backedUpInt = regInfo.credentialBackedUp ? 1 : 0;
+
+  let inserted: UserPasskeyRow | null = null;
+  try {
+    inserted = await c.env.DB.prepare(
+      `INSERT INTO user_passkeys (
+         id, user_id, credential_id, public_key, counter,
+         transports, device_type, backed_up, device_name, created_at, last_used_at
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)
+       RETURNING *`
+    )
+      .bind(
+        passkeyId,
+        user.id,
+        regInfo.credential.id,
+        publicKeyB64,
+        regInfo.credential.counter,
+        JSON.stringify(transportsList),
+        regInfo.credentialDeviceType,
+        backedUpInt,
+        deviceName,
+        now
+      )
+      .first<UserPasskeyRow>();
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : "";
+    if (msg.toLowerCase().includes("unique")) {
+      return c.json({ detail: "This passkey is already registered" }, 409);
+    }
+    throw err;
+  }
+
+  if (!inserted) {
+    return c.json({ detail: "Failed to save passkey" }, 500);
+  }
+
+  return c.json({ passkey: serializePasskey(inserted) }, 201);
+});
+
+authRoutes.post("/passkey/login/options", async (c) => {
+  let body: Record<string, unknown> = {};
+  const rawText = await c.req.text();
+  if (rawText.trim().length > 0) {
+    try {
+      const parsed = JSON.parse(rawText);
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+        return c.json({ detail: "Invalid JSON payload" }, 400);
+      }
+      body = parsed as Record<string, unknown>;
+    } catch {
+      return c.json({ detail: "Invalid JSON payload" }, 400);
+    }
+  }
+
+  const identifier =
+    typeof body.identifier === "string" ? body.identifier.trim() : "";
+
+  let allowCredentials: { id: string; transports?: string[] }[] = [];
+  if (identifier) {
+    const targetUser = await c.env.DB.prepare(
+      "SELECT id FROM users WHERE LOWER(email) = ? OR username = ? LIMIT 1"
+    )
+      .bind(identifier.toLowerCase(), identifier)
+      .first<{ id: number }>();
+
+    if (targetUser) {
+      const { results: userPasskeys } = await c.env.DB.prepare(
+        "SELECT credential_id, transports FROM user_passkeys WHERE user_id = ?"
+      )
+        .bind(targetUser.id)
+        .all<{ credential_id: string; transports: string }>();
+
+      allowCredentials = (userPasskeys ?? []).map((pk) => {
+        const transports = parseTransportsJson(pk.transports);
+        return transports.length > 0
+          ? { id: pk.credential_id, transports }
+          : { id: pk.credential_id };
+      });
+    }
+  }
+
+  const { rpID } = getWebAuthnConfig(c);
+  const options = await generateAuthenticationOptions({
+    rpID,
+    allowCredentials,
+    userVerification: "preferred",
+  });
+
+  const now = utcNowIso();
+  const expiresAt = new Date(Date.now() + WEBAUTHN_CHALLENGE_TTL_MS).toISOString();
+  const challengeId = crypto.randomUUID();
+
+  await c.env.DB.batch([
+    c.env.DB.prepare("DELETE FROM webauthn_challenges WHERE expires_at < ?").bind(now),
+    c.env.DB.prepare(
+      `INSERT INTO webauthn_challenges (id, challenge, user_id, purpose, expires_at, created_at)
+       VALUES (?, ?, NULL, 'login', ?, ?)`
+    ).bind(challengeId, options.challenge, expiresAt, now),
+  ]);
+
+  return c.json({ challenge_id: challengeId, options }, 200);
+});
+
+authRoutes.post("/passkey/login/verify", async (c) => {
+  let body: Record<string, unknown>;
+  try {
+    body = (await c.req.json()) as Record<string, unknown>;
+  } catch {
+    return c.json({ detail: "Invalid JSON payload" }, 400);
+  }
+
+  const challengeId =
+    typeof body.challenge_id === "string" ? body.challenge_id.trim() : "";
+  const credential = body.credential;
+  const deviceId =
+    typeof body.device_id === "string" && body.device_id.trim()
+      ? body.device_id.trim().slice(0, 255)
+      : null;
+  const shouldSetCookie = body.set_cookie === true;
+
+  if (
+    !challengeId ||
+    !credential ||
+    typeof credential !== "object" ||
+    typeof (credential as { id?: unknown }).id !== "string" ||
+    !(credential as { id: string }).id.trim()
+  ) {
+    return c.json({ detail: "challenge_id and credential are required" }, 400);
+  }
+
+  const now = utcNowIso();
+  const ch = await c.env.DB.prepare(
+    `DELETE FROM webauthn_challenges
+     WHERE id = ? AND purpose = 'login' AND expires_at > ?
+     RETURNING *`
+  )
+    .bind(challengeId, now)
+    .first<WebauthnChallengeRow>();
+
+  if (!ch) {
+    return c.json({ detail: "Invalid or expired WebAuthn challenge" }, 400);
+  }
+
+  const credentialId = (credential as { id: string }).id.trim();
+  const pk = await c.env.DB.prepare(
+    "SELECT * FROM user_passkeys WHERE credential_id = ? LIMIT 1"
+  )
+    .bind(credentialId)
+    .first<UserPasskeyRow>();
+
+  if (!pk) {
+    return c.json({ detail: "Passkey not recognized" }, 401);
+  }
+
+  const user = await c.env.DB.prepare("SELECT * FROM users WHERE id = ? LIMIT 1")
+    .bind(pk.user_id)
+    .first<UserRow>();
+
+  if (!user) {
+    return c.json({ detail: "User account not found" }, 401);
+  }
+
+  const { rpID, allowedOrigins } = getWebAuthnConfig(c);
+  const transports = parseTransportsJson(pk.transports);
+
+  let verification;
+  try {
+    verification = await verifyAuthenticationResponse({
+      response: credential as AuthenticationResponseJSON,
+      expectedChallenge: ch.challenge,
+      expectedOrigin: allowedOrigins,
+      expectedRPID: rpID,
+      requireUserVerification: false,
+      credential: {
+        id: pk.credential_id,
+        publicKey: base64UrlToBytes(pk.public_key),
+        counter: Number(pk.counter),
+        transports: transports.length > 0 ? transports : undefined,
+      },
+    });
+  } catch (err) {
+    const detail =
+      err instanceof Error ? err.message : "Passkey authentication failed";
+    return c.json({ detail }, 401);
+  }
+
+  if (!verification.verified) {
+    return c.json({ detail: "Invalid passkey signature" }, 401);
+  }
+
+  await c.env.DB.prepare(
+    "UPDATE user_passkeys SET counter = ?, last_used_at = ? WHERE id = ?"
+  )
+    .bind(verification.authenticationInfo.newCounter, now, pk.id)
+    .run();
+
+  await recordUniqueLoginEmail(
+    c.env.DB,
+    user.email,
+    deviceId || (shouldSetCookie ? "web-portal" : null)
+  );
+  const token = await createAccessToken(user.id, user.role, c.env);
+
+  if (shouldSetCookie) {
+    setCookie(c, ADMIN_COOKIE_NAME, token, {
+      httpOnly: true,
+      sameSite: "Lax",
+      path: "/",
+      secure: c.req.url.startsWith("https://"),
+    });
+  }
+
+  return c.json(
+    {
+      access_token: token,
+      token_type: "bearer",
+      user: serializeUser(user),
+      redirect: user.role === "admin" ? "/admin" : "/portal",
+    },
+    200
+  );
+});
+
+authRoutes.get("/passkeys", async (c) => {
+  const user = await getAuthenticatedUserAny(c);
+  if (!user) {
+    return unauthorizedResponse(c);
+  }
+
+  const { results } = await c.env.DB.prepare(
+    `SELECT * FROM user_passkeys
+     WHERE user_id = ?
+     ORDER BY created_at DESC`
+  )
+    .bind(user.id)
+    .all<UserPasskeyRow>();
+
+  return c.json(
+    {
+      passkeys: (results ?? []).map(serializePasskey),
+    },
+    200
+  );
+});
+
+authRoutes.delete("/passkeys/:id", async (c) => {
+  const user = await getAuthenticatedUserAny(c);
+  if (!user) {
+    return unauthorizedResponse(c);
+  }
+
+  const passkeyId = (c.req.param("id") || "").trim();
+  if (!passkeyId) {
+    return c.json({ detail: "Passkey not found" }, 404);
+  }
+
+  const deleted = await c.env.DB.prepare(
+    "DELETE FROM user_passkeys WHERE id = ? AND user_id = ? RETURNING id"
+  )
+    .bind(passkeyId, user.id)
+    .first<{ id: string }>();
+
+  if (!deleted) {
+    return c.json({ detail: "Passkey not found" }, 404);
+  }
+
+  return c.json({ deleted: true, id: deleted.id }, 200);
 });

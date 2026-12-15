@@ -478,6 +478,46 @@
   </section>
   {% endif %}
 </section>
+
+<section class="portal-panel{% if active_tab != 'security' %} hidden{% endif %}" id="panel-security" data-panel="security">
+  <section class="card passkey-manager-card" id="passkey-manager">
+    <div class="section-header">
+      <div>
+        <h2 data-i18n="passkey.title">Bảo mật &amp; Passkey (Đăng nhập không mật khẩu)</h2>
+        <p class="muted" data-i18n="passkey.subtitle">
+          Thêm Passkey bằng vân tay, Face ID, Windows Hello hoặc khóa bảo mật để đăng nhập nhanh trên trình duyệt và ứng dụng Android.
+        </p>
+      </div>
+    </div>
+
+    <div id="passkey-feedback" class="alert hidden" role="status" aria-live="polite"></div>
+
+    <div class="passkey-register-box">
+      <div class="passkey-register-row">
+        <div class="form-group passkey-name-group">
+          <label for="passkey-device-name" data-i18n="passkey.deviceNameLabel">Tên thiết bị (tùy chọn)</label>
+          <input
+            id="passkey-device-name"
+            type="text"
+            maxlength="100"
+            placeholder="VD: Laptop cá nhân, Pixel 8..."
+            data-i18n-placeholder="passkey.deviceNamePlaceholder"
+          >
+        </div>
+        <div class="passkey-register-action">
+          <button type="button" class="btn btn-primary" id="btn-register-passkey" data-i18n="passkey.registerBtn">
+            Thêm Passkey mới
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <div class="passkey-list-section">
+      <h3 data-i18n="passkey.listTitle">Passkey đã đăng ký</h3>
+      <div id="passkey-list" class="passkey-list" aria-live="polite"></div>
+    </div>
+  </section>
+</section>
 {% endblock %}
 
 {% block scripts %}

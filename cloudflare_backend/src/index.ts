@@ -4,7 +4,7 @@ import { HTTPException } from "hono/http-exception";
 import { adminRoutes } from "./routes/admin";
 import { authRoutes } from "./routes/auth";
 import { scheduleRoutes } from "./routes/schedules";
-import { seedInitialAdmin } from "./security";
+import { getAndroidCertFingerprints, seedInitialAdmin } from "./security";
 import { ADMIN_CSS, ADMIN_DEMO_JS, PORTAL_UI_JS } from "./static_assets";
 import type { AppEnv } from "./types";
 
@@ -22,13 +22,37 @@ app.use(
 
 app.use("*", async (c, next) => {
   const path = new URL(c.req.url).pathname;
-  if (path !== "/health" && !path.startsWith("/static/")) {
+  if (path !== "/health" && !path.startsWith("/static/") && path !== "/.well-known/assetlinks.json") {
     await seedInitialAdmin(c.env);
   }
   await next();
 });
 
 app.get("/health", (c) => c.json({ status: "ok" }, 200));
+
+app.get("/.well-known/assetlinks.json", (c) => {
+  const fingerprints = getAndroidCertFingerprints(c.env);
+  return c.json(
+    [
+      {
+        relation: [
+          "delegate_permission/common.handle_all_urls",
+          "delegate_permission/common.get_login_creds",
+        ],
+        target: {
+          namespace: "android_app",
+          package_name: "com.student.schedule",
+          sha256_cert_fingerprints: fingerprints,
+        },
+      },
+    ],
+    200,
+    {
+      "Content-Type": "application/json; charset=utf-8",
+      "Cache-Control": "public, max-age=3600",
+    }
+  );
+});
 
 app.get("/static/admin.css", (c) =>
   c.text(ADMIN_CSS, 200, {

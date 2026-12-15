@@ -241,5 +241,21 @@
   },
   "copiedToClipboard": "Copied to clipboard",
   "tapCodeToCopy": "Tap code to copy",
-  "codeExpired": "Code expired. Generate a new one."
+  "codeExpired": "Code expired. Generate a new one.",
+  "signInWithPasskey": "Sign in with Passkey",
+  "passkeyNoCredential": "No passkey found on this device. Sign in first and add a passkey in Account Profile.",
+  "passkeyFailed": "Passkey sign-in failed: {error}",
+  "@passkeyFailed": {
+    "placeholders": {
+      "error": { "type": "String" }
+    }
+  },
+  "passkeySectionTitle": "Passkeys",
+  "passkeySectionHint": "Use your device fingerprint, face unlock, or screen lock to sign in quickly without typing a password.",
+  "addPasskeyButton": "Add Passkey on This Device",
+  "passkeyEmpty": "No passkeys registered yet.",
+  "passkeyAddedSuccess": "Passkey added to this device.",
+  "passkeyDeletedSuccess": "Passkey deleted.",
+  "passkeyDeleteConfirm": "Remove this passkey? You will no longer be able to sign in with it on that device.",
+  "passkeyDeviceLabel": "Android Device"
 }

@@ -45,6 +45,10 @@ class Settings(BaseSettings):
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 43200
     GOOGLE_CLIENT_ID: str = ""
     GOOGLE_CLIENT_SECRET: str = ""
+    ANDROID_CERT_SHA256: str = (
+        "38:D1:7E:CB:AD:73:16:FD:33:C7:30:2E:E0:69:E2:32:"
+        "AB:BF:30:D5:EC:57:0E:F1:4C:31:01:81:B2:20:52:E2"
+    )
 
     @model_validator(mode="after")
     def _ensure_keys_and_dirs(self) -> "Settings":

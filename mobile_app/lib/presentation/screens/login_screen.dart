@@ -35,6 +35,7 @@ class _LoginScreenState extends State<LoginScreen> {
   bool _obscurePassword = true;
   bool _isSubmitting = false;
   bool _isGoogleLoading = false;
+  bool _isPasskeyLoading = false;
   int _devTapCount = 0;
   String? _errorMessage;
   String? _bannerMessage;
@@ -62,7 +63,7 @@ class _LoginScreenState extends State<LoginScreen> {
     super.dispose();
   }
 
-  bool get _busy => _isSubmitting || _isGoogleLoading;
+  bool get _busy => _isSubmitting || _isGoogleLoading || _isPasskeyLoading;
 
   void _switchMode(_LoginAuthMode mode) {
     if (_busy || _authMode == mode) return;
@@ -170,6 +171,57 @@ class _LoginScreenState extends State<LoginScreen> {
       if (mounted) {
         setState(() {
           _isGoogleLoading = false;
+        });
+      }
+    }
+  }
+
+  Future<void> _submitPasskey() async {
+    if (_busy) return;
+    FocusScope.of(context).unfocus();
+
+    setState(() {
+      _isSubmitting = true;
+      _isPasskeyLoading = true;
+      _errorMessage = null;
+    });
+
+    final l10n = AppLocalizations.of(context)!;
+
+    try {
+      final session = await widget.authService.loginWithPasskey();
+      if (!mounted) return;
+      widget.onAuthenticated(session);
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      if (e.message == 'PASSKEY_CANCELLED') {
+        return;
+      }
+      setState(() {
+        if (e.message == 'PASSKEY_NO_CREDENTIAL') {
+          _errorMessage = l10n.passkeyNoCredential;
+        } else if (e.isNetworkError) {
+          _errorMessage = l10n.networkError;
+        } else {
+          final msg = e.message.trim();
+          _errorMessage = msg.isNotEmpty
+              ? l10n.passkeyFailed(msg)
+              : l10n.passkeyFailed(l10n.networkError);
+        }
+      });
+    } catch (e) {
+      if (!mounted) return;
+      final msg = e.toString().replaceFirst('Exception: ', '').trim();
+      setState(() {
+        _errorMessage = msg.isNotEmpty
+            ? l10n.passkeyFailed(msg)
+            : l10n.passkeyFailed(l10n.networkError);
+      });
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isSubmitting = false;
+          _isPasskeyLoading = false;
         });
       }
     }
@@ -683,7 +735,9 @@ class _LoginScreenState extends State<LoginScreen> {
                                 ? l10n.requiredField
                                 : null,
                           ),
-                          if (isHcmut && _isSubmitting) ...[
+                          if (isHcmut &&
+                              _isSubmitting &&
+                              !_isPasskeyLoading) ...[
                             const SizedBox(height: 12),
                             Text(
                               l10n.hcmutAuthenticatingMyBk,
@@ -701,7 +755,7 @@ class _LoginScreenState extends State<LoginScreen> {
                             style: FilledButton.styleFrom(
                               padding: const EdgeInsets.symmetric(vertical: 14),
                             ),
-                            child: _isSubmitting
+                            child: (_isSubmitting && !_isPasskeyLoading)
                                 ? const SizedBox(
                                     height: 20,
                                     width: 20,
@@ -754,6 +808,25 @@ class _LoginScreenState extends State<LoginScreen> {
                                     size: 24,
                                   ),
                             label: Text(l10n.signInWithGoogle),
+                          ),
+                          const SizedBox(height: 12),
+                          OutlinedButton.icon(
+                            key: const Key('login_passkey_button'),
+                            onPressed: _busy ? null : _submitPasskey,
+                            style: OutlinedButton.styleFrom(
+                              padding: const EdgeInsets.symmetric(vertical: 13),
+                              side: BorderSide(color: scheme.outlineVariant),
+                            ),
+                            icon: _isPasskeyLoading
+                                ? const SizedBox(
+                                    height: 18,
+                                    width: 18,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                    ),
+                                  )
+                                : const Icon(Icons.fingerprint),
+                            label: Text(l10n.signInWithPasskey),
                           ),
                         ],
                       ),

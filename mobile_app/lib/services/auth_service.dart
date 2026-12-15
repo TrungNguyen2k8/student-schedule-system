@@ -1,6 +1,9 @@
+import 'dart:convert';
+
 import 'package:flutter/services.dart';
 
 import 'package:student_schedule_app/data/local/secure_auth_store.dart';
+import 'package:student_schedule_app/data/models/passkey_info.dart';
 import 'package:student_schedule_app/data/models/user_session.dart';
 import 'package:student_schedule_app/data/remote/api_client.dart';
 import 'package:student_schedule_app/services/server_config_service.dart';
@@ -48,12 +51,17 @@ typedef GoogleOAuthLauncher = Future<String?> Function(String url);
 
 typedef AvatarImagePicker = Future<String?> Function();
 
+typedef PasskeyCreator = Future<String> Function(String requestJson);
+
+typedef PasskeyGetter = Future<String> Function(String requestJson);
+
 class AuthService {
   static const String _mybkScraperChannelName =
       'com.student.schedule/mybk_scraper';
   static const String _oauthChannelName = 'com.student.schedule/oauth';
   static const String _profileMediaChannelName =
       'com.student.schedule/profile_media';
+  static const String _passkeyChannelName = 'com.student.schedule/passkey';
 
   final SecureAuthStore _authStore;
   final ApiClient _apiClient;
@@ -61,6 +69,8 @@ class AuthService {
   final MyBkProfileAuthenticator? _mybkProfileAuthenticator;
   final GoogleOAuthLauncher? _googleOAuthLauncher;
   final AvatarImagePicker? _avatarImagePicker;
+  final PasskeyCreator? _passkeyCreator;
+  final PasskeyGetter? _passkeyGetter;
 
   AuthService({
     required SecureAuthStore authStore,
@@ -69,12 +79,16 @@ class AuthService {
     MyBkProfileAuthenticator? mybkProfileAuthenticator,
     GoogleOAuthLauncher? googleOAuthLauncher,
     AvatarImagePicker? avatarImagePicker,
+    PasskeyCreator? passkeyCreator,
+    PasskeyGetter? passkeyGetter,
   }) : _authStore = authStore,
        _apiClient = apiClient,
        _serverConfigService = serverConfigService,
        _mybkProfileAuthenticator = mybkProfileAuthenticator,
        _googleOAuthLauncher = googleOAuthLauncher,
-       _avatarImagePicker = avatarImagePicker;
+       _avatarImagePicker = avatarImagePicker,
+       _passkeyCreator = passkeyCreator,
+       _passkeyGetter = passkeyGetter;
 
   Future<String> getServerUrl() => _authStore.getServerUrl();
 
@@ -531,6 +545,113 @@ class AuthService {
       user: res.user,
     );
     return res.user;
+  }
+
+  Future<UserSession> loginWithPasskey({String? identifier}) async {
+    final opts = await _withAutoServerRetry(
+      () => _apiClient.getPasskeyLoginOptions(identifier: identifier),
+    );
+    final responseJson = await _invokePasskeyChannel(
+      method: 'getPasskey',
+      requestJson: jsonEncode(opts.options),
+      override: _passkeyGetter,
+    );
+    final credential = _decodeCredentialJson(responseJson);
+    final deviceId = await _authStore.getOrCreateDeviceId();
+    final res = await _withAutoServerRetry(
+      () => _apiClient.verifyPasskeyLogin(
+        challengeId: opts.challengeId,
+        credential: credential,
+        deviceId: deviceId,
+      ),
+    );
+    await _authStore.saveSessionBundle(
+      email: res.user.email,
+      password: null,
+      token: res.accessToken,
+      user: res.user,
+    );
+    return res.user;
+  }
+
+  Future<PasskeyInfo> registerPasskey({String? deviceName}) async {
+    final token = await _requireToken();
+    final opts = await _withAutoServerRetry(
+      () => _apiClient.getPasskeyRegisterOptions(token),
+    );
+    final responseJson = await _invokePasskeyChannel(
+      method: 'createPasskey',
+      requestJson: jsonEncode(opts.options),
+      override: _passkeyCreator,
+    );
+    final credential = _decodeCredentialJson(responseJson);
+    return _withAutoServerRetry(
+      () => _apiClient.verifyPasskeyRegister(
+        token,
+        challengeId: opts.challengeId,
+        credential: credential,
+        deviceName: deviceName,
+      ),
+    );
+  }
+
+  Future<List<PasskeyInfo>> listPasskeys() async {
+    final token = await _requireToken();
+    return _withAutoServerRetry(() => _apiClient.listPasskeys(token));
+  }
+
+  Future<void> deletePasskey(String passkeyId) async {
+    final token = await _requireToken();
+    return _withAutoServerRetry(
+      () => _apiClient.deletePasskey(token, passkeyId),
+    );
+  }
+
+  Future<String> _requireToken() async {
+    final token = await _authStore.getToken();
+    if (token == null || token.isEmpty) {
+      throw const ApiException(statusCode: 401, message: 'Not authenticated');
+    }
+    return token;
+  }
+
+  Map<String, dynamic> _decodeCredentialJson(String raw) {
+    try {
+      return Map<String, dynamic>.from(jsonDecode(raw) as Map);
+    } catch (_) {
+      throw const ApiException(message: 'Invalid passkey response');
+    }
+  }
+
+  Future<String> _invokePasskeyChannel({
+    required String method,
+    required String requestJson,
+    Future<String> Function(String requestJson)? override,
+  }) async {
+    try {
+      final raw = override != null
+          ? await override(requestJson)
+          : await const MethodChannel(_passkeyChannelName).invokeMethod<String>(
+              method,
+              <String, dynamic>{'requestJson': requestJson},
+            );
+      if (raw == null || raw.trim().isEmpty) {
+        throw const ApiException(message: 'Passkey error');
+      }
+      return raw;
+    } on MissingPluginException {
+      throw const ApiException(
+        message: 'Passkeys are not supported on this platform.',
+      );
+    } on PlatformException catch (e) {
+      if (e.code == 'CANCELLED') {
+        throw const ApiException(message: 'PASSKEY_CANCELLED');
+      }
+      if (e.code == 'NO_CREDENTIAL') {
+        throw const ApiException(message: 'PASSKEY_NO_CREDENTIAL');
+      }
+      throw ApiException(message: e.message ?? 'Passkey error');
+    }
   }
 
   Future<UserSession> updateProfile({

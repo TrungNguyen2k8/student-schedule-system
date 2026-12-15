@@ -1207,6 +1207,72 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Code expired. Generate a new one.'**
   String get codeExpired;
+
+  /// No description provided for @signInWithPasskey.
+  ///
+  /// In en, this message translates to:
+  /// **'Sign in with Passkey'**
+  String get signInWithPasskey;
+
+  /// No description provided for @passkeyNoCredential.
+  ///
+  /// In en, this message translates to:
+  /// **'No passkey found on this device. Sign in first and add a passkey in Account Profile.'**
+  String get passkeyNoCredential;
+
+  /// No description provided for @passkeyFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Passkey sign-in failed: {error}'**
+  String passkeyFailed(String error);
+
+  /// No description provided for @passkeySectionTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Passkeys'**
+  String get passkeySectionTitle;
+
+  /// No description provided for @passkeySectionHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Use your device fingerprint, face unlock, or screen lock to sign in quickly without typing a password.'**
+  String get passkeySectionHint;
+
+  /// No description provided for @addPasskeyButton.
+  ///
+  /// In en, this message translates to:
+  /// **'Add Passkey on This Device'**
+  String get addPasskeyButton;
+
+  /// No description provided for @passkeyEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'No passkeys registered yet.'**
+  String get passkeyEmpty;
+
+  /// No description provided for @passkeyAddedSuccess.
+  ///
+  /// In en, this message translates to:
+  /// **'Passkey added to this device.'**
+  String get passkeyAddedSuccess;
+
+  /// No description provided for @passkeyDeletedSuccess.
+  ///
+  /// In en, this message translates to:
+  /// **'Passkey deleted.'**
+  String get passkeyDeletedSuccess;
+
+  /// No description provided for @passkeyDeleteConfirm.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove this passkey? You will no longer be able to sign in with it on that device.'**
+  String get passkeyDeleteConfirm;
+
+  /// No description provided for @passkeyDeviceLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Android Device'**
+  String get passkeyDeviceLabel;
 }
 
 class _AppLocalizationsDelegate

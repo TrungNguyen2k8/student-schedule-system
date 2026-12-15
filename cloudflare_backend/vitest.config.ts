@@ -9,6 +9,13 @@ export default defineWorkersConfig(async () => {
   const migrations = await readD1Migrations(migrationsPath);
 
   return {
+    resolve: {
+      alias: {
+        tslib: fileURLToPath(
+          new URL("./node_modules/tslib/tslib.es6.mjs", import.meta.url)
+        ),
+      },
+    },
     test: {
       poolOptions: {
         workers: {

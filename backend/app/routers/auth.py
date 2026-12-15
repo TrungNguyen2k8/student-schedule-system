@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import json
 import secrets
+import uuid
 from dataclasses import asdict, is_dataclass
 from datetime import timedelta
 from typing import Any
@@ -10,14 +12,14 @@ from urllib.parse import quote, urlencode
 
 import httpx
 import jwt
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
-from fastapi.responses import RedirectResponse
+from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request, status
+from fastapi.responses import JSONResponse, RedirectResponse
 from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.database import get_db
-from app.models import User, WebLoginCode, utc_now
+from app.models import User, UserPasskey, WebLoginCode, WebauthnChallenge, utc_now
 from app.schemas import (
     AuthResponse,
     ChangePasswordIn,
@@ -26,6 +28,10 @@ from app.schemas import (
     HcmutLinkResponse,
     HcmutLoginIn,
     LoginIn,
+    PasskeyLoginOptionsIn,
+    PasskeyLoginVerifyIn,
+    PasskeyOut,
+    PasskeyRegisterVerifyIn,
     ProfileUpdateIn,
     RegisterIn,
     UserOut,
@@ -37,12 +43,19 @@ from app.security import (
     derive_unique_username,
     encrypt_secret,
     get_current_user,
+    get_current_user_or_cookie,
     hash_password,
     record_unique_login_email,
     sign_short_token,
     validate_avatar_url,
     verify_password,
     verify_short_token,
+)
+from app.webauthn_utils import (
+    b64url_encode,
+    sha256_fingerprint_to_android_origin,
+    verify_authentication,
+    verify_registration,
 )
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
@@ -679,3 +692,410 @@ def unlink_hcmut_credentials(
     db.commit()
     db.refresh(current_user)
     return UserOut.model_validate(current_user)
+
+
+# --- WebAuthn / Passkey endpoints (Web Portal + Android Credential Manager) ---
+
+
+def _android_cert_fingerprints() -> list[str]:
+    return [
+        fp.strip()
+        for fp in settings.ANDROID_CERT_SHA256.split(",")
+        if fp.strip()
+    ]
+
+
+def _extract_rp_id_and_origins(request: Request) -> tuple[str, set[str]]:
+    raw_proto = (
+        (request.headers.get("x-forwarded-proto") or request.url.scheme or "http")
+        .split(",")[0]
+        .strip()
+        .lower()
+    )
+    raw_host = (
+        (
+            request.headers.get("x-forwarded-host")
+            or request.headers.get("host")
+            or request.url.netloc
+            or "localhost"
+        )
+        .split(",")[0]
+        .strip()
+    )
+
+    if raw_host.startswith("["):
+        bracket_end = raw_host.find("]")
+        hostname = raw_host[1:bracket_end] if bracket_end != -1 else raw_host
+    else:
+        hostname = raw_host.split(":", 1)[0]
+    rp_id = hostname.lower()
+
+    clean_host = raw_host
+    if raw_proto == "http" and clean_host.endswith(":80"):
+        clean_host = clean_host[:-3]
+    elif raw_proto == "https" and clean_host.endswith(":443"):
+        clean_host = clean_host[:-4]
+
+    origins: set[str] = {f"{raw_proto}://{clean_host}"}
+    for fp in _android_cert_fingerprints():
+        try:
+            origins.add(sha256_fingerprint_to_android_origin(fp))
+        except ValueError:
+            continue
+    return rp_id, origins
+
+
+def _build_credential_descriptors(passkeys: list[UserPasskey]) -> list[dict[str, Any]]:
+    descriptors: list[dict[str, Any]] = []
+    for pk in passkeys:
+        item: dict[str, Any] = {"id": pk.credential_id, "type": "public-key"}
+        try:
+            transports = json.loads(pk.transports)
+            if isinstance(transports, list) and transports:
+                item["transports"] = [str(t) for t in transports if isinstance(t, str)]
+        except (ValueError, TypeError):
+            pass
+        descriptors.append(item)
+    return descriptors
+
+
+@router.post("/passkey/register/options")
+def passkey_register_options(
+    request: Request,
+    current_user: User = Depends(get_current_user_or_cookie),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Generate WebAuthn registration options and store a single-use 5-minute challenge."""
+    now = utc_now()
+    db.query(WebauthnChallenge).filter(WebauthnChallenge.expires_at < now).delete(
+        synchronize_session=False
+    )
+
+    existing_passkeys = (
+        db.query(UserPasskey).filter(UserPasskey.user_id == current_user.id).all()
+    )
+    rp_id, _ = _extract_rp_id_and_origins(request)
+    challenge = b64url_encode(secrets.token_bytes(32))
+    challenge_id = str(uuid.uuid4())
+
+    db.add(
+        WebauthnChallenge(
+            id=challenge_id,
+            challenge=challenge,
+            user_id=current_user.id,
+            purpose="register",
+            expires_at=now + timedelta(minutes=5),
+            created_at=now,
+        )
+    )
+    db.commit()
+
+    options = {
+        "rp": {"name": "BK Cal", "id": rp_id},
+        "user": {
+            "id": b64url_encode(f"user:{current_user.id}".encode("utf-8")),
+            "name": current_user.email,
+            "displayName": current_user.full_name or current_user.username,
+        },
+        "challenge": challenge,
+        "pubKeyCredParams": [
+            {"alg": -7, "type": "public-key"},
+            {"alg": -257, "type": "public-key"},
+        ],
+        "timeout": 60000,
+        "attestation": "none",
+        "excludeCredentials": _build_credential_descriptors(existing_passkeys),
+        "authenticatorSelection": {
+            "residentKey": "required",
+            "requireResidentKey": True,
+            "userVerification": "preferred",
+        },
+        "extensions": {"credProps": True},
+    }
+    return {"challenge_id": challenge_id, "options": options}
+
+
+@router.post("/passkey/register/verify", status_code=status.HTTP_201_CREATED)
+def passkey_register_verify(
+    request: Request,
+    payload: PasskeyRegisterVerifyIn,
+    current_user: User = Depends(get_current_user_or_cookie),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Verify WebAuthn registration response and store the user's new passkey."""
+    now = utc_now()
+    ch = (
+        db.query(WebauthnChallenge)
+        .filter(
+            WebauthnChallenge.id == payload.challenge_id,
+            WebauthnChallenge.purpose == "register",
+            WebauthnChallenge.user_id == current_user.id,
+        )
+        .first()
+    )
+    if ch is None:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid or expired passkey registration challenge.",
+        )
+
+    expected_challenge = ch.challenge
+    is_expired = ch.expires_at <= now
+    db.delete(ch)
+    if is_expired:
+        db.commit()
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Passkey registration challenge has expired.",
+        )
+
+    rp_id, expected_origins = _extract_rp_id_and_origins(request)
+    try:
+        reg_info = verify_registration(
+            payload.credential,
+            expected_challenge=expected_challenge,
+            expected_origins=expected_origins,
+            expected_rp_id=rp_id,
+        )
+    except ValueError as exc:
+        db.commit()
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Passkey registration verification failed: {exc}",
+        ) from exc
+
+    duplicate = (
+        db.query(UserPasskey)
+        .filter(UserPasskey.credential_id == reg_info["credential_id"])
+        .first()
+    )
+    if duplicate is not None:
+        db.commit()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="This passkey credential is already registered.",
+        )
+
+    passkey = UserPasskey(
+        id=str(uuid.uuid4()),
+        user_id=current_user.id,
+        credential_id=reg_info["credential_id"],
+        public_key=reg_info["public_key_b64"],
+        counter=reg_info["counter"],
+        transports=json.dumps(reg_info["transports"]),
+        device_type=reg_info["device_type"],
+        backed_up=reg_info["backed_up"],
+        device_name=(payload.device_name or "").strip()[:100],
+        created_at=now,
+        last_used_at=None,
+    )
+    db.add(passkey)
+    db.commit()
+    db.refresh(passkey)
+    return {"passkey": PasskeyOut.model_validate(passkey).model_dump(mode="json")}
+
+
+@router.post("/passkey/login/options")
+def passkey_login_options(
+    request: Request,
+    payload: PasskeyLoginOptionsIn | None = Body(default=None),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Generate WebAuthn authentication options for discoverable or identifier-scoped login."""
+    now = utc_now()
+    db.query(WebauthnChallenge).filter(WebauthnChallenge.expires_at < now).delete(
+        synchronize_session=False
+    )
+
+    allow_credentials: list[dict[str, Any]] = []
+    identifier = (payload.identifier or "").strip() if payload else ""
+    if identifier:
+        user = (
+            db.query(User)
+            .filter(
+                or_(
+                    func.lower(User.email) == identifier.lower(),
+                    User.username == identifier,
+                )
+            )
+            .first()
+        )
+        if user is not None:
+            user_passkeys = (
+                db.query(UserPasskey).filter(UserPasskey.user_id == user.id).all()
+            )
+            allow_credentials = _build_credential_descriptors(user_passkeys)
+
+    rp_id, _ = _extract_rp_id_and_origins(request)
+    challenge = b64url_encode(secrets.token_bytes(32))
+    challenge_id = str(uuid.uuid4())
+
+    db.add(
+        WebauthnChallenge(
+            id=challenge_id,
+            challenge=challenge,
+            user_id=None,
+            purpose="login",
+            expires_at=now + timedelta(minutes=5),
+            created_at=now,
+        )
+    )
+    db.commit()
+
+    options = {
+        "challenge": challenge,
+        "timeout": 60000,
+        "rpId": rp_id,
+        "allowCredentials": allow_credentials,
+        "userVerification": "preferred",
+    }
+    return {"challenge_id": challenge_id, "options": options}
+
+
+@router.post("/passkey/login/verify")
+def passkey_login_verify(
+    request: Request,
+    payload: PasskeyLoginVerifyIn,
+    db: Session = Depends(get_db),
+) -> JSONResponse:
+    """Verify WebAuthn assertion, update counter, issue JWT, and optionally set portal cookie."""
+    now = utc_now()
+    ch = (
+        db.query(WebauthnChallenge)
+        .filter(
+            WebauthnChallenge.id == payload.challenge_id,
+            WebauthnChallenge.purpose == "login",
+        )
+        .first()
+    )
+    if ch is None:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid or expired passkey login challenge.",
+        )
+
+    expected_challenge = ch.challenge
+    is_expired = ch.expires_at <= now
+    db.delete(ch)
+    if is_expired:
+        db.commit()
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Passkey login challenge has expired.",
+        )
+
+    cred_id = str(payload.credential.get("id") or "").strip()
+    if not cred_id:
+        db.commit()
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Missing passkey credential id.",
+        )
+
+    passkey = (
+        db.query(UserPasskey).filter(UserPasskey.credential_id == cred_id).first()
+    )
+    if passkey is None:
+        db.commit()
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Passkey credential not recognized.",
+        )
+
+    user = db.get(User, passkey.user_id)
+    if user is None:
+        db.commit()
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="User not found for passkey.",
+        )
+
+    rp_id, expected_origins = _extract_rp_id_and_origins(request)
+    try:
+        new_counter = verify_authentication(
+            payload.credential,
+            stored_cose_key_b64=passkey.public_key,
+            stored_counter=passkey.counter,
+            expected_challenge=expected_challenge,
+            expected_origins=expected_origins,
+            expected_rp_id=rp_id,
+        )
+    except ValueError as exc:
+        db.commit()
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail=f"Passkey authentication failed: {exc}",
+        ) from exc
+
+    passkey.counter = new_counter
+    passkey.last_used_at = now
+    effective_device_id = (
+        (payload.device_id or ("web-portal" if payload.set_cookie else "") or "")
+        .strip()[:255]
+        or None
+    )
+    record_unique_login_email(db, user.email, effective_device_id)
+    db.commit()
+    db.refresh(user)
+
+    token = create_access_token(user.id, user.role)
+    redirect_url = "/admin" if user.role == "admin" else "/portal"
+    response = JSONResponse(
+        content={
+            "access_token": token,
+            "token_type": "bearer",
+            "user": UserOut.model_validate(user).model_dump(mode="json"),
+            "redirect": redirect_url,
+        },
+        status_code=status.HTTP_200_OK,
+    )
+    if payload.set_cookie:
+        response.set_cookie(
+            key=ADMIN_COOKIE_NAME,
+            value=token,
+            httponly=True,
+            samesite="lax",
+            path="/",
+        )
+    return response
+
+
+@router.get("/passkeys")
+def list_passkeys(
+    current_user: User = Depends(get_current_user_or_cookie),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """List registered passkeys belonging to the authenticated user."""
+    rows = (
+        db.query(UserPasskey)
+        .filter(UserPasskey.user_id == current_user.id)
+        .order_by(UserPasskey.created_at.desc())
+        .all()
+    )
+    return {
+        "passkeys": [
+            PasskeyOut.model_validate(row).model_dump(mode="json") for row in rows
+        ]
+    }
+
+
+@router.delete("/passkeys/{passkey_id}")
+def delete_passkey(
+    passkey_id: str,
+    current_user: User = Depends(get_current_user_or_cookie),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Delete a registered passkey belonging to the authenticated user."""
+    passkey = (
+        db.query(UserPasskey)
+        .filter(UserPasskey.id == passkey_id, UserPasskey.user_id == current_user.id)
+        .first()
+    )
+    if passkey is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Passkey not found.",
+        )
+    db.delete(passkey)
+    db.commit()
+    return {"deleted": True, "id": passkey_id}

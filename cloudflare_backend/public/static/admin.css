@@ -1625,3 +1625,90 @@ ul.error-list {
     grid-template-columns: 1fr;
   }
 }
+
+/* Passkeys */
+.passkey-login-btn {
+  margin-top: 0.65rem;
+}
+
+.passkey-login-error {
+  margin-top: 0.75rem;
+  margin-bottom: 0;
+}
+
+.passkey-register-form {
+  display: flex;
+  align-items: flex-end;
+  gap: 0.85rem;
+  flex-wrap: wrap;
+  margin-bottom: 1.35rem;
+}
+
+.passkey-register-form .form-group {
+  flex: 1 1 280px;
+  margin-bottom: 0;
+}
+
+.passkey-register-actions {
+  display: flex;
+  align-items: center;
+}
+
+.passkey-list-section {
+  border-top: 1px solid var(--border);
+  padding-top: 1.15rem;
+}
+
+.passkey-list {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.passkey-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+  flex-wrap: wrap;
+  padding: 0.9rem 1rem;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+}
+
+.passkey-item-main {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  min-width: 0;
+}
+
+.passkey-item-title-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.passkey-item-title {
+  font-size: 0.94rem;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.passkey-item-badges {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  flex-wrap: wrap;
+}
+
+.passkey-item-meta {
+  display: flex;
+  align-items: center;
+  gap: 0.9rem;
+  flex-wrap: wrap;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+

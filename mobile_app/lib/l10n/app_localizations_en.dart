@@ -600,4 +600,42 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get codeExpired => 'Code expired. Generate a new one.';
+
+  @override
+  String get signInWithPasskey => 'Sign in with Passkey';
+
+  @override
+  String get passkeyNoCredential =>
+      'No passkey found on this device. Sign in first and add a passkey in Account Profile.';
+
+  @override
+  String passkeyFailed(String error) {
+    return 'Passkey sign-in failed: $error';
+  }
+
+  @override
+  String get passkeySectionTitle => 'Passkeys';
+
+  @override
+  String get passkeySectionHint =>
+      'Use your device fingerprint, face unlock, or screen lock to sign in quickly without typing a password.';
+
+  @override
+  String get addPasskeyButton => 'Add Passkey on This Device';
+
+  @override
+  String get passkeyEmpty => 'No passkeys registered yet.';
+
+  @override
+  String get passkeyAddedSuccess => 'Passkey added to this device.';
+
+  @override
+  String get passkeyDeletedSuccess => 'Passkey deleted.';
+
+  @override
+  String get passkeyDeleteConfirm =>
+      'Remove this passkey? You will no longer be able to sign in with it on that device.';
+
+  @override
+  String get passkeyDeviceLabel => 'Android Device';
 }

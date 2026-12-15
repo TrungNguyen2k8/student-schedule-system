@@ -68,6 +68,12 @@ class User(Base):
     web_login_codes: Mapped[list["WebLoginCode"]] = relationship(
         "WebLoginCode", back_populates="user", cascade="all, delete-orphan"
     )
+    passkeys: Mapped[list["UserPasskey"]] = relationship(
+        "UserPasskey", back_populates="user", cascade="all, delete-orphan"
+    )
+    webauthn_challenges: Mapped[list["WebauthnChallenge"]] = relationship(
+        "WebauthnChallenge", back_populates="user", cascade="all, delete-orphan"
+    )
 
     @property
     def has_hcmut_linked(self) -> bool:
@@ -92,6 +98,51 @@ class WebLoginCode(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now, nullable=False)
 
     user: Mapped["User"] = relationship("User", back_populates="web_login_codes")
+
+
+class UserPasskey(Base):
+    """Registered WebAuthn / Passkey credential owned by a user."""
+
+    __tablename__ = "user_passkeys"
+
+    id: Mapped[str] = mapped_column(
+        String(36), primary_key=True, default=lambda: str(uuid.uuid4())
+    )
+    user_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    credential_id: Mapped[str] = mapped_column(
+        String(512), unique=True, index=True, nullable=False
+    )
+    public_key: Mapped[str] = mapped_column(Text, nullable=False)
+    counter: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    transports: Mapped[str] = mapped_column(Text, default="[]", nullable=False)
+    device_type: Mapped[str] = mapped_column(String(32), default="multiDevice", nullable=False)
+    backed_up: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    device_name: Mapped[str] = mapped_column(String(100), default="", nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now, nullable=False)
+    last_used_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+    user: Mapped["User"] = relationship("User", back_populates="passkeys")
+
+
+class WebauthnChallenge(Base):
+    """Short-lived single-use WebAuthn registration or authentication challenge."""
+
+    __tablename__ = "webauthn_challenges"
+
+    id: Mapped[str] = mapped_column(
+        String(36), primary_key=True, default=lambda: str(uuid.uuid4())
+    )
+    challenge: Mapped[str] = mapped_column(String(255), unique=True, nullable=False)
+    user_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=True
+    )
+    purpose: Mapped[str] = mapped_column(String(20), nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime, index=True, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now, nullable=False)
+
+    user: Mapped["User | None"] = relationship("User", back_populates="webauthn_challenges")
 
 
 class UniqueLoginEmail(Base):

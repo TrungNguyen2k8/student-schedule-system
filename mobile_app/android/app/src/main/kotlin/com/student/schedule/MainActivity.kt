@@ -20,6 +20,21 @@ import android.util.Base64
 import androidx.browser.customtabs.CustomTabsIntent
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import androidx.credentials.CreateCredentialResponse
+import androidx.credentials.CreatePublicKeyCredentialRequest
+import androidx.credentials.CreatePublicKeyCredentialResponse
+import androidx.credentials.CredentialManager
+import androidx.credentials.CredentialManagerCallback
+import androidx.credentials.GetCredentialRequest
+import androidx.credentials.GetCredentialResponse
+import androidx.credentials.GetPublicKeyCredentialOption
+import androidx.credentials.PublicKeyCredential
+import androidx.credentials.exceptions.CreateCredentialCancellationException
+import androidx.credentials.exceptions.CreateCredentialException
+import androidx.credentials.exceptions.GetCredentialCancellationException
+import androidx.credentials.exceptions.GetCredentialException
+import androidx.credentials.exceptions.NoCredentialException
+import androidx.credentials.exceptions.publiccredential.CreatePublicKeyCredentialDomException
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.EventChannel
@@ -39,6 +54,7 @@ class MainActivity : FlutterActivity() {
         private const val MYBK_SCRAPER_CHANNEL_NAME = "com.student.schedule/mybk_scraper"
         private const val OAUTH_CHANNEL_NAME = "com.student.schedule/oauth"
         private const val PROFILE_MEDIA_CHANNEL_NAME = "com.student.schedule/profile_media"
+        private const val PASSKEY_CHANNEL_NAME = "com.student.schedule/passkey"
         private const val REQ_POST_NOTIFICATIONS = 4101
         private const val REQ_PICK_AVATAR = 4102
     }
@@ -391,6 +407,152 @@ class MainActivity : FlutterActivity() {
                             result.error(
                                 "PICK_AVATAR_ERROR",
                                 e.message ?: "No image picker available",
+                                null
+                            )
+                        }
+                    }
+
+                    else -> result.notImplemented()
+                }
+            }
+
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, PASSKEY_CHANNEL_NAME)
+            .setMethodCallHandler { call: MethodCall, result: MethodChannel.Result ->
+                when (call.method) {
+                    "isPasskeySupported" -> {
+                        result.success(Build.VERSION.SDK_INT >= Build.VERSION_CODES.P)
+                    }
+
+                    "createPasskey" -> {
+                        val requestJson = call.argument<String>("requestJson") ?: ""
+                        if (requestJson.isBlank()) {
+                            result.error("PASSKEY_ERROR", "requestJson is required", null)
+                            return@setMethodCallHandler
+                        }
+                        try {
+                            val credentialManager = CredentialManager.create(this)
+                            val request = CreatePublicKeyCredentialRequest(requestJson)
+                            credentialManager.createCredentialAsync(
+                                this,
+                                request,
+                                null,
+                                ContextCompat.getMainExecutor(this),
+                                object :
+                                    CredentialManagerCallback<CreateCredentialResponse, CreateCredentialException> {
+                                    override fun onResult(res: CreateCredentialResponse) {
+                                        if (res is CreatePublicKeyCredentialResponse) {
+                                            result.success(res.registrationResponseJson)
+                                        } else {
+                                            result.error(
+                                                "PASSKEY_ERROR",
+                                                "Unexpected passkey creation response",
+                                                null
+                                            )
+                                        }
+                                    }
+
+                                    override fun onError(e: CreateCredentialException) {
+                                        when (e) {
+                                            is CreateCredentialCancellationException -> {
+                                                result.error(
+                                                    "CANCELLED",
+                                                    e.message ?: "Cancelled",
+                                                    null
+                                                )
+                                            }
+
+                                            is CreatePublicKeyCredentialDomException -> {
+                                                result.error(
+                                                    "PASSKEY_ERROR",
+                                                    e.message ?: "Passkey creation failed",
+                                                    null
+                                                )
+                                            }
+
+                                            else -> {
+                                                result.error(
+                                                    "PASSKEY_ERROR",
+                                                    e.message ?: "Passkey creation failed",
+                                                    null
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            )
+                        } catch (e: Exception) {
+                            result.error(
+                                "PASSKEY_ERROR",
+                                e.message ?: "Passkey creation failed",
+                                null
+                            )
+                        }
+                    }
+
+                    "getPasskey" -> {
+                        val requestJson = call.argument<String>("requestJson") ?: ""
+                        if (requestJson.isBlank()) {
+                            result.error("PASSKEY_ERROR", "requestJson is required", null)
+                            return@setMethodCallHandler
+                        }
+                        try {
+                            val credentialManager = CredentialManager.create(this)
+                            val request = GetCredentialRequest(
+                                listOf(GetPublicKeyCredentialOption(requestJson))
+                            )
+                            credentialManager.getCredentialAsync(
+                                this,
+                                request,
+                                null,
+                                ContextCompat.getMainExecutor(this),
+                                object :
+                                    CredentialManagerCallback<GetCredentialResponse, GetCredentialException> {
+                                    override fun onResult(res: GetCredentialResponse) {
+                                        val cred = res.credential
+                                        if (cred is PublicKeyCredential) {
+                                            result.success(cred.authenticationResponseJson)
+                                        } else {
+                                            result.error(
+                                                "PASSKEY_ERROR",
+                                                "Unexpected credential type",
+                                                null
+                                            )
+                                        }
+                                    }
+
+                                    override fun onError(e: GetCredentialException) {
+                                        when (e) {
+                                            is GetCredentialCancellationException -> {
+                                                result.error(
+                                                    "CANCELLED",
+                                                    e.message ?: "Cancelled",
+                                                    null
+                                                )
+                                            }
+
+                                            is NoCredentialException -> {
+                                                result.error(
+                                                    "NO_CREDENTIAL",
+                                                    e.message ?: "No passkey found on this device",
+                                                    null
+                                                )
+                                            }
+
+                                            else -> {
+                                                result.error(
+                                                    "PASSKEY_ERROR",
+                                                    e.message ?: "Passkey sign-in failed",
+                                                    null
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            )
+                        } catch (e: Exception) {
+                            result.error(
+                                "PASSKEY_ERROR",
+                                e.message ?: "Passkey sign-in failed",
                                 null
                             )
                         }

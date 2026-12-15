@@ -141,6 +141,65 @@ def migrate_sqlite_schema(db_engine: Engine) -> None:
             )
         )
 
+        conn.execute(
+            text(
+                """
+                CREATE TABLE IF NOT EXISTS user_passkeys (
+                    id VARCHAR(36) PRIMARY KEY,
+                    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                    credential_id VARCHAR(512) NOT NULL UNIQUE,
+                    public_key TEXT NOT NULL,
+                    counter INTEGER NOT NULL DEFAULT 0,
+                    transports TEXT NOT NULL DEFAULT '[]',
+                    device_type VARCHAR(32) NOT NULL DEFAULT 'multiDevice',
+                    backed_up BOOLEAN NOT NULL DEFAULT 0,
+                    device_name VARCHAR(100) NOT NULL DEFAULT '',
+                    created_at DATETIME NOT NULL,
+                    last_used_at DATETIME
+                )
+                """
+            )
+        )
+        conn.execute(
+            text(
+                "CREATE INDEX IF NOT EXISTS ix_user_passkeys_user_id "
+                "ON user_passkeys(user_id)"
+            )
+        )
+        conn.execute(
+            text(
+                "CREATE UNIQUE INDEX IF NOT EXISTS ix_user_passkeys_cred_id "
+                "ON user_passkeys(credential_id)"
+            )
+        )
+
+        conn.execute(
+            text(
+                """
+                CREATE TABLE IF NOT EXISTS webauthn_challenges (
+                    id VARCHAR(36) PRIMARY KEY,
+                    challenge VARCHAR(255) NOT NULL UNIQUE,
+                    user_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
+                    purpose VARCHAR(20) NOT NULL,
+                    expires_at DATETIME NOT NULL,
+                    created_at DATETIME NOT NULL
+                )
+                """
+            )
+        )
+        conn.execute(
+            text(
+                "CREATE INDEX IF NOT EXISTS ix_webauthn_challenges_exp "
+                "ON webauthn_challenges(expires_at)"
+            )
+        )
+        conn.execute(
+            text(
+                "CREATE INDEX IF NOT EXISTS ix_webauthn_challenges_user_id "
+                "ON webauthn_challenges(user_id)"
+            )
+        )
+
 
 def init_db(db_engine: Engine | None = None) -> None:
     """Create tables if missing and apply idempotent SQLite column/index migrations."""

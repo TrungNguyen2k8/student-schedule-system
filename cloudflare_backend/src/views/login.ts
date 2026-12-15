@@ -44,6 +44,14 @@ export function renderLoginPage(options: LoginViewOptions = {}): string {
         <span data-i18n="login.googleBtn">Đăng nhập bằng Google</span>
       </a>
       ${googleNote}
+      <button type="button" id="btn-passkey-login" class="btn btn-secondary btn-block passkey-login-btn">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M2 18v3c0 .6.4 1 1 1h4v-3h3v-3h2l1.4-1.4a6.5 6.5 0 1 0-4-4Z"></path>
+          <circle cx="16.5" cy="7.5" r=".5" fill="currentColor"></circle>
+        </svg>
+        <span data-i18n="login.passkeyBtn">Đăng nhập bằng Passkey</span>
+      </button>
+      <div id="passkey-login-error" class="alert alert-error hidden passkey-login-error" role="alert"></div>
     </div>
 
     <div class="auth-divider"><span data-i18n="login.dividerCode">hoặc mã đăng nhập từ App (HCMUT / Google)</span></div>
