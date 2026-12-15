@@ -34,7 +34,6 @@ import androidx.credentials.exceptions.CreateCredentialException
 import androidx.credentials.exceptions.GetCredentialCancellationException
 import androidx.credentials.exceptions.GetCredentialException
 import androidx.credentials.exceptions.NoCredentialException
-import androidx.credentials.exceptions.publiccredential.CreatePublicKeyCredentialDomException
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.EventChannel
@@ -461,18 +460,10 @@ class MainActivity : FlutterActivity() {
                                                 )
                                             }
 
-                                            is CreatePublicKeyCredentialDomException -> {
-                                                result.error(
-                                                    "PASSKEY_ERROR",
-                                                    e.message ?: "Passkey creation failed",
-                                                    null
-                                                )
-                                            }
-
                                             else -> {
                                                 result.error(
                                                     "PASSKEY_ERROR",
-                                                    e.message ?: "Passkey creation failed",
+                                                    e.message ?: e.type,
                                                     null
                                                 )
                                             }
