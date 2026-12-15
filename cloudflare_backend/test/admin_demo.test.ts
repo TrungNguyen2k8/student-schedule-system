@@ -110,8 +110,17 @@ describe("Web Portal, Admin Console, Demo Timetable & Bulk Import", () => {
     const studentPortalHtml = await studentPortal.text();
     expect(studentPortalHtml).toContain("demo-manager");
     expect(studentPortalHtml).toContain("demo-show-badge-input");
+    expect(studentPortalHtml).toContain("portal-sidebar");
+    expect(studentPortalHtml).toContain('data-nav-tab="schedule"');
+    expect(studentPortalHtml).toContain('data-theme-value="system"');
+    expect(studentPortalHtml).toContain('data-lang-value="vi"');
+    expect(studentPortalHtml).toContain("bkcal_theme");
+    expect(studentPortalHtml).toContain("bkcal_lang");
+    expect(studentPortalHtml).not.toContain("panel-analytics");
+    expect(studentPortalHtml).not.toContain("kpi-total-users");
     expect(studentPortalHtml).not.toContain("Total Registered Accounts");
     expect(studentPortalHtml).not.toContain("contributor-manager");
+    expect(studentPortalHtml).not.toContain("unique-emails-table");
     expect(studentPortalHtml).not.toContain("registered-users-table");
 
     const studentState = await SELF.fetch("http://example.com/admin/demo/state", {
@@ -156,6 +165,14 @@ describe("Web Portal, Admin Console, Demo Timetable & Bulk Import", () => {
             body: JSON.stringify({ role: "contributor" }),
           }
         )
+      ).status
+    ).toBe(403);
+    expect(
+      (
+        await SELF.fetch(`http://example.com/admin/users/${student.user.id}`, {
+          method: "DELETE",
+          headers: { Cookie: studentCookie },
+        })
       ).status
     ).toBe(403);
 
@@ -510,7 +527,21 @@ describe("Web Portal, Admin Console, Demo Timetable & Bulk Import", () => {
     const cssResp = await SELF.fetch("http://example.com/static/admin.css");
     expect(cssResp.status).toBe(200);
     expect(cssResp.headers.get("content-type")).toContain("text/css");
-    expect((await cssResp.text()).length).toBeGreaterThan(100);
+    const cssText = await cssResp.text();
+    expect(cssText.length).toBeGreaterThan(100);
+    expect(cssText).toContain(':root[data-theme="dark"]');
+    expect(cssText).toContain(".portal-shell");
+    expect(cssText).toContain(".portal-sidebar");
+    expect(cssText).toContain(".segmented-control");
+
+    const portalUiResp = await SELF.fetch("http://example.com/static/portal_ui.js");
+    expect(portalUiResp.status).toBe(200);
+    expect(portalUiResp.headers.get("content-type")).toContain("javascript");
+    const portalUiText = await portalUiResp.text();
+    expect(portalUiText).toContain("BKCalI18n");
+    expect(portalUiText).toContain("bkcal_theme");
+    expect(portalUiText).toContain("bkcal_lang");
+    expect(portalUiText).toContain("bkcal:langchange");
 
     const jsResp = await SELF.fetch("http://example.com/static/admin_demo.js");
     expect(jsResp.status).toBe(200);
@@ -667,6 +698,24 @@ describe("Web Portal, Admin Console, Demo Timetable & Bulk Import", () => {
     expect(contribWebLogin.headers.get("location")).toBe("/portal");
     const contribCookie = extractAdminCookie(contribWebLogin);
 
+    // Contributor sees read-only analytics in /portal (no contributor-manager, no Actions column)
+    const contribPortalResp = await SELF.fetch("http://example.com/portal", {
+      headers: { Cookie: contribCookie },
+    });
+    expect(contribPortalResp.status).toBe(200);
+    const contribPortalHtml = await contribPortalResp.text();
+    expect(contribPortalHtml).toContain("portal-sidebar");
+    expect(contribPortalHtml).toContain("panel-analytics");
+    expect(contribPortalHtml).toContain("Total Registered Accounts");
+    expect(contribPortalHtml).toContain("kpi-total-users");
+    expect(contribPortalHtml).toContain("unique-emails-table");
+    expect(contribPortalHtml).toContain("registered-users-table");
+    expect(contribPortalHtml).toContain("contrib.one@hcmut.edu.vn");
+    expect(contribPortalHtml).not.toContain("contributor-manager");
+    expect(contribPortalHtml).not.toContain("btn-delete-user");
+    expect(contribPortalHtml).not.toContain("btn-toggle-role");
+    expect(contribPortalHtml).not.toContain('data-i18n="users.colActions"');
+
     // Contributor cannot hit admin-only endpoints (403)
     expect(
       (
@@ -679,6 +728,29 @@ describe("Web Portal, Admin Console, Demo Timetable & Bulk Import", () => {
             password: "Password1",
           }),
         })
+      ).status
+    ).toBe(403);
+    expect(
+      (
+        await SELF.fetch(
+          `http://example.com/admin/users/${contribData.user.id}/role`,
+          {
+            method: "POST",
+            headers: { Cookie: contribCookie, "Content-Type": "application/json" },
+            body: JSON.stringify({ role: "student" }),
+          }
+        )
+      ).status
+    ).toBe(403);
+    expect(
+      (
+        await SELF.fetch(
+          `http://example.com/admin/users/${contribData.user.id}`,
+          {
+            method: "DELETE",
+            headers: { Cookie: contribCookie },
+          }
+        )
       ).status
     ).toBe(403);
 
@@ -783,5 +855,178 @@ describe("Web Portal, Admin Console, Demo Timetable & Bulk Import", () => {
     expect(postOnboard.status).toBe(303);
     expect(postOnboard.headers.get("location")).toBe("/portal");
     expect(extractAdminCookie(postOnboard).startsWith("admin_token=")).toBe(true);
+  });
+
+  it("supports admin DELETE /admin/users/:id removing users, related records, and unique_login_emails with self/admin guards, plus /login theme & i18n", async () => {
+    // 1. /login renders compact theme/lang switchers and no sidebar
+    const loginPageResp = await SELF.fetch("http://example.com/login");
+    expect(loginPageResp.status).toBe(200);
+    const loginHtml = await loginPageResp.text();
+    expect(loginHtml).toContain("/static/portal_ui.js");
+    expect(loginHtml).toContain("bkcal_theme");
+    expect(loginHtml).toContain("bkcal_lang");
+    expect(loginHtml).toContain('data-theme-value="system"');
+    expect(loginHtml).toContain('data-lang-value="en"');
+    expect(loginHtml).toContain('data-i18n="login.title"');
+    expect(loginHtml).not.toContain('id="portal-sidebar"');
+
+    // 2. Unauthenticated DELETE /admin/users/:id -> 401
+    expect(
+      (
+        await SELF.fetch("http://example.com/admin/users/1", {
+          method: "DELETE",
+        })
+      ).status
+    ).toBe(401);
+
+    const adminCookie = await loginAdminWeb();
+
+    // 3. Invalid IDs -> 422, missing ID -> 404
+    expect(
+      (
+        await SELF.fetch("http://example.com/admin/users/abc", {
+          method: "DELETE",
+          headers: { Cookie: adminCookie },
+        })
+      ).status
+    ).toBe(422);
+    expect(
+      (
+        await SELF.fetch("http://example.com/admin/users/12abc", {
+          method: "DELETE",
+          headers: { Cookie: adminCookie },
+        })
+      ).status
+    ).toBe(422);
+    expect(
+      (
+        await SELF.fetch("http://example.com/admin/users/999999", {
+          method: "DELETE",
+          headers: { Cookie: adminCookie },
+        })
+      ).status
+    ).toBe(404);
+
+    // 4. Cannot delete own account (400) or another admin account (403)
+    const selfAdmin = await testEnv.DB.prepare(
+      "SELECT id FROM users WHERE role = 'admin' LIMIT 1"
+    ).first<{ id: number }>();
+    const selfDelResp = await SELF.fetch(
+      `http://example.com/admin/users/${selfAdmin!.id}`,
+      {
+        method: "DELETE",
+        headers: { Cookie: adminCookie },
+      }
+    );
+    expect(selfDelResp.status).toBe(400);
+    expect(((await selfDelResp.json()) as { detail: string }).detail).toContain(
+      "own account"
+    );
+
+    const secondAdminInsert = await testEnv.DB.prepare(
+      `INSERT INTO users (email, username, password_hash, role)
+       VALUES ('second_admin@schedule.local', 'second_admin', 'x', 'admin')
+       RETURNING id`
+    ).first<{ id: number }>();
+    const otherAdminDelResp = await SELF.fetch(
+      `http://example.com/admin/users/${secondAdminInsert!.id}`,
+      {
+        method: "DELETE",
+        headers: { Cookie: adminCookie },
+      }
+    );
+    expect(otherAdminDelResp.status).toBe(403);
+    expect(
+      ((await otherAdminDelResp.json()) as { detail: string }).detail
+    ).toContain("administrator");
+
+    // 5. Register student -> creates user, unique_login_emails, plus schedules/demo_schedules/sync_logs/web_login_codes
+    const target = await registerStudent(
+      "DeleteMe@hcmut.edu.vn",
+      "delete_me_user"
+    );
+    await testEnv.DB.batch([
+      testEnv.DB.prepare(
+        `INSERT INTO schedules (id, user_id, source, subject_name, iso_weekday, start_time, end_time)
+         VALUES ('sched-del-1', ?, 'manual', 'Physics', 1, '07:00', '08:50')`
+      ).bind(target.user.id),
+      testEnv.DB.prepare(
+        `INSERT INTO demo_schedules (id, user_id, subject_name, iso_weekday, start_time, end_time)
+         VALUES ('demo-del-1', ?, 'Math', 2, '09:00', '10:50')`
+      ).bind(target.user.id),
+      testEnv.DB.prepare(
+        `INSERT INTO sync_logs (user_id, snapshot_hash, changed, courses_count, status)
+         VALUES (?, 'abc', 1, 1, 'ok')`
+      ).bind(target.user.id),
+      testEnv.DB.prepare(
+        `INSERT INTO web_login_codes (code, user_id, expires_at)
+         VALUES ('123456', ?, '2099-01-01T00:00:00.000Z')`
+      ).bind(target.user.id),
+    ]);
+
+    // Verify admin dashboard includes delete button for target user
+    const adminDash = await SELF.fetch("http://example.com/admin", {
+      headers: { Cookie: adminCookie },
+    });
+    expect(adminDash.status).toBe(200);
+    const adminDashHtml = await adminDash.text();
+    expect(adminDashHtml).toContain("btn-delete-user");
+    expect(adminDashHtml).toContain(`data-user-id="${target.user.id}"`);
+
+    // Delete target user
+    const delResp = await SELF.fetch(
+      `http://example.com/admin/users/${target.user.id}`,
+      {
+        method: "DELETE",
+        headers: { Cookie: adminCookie },
+      }
+    );
+    expect(delResp.status).toBe(200);
+    const delBody = (await delResp.json()) as {
+      deleted: boolean;
+      user_id: number;
+      email: string;
+    };
+    expect(delBody).toEqual({
+      deleted: true,
+      user_id: target.user.id,
+      email: "deleteme@hcmut.edu.vn",
+    });
+
+    // Verify ALL tables cleaned up including BOTH users and unique_login_emails
+    expect(
+      await testEnv.DB.prepare("SELECT id FROM users WHERE id = ?")
+        .bind(target.user.id)
+        .first()
+    ).toBeNull();
+    expect(
+      await testEnv.DB.prepare(
+        "SELECT id FROM unique_login_emails WHERE LOWER(email) = ?"
+      )
+        .bind("deleteme@hcmut.edu.vn")
+        .first()
+    ).toBeNull();
+    expect(
+      await testEnv.DB.prepare("SELECT id FROM schedules WHERE user_id = ?")
+        .bind(target.user.id)
+        .first()
+    ).toBeNull();
+    expect(
+      await testEnv.DB.prepare("SELECT id FROM demo_schedules WHERE user_id = ?")
+        .bind(target.user.id)
+        .first()
+    ).toBeNull();
+    expect(
+      await testEnv.DB.prepare("SELECT id FROM sync_logs WHERE user_id = ?")
+        .bind(target.user.id)
+        .first()
+    ).toBeNull();
+    expect(
+      await testEnv.DB.prepare(
+        "SELECT code FROM web_login_codes WHERE user_id = ?"
+      )
+        .bind(target.user.id)
+        .first()
+    ).toBeNull();
   });
 });

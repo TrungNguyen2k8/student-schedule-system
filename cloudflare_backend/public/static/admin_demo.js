@@ -4,24 +4,28 @@
   const HOUR_START = 6;
   const HOUR_END = 21;
   const HOUR_HEIGHT = 52;
-  const DAY_LABELS = {
-    1: "T2",
-    2: "T3",
-    3: "T4",
-    4: "T5",
-    5: "T6",
-    6: "T7",
-    7: "CN",
-  };
-  const DAY_FULL_LABELS = {
-    1: "Thứ 2",
-    2: "Thứ 3",
-    3: "Thứ 4",
-    4: "Thứ 5",
-    5: "Thứ 6",
-    6: "Thứ 7",
-    7: "Chủ nhật",
-  };
+
+  function t(key, vars) {
+    if (window.BKCalI18n && typeof window.BKCalI18n.t === "function") {
+      return window.BKCalI18n.t(key, vars);
+    }
+    if (!vars) return key;
+    return String(key).replace(/\{(\w+)\}/g, function (_, k) {
+      return vars[k] !== undefined && vars[k] !== null ? String(vars[k]) : "";
+    });
+  }
+
+  function getDayShortLabel(day) {
+    const key = `day.short.${day}`;
+    const label = t(key);
+    return label !== key ? label : String(day || "—");
+  }
+
+  function getDayFullLabel(day) {
+    const key = `day.full.${day}`;
+    const label = t(key);
+    return label !== key ? label : `Thứ ${day}`;
+  }
 
   function escapeHtml(value) {
     return String(value ?? "")
@@ -98,13 +102,13 @@
 
   async function workbookFileToRows(file) {
     if (!window.XLSX || typeof window.XLSX.read !== "function") {
-      throw new Error("Thư viện đọc Excel (SheetJS) chưa tải xong. Vui lòng thử lại.");
+      throw new Error(t("demo.errSheetJs"));
     }
     const buf = await file.arrayBuffer();
     const workbook = window.XLSX.read(buf, { type: "array", cellDates: true });
     const firstSheetName = workbook.SheetNames && workbook.SheetNames[0];
     if (!firstSheetName) {
-      throw new Error("File Excel không có sheet nào.");
+      throw new Error(t("demo.errNoSheet"));
     }
     const sheet = workbook.Sheets[firstSheetName];
     const rawRows = window.XLSX.utils.sheet_to_json(sheet, {
@@ -145,7 +149,7 @@
       const detail =
         payload && typeof payload.detail === "string"
           ? payload.detail
-          : `Yêu cầu thất bại (HTTP ${response.status})`;
+          : t("demo.errRequest", { status: response.status });
       const err = new Error(detail);
       err.status = response.status;
       throw err;
@@ -167,7 +171,7 @@
       const prevText = submitBtn ? submitBtn.textContent : "";
       if (submitBtn) {
         submitBtn.disabled = true;
-        submitBtn.textContent = "Đang nhập...";
+        submitBtn.textContent = t("legacy.importing");
       }
       try {
         const rows = await workbookFileToRows(file);
@@ -181,7 +185,7 @@
         document.write(html);
         document.close();
       } catch (err) {
-        window.alert(err && err.message ? err.message : "Nhập file .xlsx thất bại.");
+        window.alert(err && err.message ? err.message : t("legacy.errXlsx"));
         if (submitBtn) {
           submitBtn.disabled = false;
           submitBtn.textContent = prevText;
@@ -197,6 +201,8 @@
   const kpiBadge = document.getElementById("kpi-demo-badge");
   const kpiCount = document.getElementById("kpi-demo-count");
   const kpiMeta = document.getElementById("kpi-demo-meta");
+  const kpiTotalUsers = document.getElementById("kpi-total-users");
+  const kpiUniqueEmails = document.getElementById("kpi-unique-emails");
 
   const toggleInput = document.getElementById("demo-toggle-input");
   const toggleLabel = document.getElementById("demo-toggle-label");
@@ -246,11 +252,12 @@
       weeks: [],
       entries: [],
     },
-    draft: null, // { filename, semester, entries_count, raw_row_count, weeks, warnings, entries }
+    draft: null,
     mode: "none", // "none" | "saved" | "draft"
-    selectedWeek: null, // number | null ("all")
+    selectedWeek: null,
     selectedFile: null,
     renderedEntries: [],
+    activePopoverEntry: null,
   };
 
   function showFeedback(message, type) {
@@ -259,32 +266,43 @@
       feedbackEl.textContent = "";
       return;
     }
-    const kind = type === "error" ? "alert-error" : type === "info" ? "alert-info" : "alert-success";
+    const kind =
+      type === "error"
+        ? "alert-error"
+        : type === "info"
+        ? "alert-info"
+        : "alert-success";
     feedbackEl.className = `alert ${kind}`;
     feedbackEl.textContent = message;
   }
 
   function hidePopover() {
+    state.activePopoverEntry = null;
     popoverEl.classList.add("hidden");
   }
 
   function showCoursePopover(entry) {
-    const weekday = DAY_FULL_LABELS[entry.iso_weekday] || `Thứ ${entry.iso_weekday}`;
+    state.activePopoverEntry = entry;
+    const weekday = getDayFullLabel(entry.iso_weekday);
     const timeStr = `${entry.start_time || "?"} – ${entry.end_time || "?"}`;
-    const periodStr = entry.period_range ? `Tiết ${entry.period_range}` : "—";
-    const weeksList = Array.isArray(entry.specific_weeks) && entry.specific_weeks.length
-      ? entry.specific_weeks.join(", ")
+    const periodStr = entry.period_range
+      ? `${t("demo.popoverPeriodPrefix")} ${entry.period_range}`
       : "—";
+    const weeksList =
+      Array.isArray(entry.specific_weeks) && entry.specific_weeks.length
+        ? entry.specific_weeks.join(", ")
+        : "—";
     const color = sanitizeHexColor(entry.color_hex);
 
     popoverEl.style.borderLeft = `5px solid ${color}`;
-    popoverTitleEl.textContent = entry.subject_name || entry.course_code || "Chi tiết môn học";
+    popoverTitleEl.textContent =
+      entry.subject_name || entry.course_code || t("demo.popoverFallbackTitle");
     popoverBodyEl.innerHTML = `
-      <div class="popover-row"><strong>Mã MH:</strong><span>${escapeHtml(entry.course_code || "—")}${entry.group_section ? ` · Nhóm ${escapeHtml(entry.group_section)}` : ""}</span></div>
-      <div class="popover-row"><strong>Thời gian:</strong><span>${escapeHtml(weekday)}, ${escapeHtml(timeStr)} (${escapeHtml(periodStr)})</span></div>
-      <div class="popover-row"><strong>Phòng:</strong><span>${escapeHtml(entry.room || "—")}</span></div>
-      <div class="popover-row"><strong>Học kỳ:</strong><span>${escapeHtml(entry.semester || "—")}</span></div>
-      <div class="popover-row"><strong>Tuần học:</strong><span>${escapeHtml(weeksList)}</span></div>
+      <div class="popover-row"><strong>${escapeHtml(t("demo.popoverCode"))}</strong><span>${escapeHtml(entry.course_code || "—")}${entry.group_section ? ` · ${escapeHtml(t("demo.popoverGroupPrefix"))} ${escapeHtml(entry.group_section)}` : ""}</span></div>
+      <div class="popover-row"><strong>${escapeHtml(t("demo.popoverTime"))}</strong><span>${escapeHtml(weekday)}, ${escapeHtml(timeStr)} (${escapeHtml(periodStr)})</span></div>
+      <div class="popover-row"><strong>${escapeHtml(t("demo.popoverRoom"))}</strong><span>${escapeHtml(entry.room || "—")}</span></div>
+      <div class="popover-row"><strong>${escapeHtml(t("demo.popoverSemester"))}</strong><span>${escapeHtml(entry.semester || "—")}</span></div>
+      <div class="popover-row"><strong>${escapeHtml(t("demo.popoverWeeks"))}</strong><span>${escapeHtml(weeksList)}</span></div>
     `;
     popoverEl.classList.remove("hidden");
   }
@@ -294,35 +312,44 @@
     const enabled = Boolean(saved.demo_enabled);
     const showBadge = saved.show_demo_badge !== false;
     const hasSaved = (saved.entries_count || 0) > 0 || Boolean(saved.filename);
+    const semShort = t("kpi.semesterShort");
 
     toggleInput.checked = enabled;
-    toggleLabel.textContent = enabled ? "Đang Bật Đồng Bộ" : "Đang Tắt Đồng Bộ";
+    toggleLabel.setAttribute(
+      "data-i18n",
+      enabled ? "demo.toggleOn" : "demo.toggleOff"
+    );
+    toggleLabel.textContent = t(enabled ? "demo.toggleOn" : "demo.toggleOff");
     if (showBadgeInput) {
       showBadgeInput.checked = showBadge;
     }
 
     if (kpiBadge) {
       kpiBadge.className = `badge ${enabled ? "badge-emerald" : "badge-off"}`;
-      kpiBadge.textContent = enabled ? "Active" : "Off";
+      kpiBadge.textContent = t(enabled ? "kpi.statusActive" : "kpi.statusOff");
     }
     if (kpiCount) {
-      kpiCount.innerHTML = `${escapeHtml(saved.entries_count || 0)} <span class="kpi-unit">lớp</span>`;
+      kpiCount.innerHTML = `${escapeHtml(saved.entries_count || 0)} <span class="kpi-unit" data-i18n="kpi.unitCourses">${escapeHtml(t("kpi.unitCourses"))}</span>`;
     }
     if (kpiMeta) {
       if (saved.filename) {
         kpiMeta.textContent = saved.semester
-          ? `${saved.filename} · HK ${saved.semester}`
+          ? `${saved.filename} · ${semShort} ${saved.semester}`
           : saved.filename;
       } else {
-        kpiMeta.textContent = "Chưa có thời khóa biểu Excel";
+        kpiMeta.textContent = t("kpi.noTimetable");
       }
     }
 
     if (saved.filename) {
-      const semPrefix = saved.semester ? `HK ${saved.semester} · ` : "";
-      activePill.textContent = `${semPrefix}${saved.filename} (${saved.entries_count || 0} lớp)`;
+      const semPrefix = saved.semester ? `${semShort} ${saved.semester} · ` : "";
+      activePill.textContent = t("demo.savedPill", {
+        semPrefix,
+        filename: saved.filename,
+        count: saved.entries_count || 0,
+      });
     } else {
-      activePill.textContent = "Chưa lưu lịch Excel";
+      activePill.textContent = t("demo.noSavedPill");
     }
 
     btnDeleteDemo.disabled = !hasSaved;
@@ -342,7 +369,6 @@
       })
       .sort((a, b) => a.start - b.start || b.end - a.end);
 
-    // Group overlapping events into connected clusters
     let cluster = [];
     let clusterEnd = -1;
 
@@ -390,9 +416,9 @@
     const gridTemplate = `68px repeat(${days.length}, minmax(0, 1fr))`;
     const bodyHeight = (HOUR_END - HOUR_START) * HOUR_HEIGHT;
 
-    let headerHtml = `<div class="calendar-gutter-head">Giờ / Tiết</div>`;
+    let headerHtml = `<div class="calendar-gutter-head">${escapeHtml(t("demo.gutterHead"))}</div>`;
     for (const d of days) {
-      headerHtml += `<div class="calendar-day-head">${escapeHtml(DAY_LABELS[d])}</div>`;
+      headerHtml += `<div class="calendar-day-head">${escapeHtml(getDayShortLabel(d))}</div>`;
     }
 
     let gutterTicksHtml = "";
@@ -427,13 +453,13 @@
         const leftPct = col * widthPct;
         const color = sanitizeHexColor(entry.color_hex);
         const bgTint = hexToRgba(color, 0.13);
-        const title = entry.subject_name || entry.course_code || "Môn học";
+        const title = entry.subject_name || entry.course_code || t("demo.colSubject");
         const codeGroup = [entry.course_code, entry.group_section]
           .filter(Boolean)
           .join(" · ");
         const timeText = `${entry.start_time || ""} – ${entry.end_time || ""}`;
         const weeksCompact = formatWeeksCompact(entry.specific_weeks);
-        const tooltipText = `${title} | ${codeGroup} | Phòng: ${entry.room || "—"} | ${timeText} | Tuần: ${weeksCompact}`;
+        const tooltipText = `${title} | ${codeGroup} | ${t("demo.tooltipRoomPrefix")}: ${entry.room || "—"} | ${timeText} | ${t("demo.tooltipWeekPrefix")}: ${weeksCompact}`;
         const entryIndex = state.renderedEntries.indexOf(entry);
 
         cardsHtml += `
@@ -478,10 +504,10 @@
     if (!filteredEntries.length) {
       parsedTbodyEl.innerHTML = `
         <tr>
-          <td colspan="8" class="muted">Không có lịch học trong tuần đang chọn.</td>
+          <td colspan="8" class="muted">${escapeHtml(t("demo.emptyWeek"))}</td>
         </tr>
       `;
-      parsedCountEl.textContent = "0 dòng";
+      parsedCountEl.textContent = t("demo.rowsCount", { count: 0 });
       return;
     }
 
@@ -495,7 +521,7 @@
 
     parsedTbodyEl.innerHTML = sorted
       .map((entry) => {
-        const dayLabel = DAY_LABELS[entry.iso_weekday] || String(entry.iso_weekday || "—");
+        const dayLabel = getDayShortLabel(entry.iso_weekday);
         const timeStr = `${entry.start_time || ""} – ${entry.end_time || ""}`;
         const weeksStr = formatWeeksCompact(entry.specific_weeks);
         const color = sanitizeHexColor(entry.color_hex);
@@ -517,7 +543,7 @@
       })
       .join("");
 
-    parsedCountEl.textContent = `${sorted.length} dòng`;
+    parsedCountEl.textContent = t("demo.rowsCount", { count: sorted.length });
   }
 
   function renderPreview() {
@@ -547,12 +573,14 @@
       state.selectedWeek = weeks.length > 0 ? weeks[0] : null;
     }
 
-    // Mode Banner
     if (state.mode === "draft") {
       modeBanner.className = "mode-banner mode-banner-draft";
       modeBanner.innerHTML = `
-        <span>Chế độ: <strong>Bản xem trước (chưa áp dụng)</strong> · ${escapeHtml(activeData.filename || "")}</span>
-        <span>Học kỳ: <strong>${escapeHtml(semesterInput.value.trim() || activeData.semester || "—")}</strong> · ${entries.length} lớp</span>
+        <span>${t("demo.modeDraft", { filename: escapeHtml(activeData.filename || "") })}</span>
+        <span>${t("demo.modeDraftRight", {
+          semester: escapeHtml(semesterInput.value.trim() || activeData.semester || "—"),
+          count: entries.length,
+        })}</span>
       `;
       draftActionsEl.classList.remove("hidden");
     } else {
@@ -561,18 +589,25 @@
         ? "mode-banner mode-banner-saved-active"
         : "mode-banner mode-banner-saved-off";
       modeBanner.innerHTML = `
-        <span>Chế độ: <strong>Thời khóa biểu đang lưu</strong> (${enabled ? "Đang bật đồng bộ" : "Đang tắt đồng bộ"})</span>
-        <span>${escapeHtml(activeData.filename || "—")} · HK ${escapeHtml(activeData.semester || "—")} · ${entries.length} lớp</span>
+        <span>${t("demo.modeSaved", {
+          status: escapeHtml(t(enabled ? "demo.statusOn" : "demo.statusOff")),
+        })}</span>
+        <span>${escapeHtml(
+          t("demo.modeSavedRight", {
+            filename: activeData.filename || "—",
+            semester: activeData.semester || "—",
+            count: entries.length,
+          })
+        )}</span>
       `;
       draftActionsEl.classList.add("hidden");
     }
 
-    // Warnings Banner
     const warnings = state.mode === "draft" ? activeData.warnings || [] : [];
     if (warnings.length > 0) {
       warningsBanner.classList.remove("hidden");
       warningsBanner.innerHTML = `
-        <strong>Cảnh báo phân tích (${warnings.length}):</strong>
+        <strong>${escapeHtml(t("demo.warningsTitle", { count: warnings.length }))}</strong>
         <ul class="error-list">
           ${warnings.map((w) => `<li>${escapeHtml(w)}</li>`).join("")}
         </ul>
@@ -582,13 +617,12 @@
       warningsBanner.innerHTML = "";
     }
 
-    // Week Chips
     const allChipHtml = `
       <button
         type="button"
         class="week-chip ${state.selectedWeek === null ? "is-active" : ""}"
         data-week="all"
-      >Tất cả tuần</button>
+      >${escapeHtml(t("demo.allWeeks"))}</button>
     `;
     const numberChipsHtml = weeks
       .map(
@@ -597,15 +631,19 @@
             type="button"
             class="week-chip ${state.selectedWeek === w ? "is-active" : ""}"
             data-week="${w}"
-          >Tuần ${w}</button>
+          >${escapeHtml(t("demo.weekLabel", { week: w }))}</button>
         `
       )
       .join("");
     weekChipsEl.innerHTML = allChipHtml + numberChipsHtml;
 
-    const currentIdx = state.selectedWeek === null ? -1 : weeks.indexOf(state.selectedWeek);
-    btnWeekPrev.disabled = weeks.length === 0 || (state.selectedWeek === null ? false : currentIdx <= 0);
-    btnWeekNext.disabled = weeks.length === 0 || (state.selectedWeek !== null && currentIdx >= weeks.length - 1);
+    const currentIdx =
+      state.selectedWeek === null ? -1 : weeks.indexOf(state.selectedWeek);
+    btnWeekPrev.disabled =
+      weeks.length === 0 || (state.selectedWeek === null ? false : currentIdx <= 0);
+    btnWeekNext.disabled =
+      weeks.length === 0 ||
+      (state.selectedWeek !== null && currentIdx >= weeks.length - 1);
 
     const filteredEntries =
       state.selectedWeek === null
@@ -617,8 +655,11 @@
     state.renderedEntries = filteredEntries;
     weekSummaryEl.textContent =
       state.selectedWeek === null
-        ? `Hiển thị tất cả ${filteredEntries.length} lớp`
-        : `Tuần ${state.selectedWeek}: ${filteredEntries.length} lớp`;
+        ? t("demo.weekSummaryAll", { count: filteredEntries.length })
+        : t("demo.weekSummarySingle", {
+            week: state.selectedWeek,
+            count: filteredEntries.length,
+          });
 
     renderCalendarGrid(filteredEntries);
     renderParsedTable(filteredEntries);
@@ -636,7 +677,8 @@
 
       if (openPreviewIfPresent && (data.entries || []).length > 0 && state.mode !== "draft") {
         state.mode = "saved";
-        const weeks = data.weeks && data.weeks.length ? data.weeks : collectWeeks(data.entries);
+        const weeks =
+          data.weeks && data.weeks.length ? data.weeks : collectWeeks(data.entries);
         state.selectedWeek = weeks.length > 0 ? weeks[0] : null;
         renderPreview();
       } else if (state.mode === "saved") {
@@ -653,13 +695,13 @@
   function setSelectedFile(file) {
     if (!file) return;
     if (!file.name.toLowerCase().endsWith(".xlsx")) {
-      showFeedback("Vui lòng chọn file định dạng .xlsx.", "error");
+      showFeedback(t("demo.msgSelectXlsx"), "error");
       return;
     }
     state.selectedFile = file;
     fileNameLabel.textContent = file.name;
     const sizeKb = Math.max(1, Math.round(file.size / 1024));
-    fileHintLabel.textContent = `Đã chọn (${sizeKb} KB) — nhấn "Xem trước thời khóa biểu" để phân tích.`;
+    fileHintLabel.textContent = t("demo.dropSelected", { size: sizeKb });
   }
 
   // File Dropzone Events
@@ -685,7 +727,8 @@
   dropzone.addEventListener("drop", (event) => {
     event.preventDefault();
     dropzone.classList.remove("is-dragover");
-    const file = event.dataTransfer && event.dataTransfer.files && event.dataTransfer.files[0];
+    const file =
+      event.dataTransfer && event.dataTransfer.files && event.dataTransfer.files[0];
     if (file) {
       setSelectedFile(file);
     }
@@ -696,17 +739,16 @@
     event.preventDefault();
     const file = state.selectedFile || (fileInput.files && fileInput.files[0]);
     if (!file) {
-      showFeedback("Vui lòng chọn file .xlsx trước khi xem trước.", "error");
+      showFeedback(t("demo.msgSelectBeforePreview"), "error");
       return;
     }
     if (!file.name.toLowerCase().endsWith(".xlsx")) {
-      showFeedback("Vui lòng chọn file định dạng .xlsx.", "error");
+      showFeedback(t("demo.msgSelectXlsx"), "error");
       return;
     }
 
     btnPreview.disabled = true;
-    const prevLabel = btnPreview.textContent;
-    btnPreview.textContent = "Đang phân tích...";
+    btnPreview.textContent = t("demo.parsingBtn");
     showFeedback("", "info");
 
     try {
@@ -725,18 +767,24 @@
       if (preview.semester && !semesterInput.value.trim()) {
         semesterInput.value = preview.semester;
       }
-      const weeks = preview.weeks && preview.weeks.length ? preview.weeks : collectWeeks(preview.entries);
+      const weeks =
+        preview.weeks && preview.weeks.length
+          ? preview.weeks
+          : collectWeeks(preview.entries);
       state.selectedWeek = weeks.length > 0 ? weeks[0] : null;
       renderPreview();
       showFeedback(
-        `Đã phân tích ${preview.entries_count} lớp học từ "${preview.filename}". Kiểm tra lịch bên dưới rồi bấm "Xác nhận & Lưu TKB".`,
+        t("demo.msgParsedPreview", {
+          count: preview.entries_count,
+          filename: preview.filename,
+        }),
         "info"
       );
     } catch (err) {
       showFeedback(err.message, "error");
     } finally {
       btnPreview.disabled = false;
-      btnPreview.textContent = prevLabel;
+      btnPreview.textContent = t("demo.previewBtn");
     }
   });
 
@@ -750,8 +798,7 @@
     }));
 
     btnConfirmDemo.disabled = true;
-    const prevText = btnConfirmDemo.textContent;
-    btnConfirmDemo.textContent = "Đang lưu...";
+    btnConfirmDemo.textContent = t("demo.savingBtn");
 
     try {
       const showDemoBadge = showBadgeInput ? showBadgeInput.checked : true;
@@ -771,14 +818,17 @@
       updateStatusChrome();
       renderPreview();
       showFeedback(
-        `Đã lưu và bật đồng bộ thời khóa biểu (${updated.entries_count} lớp, HK ${updated.semester || "—"}).`,
+        t("demo.msgSaved", {
+          count: updated.entries_count,
+          semester: updated.semester || "—",
+        }),
         "success"
       );
     } catch (err) {
       showFeedback(err.message, "error");
     } finally {
       btnConfirmDemo.disabled = false;
-      btnConfirmDemo.textContent = prevText;
+      btnConfirmDemo.textContent = t("demo.confirmSave");
     }
   });
 
@@ -787,15 +837,16 @@
     state.draft = null;
     if ((state.saved.entries || []).length > 0) {
       state.mode = "saved";
-      const weeks = state.saved.weeks && state.saved.weeks.length
-        ? state.saved.weeks
-        : collectWeeks(state.saved.entries);
+      const weeks =
+        state.saved.weeks && state.saved.weeks.length
+          ? state.saved.weeks
+          : collectWeeks(state.saved.entries);
       state.selectedWeek = weeks.length > 0 ? weeks[0] : null;
     } else {
       state.mode = "none";
     }
     renderPreview();
-    showFeedback("Đã hủy bản xem trước.", "info");
+    showFeedback(t("demo.msgCancelled"), "info");
   });
 
   // View Saved Demo Button
@@ -804,16 +855,17 @@
     await loadSavedState({ openPreviewIfPresent: false });
     if ((state.saved.entries || []).length > 0) {
       state.mode = "saved";
-      const weeks = state.saved.weeks && state.saved.weeks.length
-        ? state.saved.weeks
-        : collectWeeks(state.saved.entries);
+      const weeks =
+        state.saved.weeks && state.saved.weeks.length
+          ? state.saved.weeks
+          : collectWeeks(state.saved.entries);
       state.selectedWeek = weeks.length > 0 ? weeks[0] : null;
       renderPreview();
       showFeedback("", "info");
     } else {
       state.mode = "none";
       renderPreview();
-      showFeedback("Hiện chưa có lịch Demo nào được lưu.", "info");
+      showFeedback(t("demo.msgNoSaved"), "info");
     }
   });
 
@@ -834,9 +886,7 @@
         renderPreview();
       }
       showFeedback(
-        desired
-          ? "Đã bật đồng bộ thời khóa biểu Excel cho tài khoản của bạn."
-          : "Đã tắt đồng bộ thời khóa biểu Excel (dữ liệu vẫn được giữ lại).",
+        t(desired ? "demo.msgToggleOn" : "demo.msgToggleOff"),
         "success"
       );
     } catch (err) {
@@ -872,9 +922,7 @@
           renderPreview();
         }
         showFeedback(
-          desiredBadge
-            ? "Đã bật nhãn [Demo] cho thời khóa biểu Excel."
-            : "Đã tắt nhãn [Demo] — lịch được lưu như lịch chính thức có nhắc nhở.",
+          t(desiredBadge ? "demo.msgBadgeOn" : "demo.msgBadgeOff"),
           "success"
         );
       } catch (err) {
@@ -889,9 +937,7 @@
 
   // Delete Demo
   btnDeleteDemo.addEventListener("click", async () => {
-    const confirmed = window.confirm(
-      "Xác nhận xóa toàn bộ thời khóa biểu Demo đang lưu? Hành động này không thể hoàn tác."
-    );
+    const confirmed = window.confirm(t("demo.confirmDelete"));
     if (!confirmed) return;
 
     btnDeleteDemo.disabled = true;
@@ -903,7 +949,7 @@
       }
       updateStatusChrome();
       renderPreview();
-      showFeedback("Đã xóa thời khóa biểu Demo khỏi hệ thống.", "success");
+      showFeedback(t("demo.msgDeleted"), "success");
     } catch (err) {
       updateStatusChrome();
       showFeedback(err.message, "error");
@@ -963,14 +1009,20 @@
     }
   });
 
-  // Client-side User Table Search
+  // Client-side User Table Search & KPI Sync
+  function getDataRows(tableId) {
+    const table = document.getElementById(tableId);
+    if (!table) return [];
+    return Array.from(table.querySelectorAll("tbody tr")).filter(
+      (row) => !row.classList.contains("empty-state-row")
+    );
+  }
+
   function filterTable(tableId, countSpanId, query) {
     const table = document.getElementById(tableId);
     const countSpan = document.getElementById(countSpanId);
     if (!table) return;
-    const rows = Array.from(table.querySelectorAll("tbody tr")).filter(
-      (row) => !row.classList.contains("empty-state-row")
-    );
+    const rows = getDataRows(tableId);
     let visible = 0;
     for (const row of rows) {
       const haystack = (row.dataset.search || row.textContent || "").toLowerCase();
@@ -983,15 +1035,40 @@
     }
   }
 
-  if (searchInput) {
-    searchInput.addEventListener("input", () => {
-      const q = searchInput.value.trim().toLowerCase();
-      filterTable("unique-emails-table", "unique-emails-visible-count", q);
-      filterTable("registered-users-table", "registered-users-visible-count", q);
-    });
+  function ensureEmptyStateRow(tableId, colspan, i18nKey) {
+    const table = document.getElementById(tableId);
+    if (!table) return;
+    const tbody = table.querySelector("tbody");
+    if (!tbody) return;
+    const dataRows = getDataRows(tableId);
+    const existingEmpty = tbody.querySelector(".empty-state-row");
+    if (dataRows.length === 0 && !existingEmpty) {
+      const tr = document.createElement("tr");
+      tr.className = "empty-state-row";
+      tr.innerHTML = `<td colspan="${colspan}" class="muted" data-i18n="${escapeHtml(i18nKey)}">${escapeHtml(t(i18nKey))}</td>`;
+      tbody.appendChild(tr);
+    } else if (dataRows.length > 0 && existingEmpty) {
+      existingEmpty.remove();
+    }
   }
 
-  // Contributor Management (Admin-only)
+  function syncUserCountsAndFilters() {
+    const q = searchInput ? searchInput.value.trim().toLowerCase() : "";
+    filterTable("unique-emails-table", "unique-emails-visible-count", q);
+    filterTable("registered-users-table", "registered-users-visible-count", q);
+    if (kpiTotalUsers) {
+      kpiTotalUsers.textContent = String(getDataRows("registered-users-table").length);
+    }
+    if (kpiUniqueEmails) {
+      kpiUniqueEmails.textContent = String(getDataRows("unique-emails-table").length);
+    }
+  }
+
+  if (searchInput) {
+    searchInput.addEventListener("input", syncUserCountsAndFilters);
+  }
+
+  // Contributor & User Management (Admin-only)
   const contributorForm = document.getElementById("create-contributor-form");
   const contributorFeedback = document.getElementById("contributor-feedback");
   const registeredUsersTable = document.getElementById("registered-users-table");
@@ -1016,10 +1093,9 @@
       const submitBtn = document.getElementById("btn-create-contributor");
       if (!emailEl || !nameEl || !pwEl) return;
 
-      const prevText = submitBtn ? submitBtn.textContent : "";
       if (submitBtn) {
         submitBtn.disabled = true;
-        submitBtn.textContent = "Đang tạo...";
+        submitBtn.textContent = t("contrib.creating");
       }
       showContributorFeedback("", false);
 
@@ -1040,6 +1116,8 @@
             const emptyRow = tbody.querySelector(".empty-state-row");
             if (emptyRow) emptyRow.remove();
             const tr = document.createElement("tr");
+            tr.dataset.userId = String(u.id);
+            tr.dataset.email = (u.email || "").toLowerCase();
             tr.dataset.search = `${u.username} ${u.full_name} ${u.email} ${u.role} ${u.auth_provider}`;
             tr.innerHTML = `
               <td class="cell-strong">${escapeHtml(u.username)}</td>
@@ -1047,16 +1125,22 @@
               <td>${escapeHtml(u.email)}</td>
               <td><span class="badge">${escapeHtml(u.auth_provider || "sso")}</span></td>
               <td><span class="badge badge-emerald">${escapeHtml(u.role)}</span></td>
-              <td><span class="muted">Not linked</span></td>
+              <td><span class="muted" data-i18n="users.notLinked">${escapeHtml(t("users.notLinked"))}</span></td>
               <td><span class="badge">0</span></td>
-              <td><button type="button" class="btn btn-secondary btn-sm btn-toggle-role" data-user-id="${escapeHtml(u.id)}" data-next-role="student">Hạ về Student</button></td>
+              <td>
+                <div class="action-buttons">
+                  <button type="button" class="btn btn-secondary btn-sm btn-toggle-role" data-user-id="${escapeHtml(u.id)}" data-next-role="student" data-i18n="users.demoteStudent">${escapeHtml(t("users.demoteStudent"))}</button>
+                  <button type="button" class="btn btn-danger-outline btn-sm btn-delete-user" data-user-id="${escapeHtml(u.id)}" data-user-email="${escapeHtml(u.email)}" data-i18n="users.delete">${escapeHtml(t("users.delete"))}</button>
+                </div>
+              </td>
             `;
             tbody.appendChild(tr);
+            syncUserCountsAndFilters();
           }
         }
         contributorForm.reset();
         showContributorFeedback(
-          `Đã tạo tài khoản Contributor "${u ? u.email : ""}" thành công.`,
+          t("contrib.created", { email: u ? u.email : "" }),
           false
         );
       } catch (err) {
@@ -1064,7 +1148,7 @@
       } finally {
         if (submitBtn) {
           submitBtn.disabled = false;
-          submitBtn.textContent = prevText;
+          submitBtn.textContent = t("contrib.submit");
         }
       }
     });
@@ -1072,6 +1156,62 @@
 
   if (registeredUsersTable) {
     registeredUsersTable.addEventListener("click", async (event) => {
+      const delBtn = event.target.closest(".btn-delete-user");
+      if (delBtn) {
+        const userId = delBtn.dataset.userId;
+        const userEmail = delBtn.dataset.userEmail || "";
+        if (!userId) return;
+
+        const confirmed = window.confirm(
+          t("users.confirmDelete", { email: userEmail })
+        );
+        if (!confirmed) return;
+
+        const row = delBtn.closest("tr");
+        const rowButtons = row
+          ? Array.from(row.querySelectorAll("button"))
+          : [delBtn];
+        for (const b of rowButtons) b.disabled = true;
+        delBtn.textContent = t("users.deleting");
+        showContributorFeedback("", false);
+
+        try {
+          const res = await apiJson(
+            `/admin/users/${encodeURIComponent(userId)}`,
+            { method: "DELETE" }
+          );
+          const deletedEmail = String(res.email || userEmail).trim().toLowerCase();
+
+          if (row) {
+            row.remove();
+          }
+          const uniqueTable = document.getElementById("unique-emails-table");
+          if (uniqueTable && deletedEmail) {
+            const uniqueRows = Array.from(
+              uniqueTable.querySelectorAll("tbody tr[data-email]")
+            );
+            for (const uRow of uniqueRows) {
+              if ((uRow.dataset.email || "").toLowerCase() === deletedEmail) {
+                uRow.remove();
+              }
+            }
+          }
+
+          ensureEmptyStateRow("unique-emails-table", 5, "users.emptyUnique");
+          ensureEmptyStateRow("registered-users-table", 8, "users.emptyUsers");
+          syncUserCountsAndFilters();
+          showContributorFeedback(
+            t("users.deleted", { email: res.email || userEmail }),
+            false
+          );
+        } catch (err) {
+          for (const b of rowButtons) b.disabled = false;
+          delBtn.textContent = t("users.delete");
+          showContributorFeedback(err.message, true);
+        }
+        return;
+      }
+
       const btn = event.target.closest(".btn-toggle-role");
       if (!btn) return;
       const userId = btn.dataset.userId;
@@ -1080,28 +1220,26 @@
 
       let password = "";
       if (nextRole === "contributor") {
-        const prompted = window.prompt(
-          "Nhập mật khẩu SSO cho Contributor (bỏ trống nếu giữ mật khẩu hiện tại):",
-          ""
-        );
+        const prompted = window.prompt(t("users.promptContribPassword"), "");
         if (prompted === null) return;
         password = prompted;
       } else {
-        const confirmed = window.confirm(
-          "Xác nhận hạ tài khoản này về Student?"
-        );
+        const confirmed = window.confirm(t("users.confirmDemote"));
         if (!confirmed) return;
       }
 
       btn.disabled = true;
       try {
-        const res = await apiJson(`/admin/users/${encodeURIComponent(userId)}/role`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(
-            password ? { role: nextRole, password } : { role: nextRole }
-          ),
-        });
+        const res = await apiJson(
+          `/admin/users/${encodeURIComponent(userId)}/role`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(
+              password ? { role: nextRole, password } : { role: nextRole }
+            ),
+          }
+        );
         const updatedRole = res.user ? res.user.role : nextRole;
         const row = btn.closest("tr");
         if (row) {
@@ -1112,14 +1250,16 @@
           }
           if (updatedRole === "contributor") {
             btn.dataset.nextRole = "student";
-            btn.textContent = "Hạ về Student";
+            btn.setAttribute("data-i18n", "users.demoteStudent");
+            btn.textContent = t("users.demoteStudent");
           } else {
             btn.dataset.nextRole = "contributor";
-            btn.textContent = "Cấp Contributor";
+            btn.setAttribute("data-i18n", "users.promoteContributor");
+            btn.textContent = t("users.promoteContributor");
           }
         }
         showContributorFeedback(
-          `Đã cập nhật quyền thành "${updatedRole}".`,
+          t("users.roleUpdated", { role: updatedRole }),
           false
         );
       } catch (err) {
@@ -1130,6 +1270,22 @@
     });
   }
 
+  window.addEventListener("bkcal:langchange", () => {
+    updateStatusChrome();
+    if (state.selectedFile) {
+      const sizeKb = Math.max(1, Math.round(state.selectedFile.size / 1024));
+      fileHintLabel.textContent = t("demo.dropSelected", { size: sizeKb });
+    }
+    if (state.mode !== "none") {
+      const activeEntry = state.activePopoverEntry;
+      renderPreview();
+      if (activeEntry) {
+        showCoursePopover(activeEntry);
+      }
+    }
+  });
+
   // Initial Hydration
+  updateStatusChrome();
   loadSavedState({ openPreviewIfPresent: true });
 })();

@@ -20,15 +20,15 @@ export function renderLoginPage(options: LoginViewOptions = {}): string {
 
   const googleNote =
     options.googleEnabled === false
-      ? `<p class="muted auth-hint">Google OAuth chưa được cấu hình trên máy chủ này.</p>`
+      ? `<p class="muted auth-hint" data-i18n="login.googleDisabled">Google OAuth chưa được cấu hình trên máy chủ này.</p>`
       : "";
 
   const content = `<section class="login-wrap">
   <div class="card login-card">
     <div class="login-header">
-      <div class="login-badge">BK Cal Web Portal</div>
-      <h1>Đăng nhập BK Cal</h1>
-      <p class="muted">Nhập thời khóa biểu Excel (.xlsx) và đồng bộ trực tiếp sang ứng dụng BK Cal trên điện thoại.</p>
+      <div class="login-badge" data-i18n="login.badge">BK Cal Web Portal</div>
+      <h1 data-i18n="login.title">Đăng nhập BK Cal</h1>
+      <p class="muted" data-i18n="login.subtitle">Nhập thời khóa biểu Excel (.xlsx) và đồng bộ trực tiếp sang ứng dụng BK Cal trên điện thoại.</p>
     </div>
 
     ${errorBanner}
@@ -41,16 +41,16 @@ export function renderLoginPage(options: LoginViewOptions = {}): string {
           <path fill="#FBBC05" d="M5.02 14c-.25-.72-.39-1.5-.39-2.3s.14-1.58.39-2.3V6.26H1.01A11.98 11.98 0 0 0 0 11.7c0 1.93.46 3.75 1.01 5.44l4.01-3.14Z"/>
           <path fill="#EA4335" d="M12 4.75c1.79 0 3.4.62 4.67 1.83l3.5-3.5C18.07 1.19 15.3 0 12 0 7.21 0 3.03 2.85 1.01 6.86l4.01 3.14c.98-2.95 3.73-5.25 6.98-5.25Z"/>
         </svg>
-        <span>Đăng nhập bằng Google</span>
+        <span data-i18n="login.googleBtn">Đăng nhập bằng Google</span>
       </a>
       ${googleNote}
     </div>
 
-    <div class="auth-divider"><span>hoặc mã đăng nhập từ App (HCMUT / Google)</span></div>
+    <div class="auth-divider"><span data-i18n="login.dividerCode">hoặc mã đăng nhập từ App (HCMUT / Google)</span></div>
 
     <form method="post" action="/login/code" class="login-form auth-section">
       <div class="form-group">
-        <label for="app-login-code">Mã 6 chữ số từ BK Cal App</label>
+        <label for="app-login-code" data-i18n="login.codeLabel">Mã 6 chữ số từ BK Cal App</label>
         <input
           id="app-login-code"
           name="code"
@@ -63,14 +63,14 @@ export function renderLoginPage(options: LoginViewOptions = {}): string {
           placeholder="000000"
         >
       </div>
-      <button type="submit" class="btn btn-secondary btn-block">Đăng nhập bằng mã App</button>
+      <button type="submit" class="btn btn-secondary btn-block" data-i18n="login.codeBtn">Đăng nhập bằng mã App</button>
     </form>
 
-    <div class="auth-divider"><span>Admin &amp; Contributor SSO</span></div>
+    <div class="auth-divider"><span data-i18n="login.dividerSso">Admin &amp; Contributor SSO</span></div>
 
     <form method="post" action="/admin/login" class="login-form">
       <div class="form-group">
-        <label for="identifier">Email or Username</label>
+        <label for="identifier" data-i18n="login.identifierLabel">Email or Username</label>
         <input
           id="identifier"
           name="identifier"
@@ -81,7 +81,7 @@ export function renderLoginPage(options: LoginViewOptions = {}): string {
         >
       </div>
       <div class="form-group">
-        <label for="password">Password</label>
+        <label for="password" data-i18n="login.passwordLabel">Password</label>
         <input
           id="password"
           name="password"
@@ -91,7 +91,7 @@ export function renderLoginPage(options: LoginViewOptions = {}): string {
           placeholder="••••••••"
         >
       </div>
-      <button type="submit" class="btn btn-primary btn-block">Sign In (SSO)</button>
+      <button type="submit" class="btn btn-primary btn-block" data-i18n="login.ssoBtn">Sign In (SSO)</button>
     </form>
   </div>
 </section>`;
@@ -117,9 +117,9 @@ export function renderGoogleOnboardingPage(
   const content = `<section class="login-wrap">
   <div class="card login-card">
     <div class="login-header">
-      <div class="login-badge">Hoàn tất tài khoản Google</div>
-      <h1>Chào mừng đến với BK Cal</h1>
-      <p class="muted">Vui lòng xác nhận họ và tên hiển thị của bạn để hoàn tất đăng nhập.</p>
+      <div class="login-badge" data-i18n="onboard.badge">Hoàn tất tài khoản Google</div>
+      <h1 data-i18n="onboard.title">Chào mừng đến với BK Cal</h1>
+      <p class="muted" data-i18n="onboard.subtitle">Vui lòng xác nhận họ và tên hiển thị của bạn để hoàn tất đăng nhập.</p>
     </div>
 
     <div class="onboarding-profile">
@@ -132,7 +132,7 @@ export function renderGoogleOnboardingPage(
     <form method="post" action="/portal/google-onboarding" class="login-form">
       <input type="hidden" name="pending_token" value="${escapeHtml(options.pendingToken)}">
       <div class="form-group">
-        <label for="full_name">Họ và tên (Full Name)</label>
+        <label for="full_name" data-i18n="onboard.fullNameLabel">Họ và tên (Full Name)</label>
         <input
           id="full_name"
           name="full_name"
@@ -141,14 +141,15 @@ export function renderGoogleOnboardingPage(
           maxlength="120"
           value="${escapeHtml(options.suggestedName || "")}"
           placeholder="Nguyễn Văn A"
+          data-i18n-placeholder="onboard.fullNamePlaceholder"
           autofocus
         >
       </div>
-      <button type="submit" class="btn btn-primary btn-block">Hoàn tất &amp; Vào Portal</button>
+      <button type="submit" class="btn btn-primary btn-block" data-i18n="onboard.submitBtn">Hoàn tất &amp; Vào Portal</button>
     </form>
 
     <div class="auth-back-link">
-      <a href="/login" class="btn btn-secondary btn-block">Quay lại trang đăng nhập</a>
+      <a href="/login" class="btn btn-secondary btn-block" data-i18n="onboard.backBtn">Quay lại trang đăng nhập</a>
     </div>
   </div>
 </section>`;

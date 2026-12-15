@@ -5,7 +5,7 @@ import { adminRoutes } from "./routes/admin";
 import { authRoutes } from "./routes/auth";
 import { scheduleRoutes } from "./routes/schedules";
 import { seedInitialAdmin } from "./security";
-import { ADMIN_CSS, ADMIN_DEMO_JS } from "./static_assets";
+import { ADMIN_CSS, ADMIN_DEMO_JS, PORTAL_UI_JS } from "./static_assets";
 import type { AppEnv } from "./types";
 
 const app = new Hono<AppEnv>();
@@ -33,6 +33,13 @@ app.get("/health", (c) => c.json({ status: "ok" }, 200));
 app.get("/static/admin.css", (c) =>
   c.text(ADMIN_CSS, 200, {
     "Content-Type": "text/css; charset=utf-8",
+    "Cache-Control": "public, max-age=3600",
+  })
+);
+
+app.get("/static/portal_ui.js", (c) =>
+  c.text(PORTAL_UI_JS, 200, {
+    "Content-Type": "application/javascript; charset=utf-8",
     "Cache-Control": "public, max-age=3600",
   })
 );

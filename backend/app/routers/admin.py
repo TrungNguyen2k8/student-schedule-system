@@ -273,12 +273,13 @@ def _build_dashboard_context(
     import_errors: list[str] | None = None,
 ) -> dict[str, Any]:
     is_admin = portal_user.role == "admin"
+    can_view_stats = portal_user.role in ("admin", "contributor")
     unique_emails: list[UniqueLoginEmail] = []
     users_data: list[dict[str, Any]] = []
     total_users = 0
     unique_emails_count = 0
 
-    if is_admin:
+    if can_view_stats:
         unique_emails = (
             db.query(UniqueLoginEmail)
             .order_by(UniqueLoginEmail.last_login_at.desc())
@@ -293,7 +294,18 @@ def _build_dashboard_context(
         count_by_user = {uid: cnt for uid, cnt in counts_rows}
         all_users = db.query(User).order_by(User.id.asc()).all()
         users_data = [
-            {"user": u, "schedule_count": count_by_user.get(u.id, 0)}
+            {
+                "id": u.id,
+                "username": u.username,
+                "full_name": u.full_name,
+                "email": u.email,
+                "role": u.role,
+                "auth_provider": u.auth_provider,
+                "hcmut_username": u.hcmut_username,
+                "avatar_url": u.avatar_url,
+                "schedule_count": count_by_user.get(u.id, 0),
+                "user": u,
+            }
             for u in all_users
         ]
         total_users = len(all_users)
@@ -319,11 +331,20 @@ def _build_dashboard_context(
             or 0
         )
 
+    default_tab = (
+        "schedule"
+        if (not can_view_stats or imported_count is not None or bool(import_errors))
+        else "analytics"
+    )
+
     return {
         "request": request,
         "admin_user": portal_user,
         "portal_user": portal_user,
+        "current_user": portal_user,
         "is_admin": is_admin,
+        "can_view_stats": can_view_stats,
+        "default_tab": default_tab,
         "unique_emails": unique_emails,
         "users": users_data,
         "total_users": total_users,
@@ -899,6 +920,39 @@ def update_user_role(
     db.commit()
     db.refresh(target)
     return {"user": UserOut.model_validate(target).model_dump(mode="json")}
+
+
+@router.delete("/users/{user_id}")
+def delete_user_account(
+    user_id: int,
+    admin_user: User = Depends(_require_admin_api),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Admin-only endpoint to delete a non-admin user and their analytics email."""
+    target = db.get(User, user_id)
+    if target is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="User not found.",
+        )
+    if target.id == admin_user.id:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Cannot delete your own account.",
+        )
+    if target.role == "admin":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Cannot delete an administrator account.",
+        )
+
+    target_email = target.email
+    db.delete(target)
+    db.query(UniqueLoginEmail).filter(
+        func.lower(UniqueLoginEmail.email) == target_email.lower()
+    ).delete(synchronize_session=False)
+    db.commit()
+    return {"deleted": True, "user_id": user_id, "email": target_email}
 
 
 # --- Multi-user Excel Timetable Portal API (scoped strictly to current_user.id) ---

@@ -1,7 +1,9 @@
 {% extends "base.html" %}
-{% block title %}{% if is_admin %}Admin Dashboard{% else %}Web Portal{% endif %} — BK Cal{% endblock %}
+{% block title %}{% if is_admin %}Admin Dashboard{% elif can_view_stats %}Contributor Portal{% else %}Web Portal{% endif %} — BK Cal{% endblock %}
 
 {% block content %}
+{% set show_stats = can_view_stats if can_view_stats is defined else is_admin %}
+{% set active_tab = default_tab if default_tab is defined else ('schedule' if (not show_stats or imported_count is not none or import_errors) else 'analytics') %}
 {% set kpi_total_users = total_users if total_users is defined else (users | length) %}
 {% set kpi_unique_emails = unique_emails_count if unique_emails_count is defined else (unique_emails | length) %}
 {% set is_demo_enabled = demo_enabled if demo_enabled is defined else false %}
@@ -11,421 +13,470 @@
 {% set current_demo_count = demo_entries_count if demo_entries_count is defined else 0 %}
 {% set suggested_semester = current_demo_semester or (default_demo_semester if default_demo_semester is defined else '') %}
 
-{% if is_admin %}
-<!-- Row 1: 3 Simple User Count KPI Cards (Admin-only) -->
-<section class="kpi-grid" aria-label="System overview">
-  <article class="card kpi-card">
-    <div class="kpi-label">Total Registered Accounts</div>
-    <div class="kpi-value">{{ kpi_total_users }}</div>
-    <div class="kpi-meta">Tài khoản đã đăng ký trên hệ thống</div>
-  </article>
+{% if show_stats %}
+<section class="portal-panel{% if active_tab != 'analytics' %} hidden{% endif %}" id="panel-analytics" data-panel="analytics">
+  <!-- KPI Cards (Admin + Contributor) -->
+  <section class="kpi-grid" aria-label="System overview">
+    <article class="card kpi-card">
+      <div class="kpi-label" data-i18n="kpi.totalUsers">Total Registered Accounts</div>
+      <div class="kpi-value" id="kpi-total-users">{{ kpi_total_users }}</div>
+      <div class="kpi-meta" data-i18n="kpi.totalUsersMeta">Tài khoản đã đăng ký trên hệ thống</div>
+    </article>
 
-  <article class="card kpi-card">
-    <div class="kpi-label">Unique Logged-in Emails</div>
-    <div class="kpi-value">{{ kpi_unique_emails }}</div>
-    <div class="kpi-meta">Email duy nhất từng đăng nhập</div>
-  </article>
+    <article class="card kpi-card">
+      <div class="kpi-label" data-i18n="kpi.uniqueEmails">Unique Logged-in Emails</div>
+      <div class="kpi-value" id="kpi-unique-emails">{{ kpi_unique_emails }}</div>
+      <div class="kpi-meta" data-i18n="kpi.uniqueEmailsMeta">Email duy nhất từng đăng nhập</div>
+    </article>
 
-  <article class="card kpi-card">
-    <div class="kpi-header">
-      <span class="kpi-label">Timetable Sync Status</span>
-      <span
-        id="kpi-demo-badge"
-        class="badge {% if is_demo_enabled %}badge-emerald{% else %}badge-off{% endif %}"
-      >
-        {% if is_demo_enabled %}Active{% else %}Off{% endif %}
-      </span>
-    </div>
-    <div class="kpi-value" id="kpi-demo-count">{{ current_demo_count }} <span class="kpi-unit">lớp</span></div>
-    <div class="kpi-meta" id="kpi-demo-meta">
-      {% if current_demo_filename %}
-        {{ current_demo_filename }}{% if current_demo_semester %} · HK {{ current_demo_semester }}{% endif %}
-      {% else %}
-        Chưa có thời khóa biểu Excel
-      {% endif %}
-    </div>
-  </article>
-</section>
-{% endif %}
-
-<!-- Row 2: Excel Timetable Manager (Available to ALL authenticated users, scoped to current user) -->
-<section
-  class="card demo-manager-card"
-  id="demo-manager"
-  data-demo-enabled="{{ 'true' if is_demo_enabled else 'false' }}"
-  data-show-demo-badge="{{ 'true' if is_show_badge else 'false' }}"
-  data-demo-semester="{{ current_demo_semester or '' }}"
-  data-demo-filename="{{ current_demo_filename or '' }}"
-  data-default-semester="{{ suggested_semester }}"
->
-  <div class="section-header">
-    <div>
-      <h2>Excel Timetable Manager</h2>
-      <p class="muted">
-        Tải lên file Excel (.xlsx) thời khóa biểu của bạn, xem trước theo từng tuần ISO và bật đồng bộ lên ứng dụng BK Cal trên điện thoại.
-      </p>
-    </div>
-    <a class="btn btn-secondary btn-sm" href="/admin/demo/template.xlsx">
-      Tải file mẫu (.xlsx)
-    </a>
-  </div>
-
-  <!-- Status & Toggle Bar -->
-  <div class="demo-status-bar">
-    <div class="demo-status-left">
-      <label class="toggle-switch" for="demo-toggle-input">
-        <input
-          type="checkbox"
-          id="demo-toggle-input"
-          role="switch"
-          aria-label="Bật hoặc tắt đồng bộ thời khóa biểu"
-          {% if is_demo_enabled %}checked{% endif %}
+    <article class="card kpi-card">
+      <div class="kpi-header">
+        <span class="kpi-label" data-i18n="kpi.syncStatus">Timetable Sync Status</span>
+        <span
+          id="kpi-demo-badge"
+          class="badge {% if is_demo_enabled %}badge-emerald{% else %}badge-off{% endif %}"
+          data-i18n="{% if is_demo_enabled %}kpi.active{% else %}kpi.off{% endif %}"
         >
-        <span class="toggle-slider" aria-hidden="true"></span>
-        <span class="toggle-text" id="demo-toggle-label">
-          {% if is_demo_enabled %}Đồng bộ Đang Bật{% else %}Đồng bộ Đang Tắt{% endif %}
+          {% if is_demo_enabled %}Active{% else %}Off{% endif %}
         </span>
-      </label>
-
-      <label class="toggle-switch toggle-switch-secondary" for="demo-show-badge-input" title="Khi tắt, các lớp nhập từ Excel sẽ hiển thị như môn học bình thường và có nhắc nhở.">
-        <input
-          type="checkbox"
-          id="demo-show-badge-input"
-          role="switch"
-          aria-label="Hiện nhãn Demo"
-          {% if is_show_badge %}checked{% endif %}
-        >
-        <span class="toggle-slider" aria-hidden="true"></span>
-        <span class="toggle-text" id="demo-show-badge-label">
-          Hiện nhãn [Demo]
-        </span>
-      </label>
-
-      <span class="pill" id="demo-active-pill">
+      </div>
+      <div class="kpi-value" id="kpi-demo-count">{{ current_demo_count }} <span class="kpi-unit" data-i18n="kpi.classesUnit">lớp</span></div>
+      <div class="kpi-meta" id="kpi-demo-meta">
         {% if current_demo_filename %}
-          {% if current_demo_semester %}HK {{ current_demo_semester }} · {% endif %}{{ current_demo_filename }} ({{ current_demo_count }} lớp)
+          {{ current_demo_filename }}{% if current_demo_semester %} · HK {{ current_demo_semester }}{% endif %}
         {% else %}
-          Chưa lưu thời khóa biểu
+          <span data-i18n="kpi.noSchedule">Chưa có thời khóa biểu Excel</span>
         {% endif %}
-      </span>
+      </div>
+    </article>
+  </section>
+
+  {% if is_admin %}
+  <!-- Contributor Management (Admin-only) -->
+  <section class="card" id="contributor-manager">
+    <div class="section-header">
+      <div>
+        <h2 data-i18n="contrib.title">Quản lý Contributor (SSO)</h2>
+        <p class="muted" data-i18n="contrib.subtitle">Tạo tài khoản Contributor hoặc thay đổi vai trò để cấp quyền đăng nhập SSO.</p>
+      </div>
+    </div>
+    <div id="contributor-feedback" class="alert hidden" role="status"></div>
+    <form id="contributor-create-form" class="contributor-form-grid">
+      <div class="form-group">
+        <label for="contrib-email" data-i18n="contrib.email">Email</label>
+        <input id="contrib-email" name="email" type="email" required placeholder="contrib@hcmut.edu.vn">
+      </div>
+      <div class="form-group">
+        <label for="contrib-full-name" data-i18n="contrib.fullName">Full Name</label>
+        <input id="contrib-full-name" name="full_name" type="text" required maxlength="120" placeholder="Nguyễn Văn B">
+      </div>
+      <div class="form-group">
+        <label for="contrib-password" data-i18n="contrib.password">Password</label>
+        <input id="contrib-password" name="password" type="password" required minlength="4" maxlength="128" placeholder="••••••••">
+      </div>
+      <div class="form-group contributor-submit-wrap">
+        <button type="submit" class="btn btn-primary" id="btn-create-contributor" data-i18n="contrib.create">Create Contributor</button>
+      </div>
+    </form>
+  </section>
+  {% endif %}
+
+  <!-- Searchable User Tables (Admin full access, Contributor read-only) -->
+  <section class="card">
+    <div class="section-header">
+      <div>
+        <h2 data-i18n="users.title">Quản lý người dùng &amp; Lịch sử đăng nhập</h2>
+        <p class="muted" data-i18n="users.subtitle">Tìm kiếm nhanh theo email, username, họ tên, thiết bị hoặc tài khoản HCMUT.</p>
+      </div>
+      <div class="search-box">
+        <input
+          type="search"
+          id="user-search-input"
+          placeholder="Tìm email, username, device..."
+          data-i18n-placeholder="users.searchPlaceholder"
+          aria-label="Tìm kiếm người dùng"
+        >
+      </div>
     </div>
 
-    <div class="demo-status-actions">
-      <button type="button" class="btn btn-secondary btn-sm" id="btn-view-saved-demo">
-        Xem lịch đang lưu
-      </button>
-      <button
-        type="button"
-        class="btn btn-danger-outline btn-sm"
-        id="btn-delete-demo"
-        {% if current_demo_count == 0 and not current_demo_filename %}disabled{% endif %}
-      >
-        Xóa lịch
-      </button>
-    </div>
-  </div>
+    <div id="users-feedback" class="alert hidden" role="status" aria-live="polite"></div>
 
-  <!-- Feedback Banner for Demo Actions -->
-  <div id="demo-feedback" class="alert hidden" role="status" aria-live="polite"></div>
-
-  <!-- Upload & Preview Form -->
-  <form id="demo-preview-form" class="demo-upload-form" novalidate>
-    <div class="demo-upload-grid">
-      <div class="dropzone" id="demo-dropzone" tabindex="0" role="button" aria-label="Chọn hoặc kéo thả file Excel .xlsx">
-        <input type="file" id="demo-file-input" name="file" accept=".xlsx" class="sr-only">
-        <div class="dropzone-icon" aria-hidden="true">
-          <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
-            <polyline points="14 2 14 8 20 8"></polyline>
-            <line x1="12" y1="18" x2="12" y2="12"></line>
-            <polyline points="9 15 12 12 15 15"></polyline>
-          </svg>
+    <div class="user-tables-stack">
+      <div class="subtable-block">
+        <div class="subtable-heading">
+          <h3><span data-i18n="users.uniqueEmailsTitle">Unique Logged-in Emails</span> (<span id="unique-emails-visible-count">{{ unique_emails | length }}</span>)</h3>
         </div>
-        <div class="dropzone-copy">
-          <strong id="demo-file-name">Kéo thả file .xlsx vào đây hoặc nhấn để chọn</strong>
-          <span class="muted" id="demo-file-hint">Hỗ trợ bảng Google Sheets / Excel thời khóa biểu (.xlsx)</span>
+        <div class="table-wrap">
+          <table id="unique-emails-table">
+            <thead>
+              <tr>
+                <th data-i18n="users.colEmail">Email</th>
+                <th data-i18n="users.colLoginCount">Login Count</th>
+                <th data-i18n="users.colFirstLogin">First Login</th>
+                <th data-i18n="users.colLastLogin">Last Login</th>
+                <th data-i18n="users.colDeviceId">Device ID</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for entry in unique_emails %}
+              <tr data-email="{{ entry.email }}" data-search="{{ entry.email }} {{ entry.last_device_id or '' }}">
+                <td class="cell-strong">{{ entry.email }}</td>
+                <td><span class="badge">{{ entry.login_count }}</span></td>
+                <td class="cell-mono">{{ entry.first_login_at }}</td>
+                <td class="cell-mono">{{ entry.last_login_at }}</td>
+                <td class="cell-mono">{{ entry.last_device_id or "—" }}</td>
+              </tr>
+              {% else %}
+              <tr class="empty-state-row">
+                <td colspan="5" class="muted" data-i18n="users.noLogins">No user logins recorded yet.</td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
         </div>
       </div>
 
-      <div class="demo-upload-controls">
-        <div class="form-group">
-          <label for="demo-semester-input">Học kỳ (Semester)</label>
-          <input
-            id="demo-semester-input"
-            name="semester"
-            type="text"
-            value="{{ suggested_semester }}"
-            placeholder="e.g. 20262"
-            maxlength="20"
-          >
+      <div class="subtable-block">
+        <div class="subtable-heading">
+          <h3><span data-i18n="users.accountsTitle">Registered Accounts</span> (<span id="registered-users-visible-count">{{ users | length }}</span>)</h3>
         </div>
-        <button type="submit" class="btn btn-primary btn-block" id="btn-preview-demo">
-          Xem trước thời khóa biểu
-        </button>
-      </div>
-    </div>
-  </form>
-
-  <!-- Interactive Preview Area -->
-  <div id="demo-preview-area" class="demo-preview-area hidden">
-    <!-- Mode Banner -->
-    <div id="demo-mode-banner" class="mode-banner"></div>
-
-    <!-- Non-fatal Warnings Banner -->
-    <div id="demo-warnings-banner" class="alert alert-warning hidden"></div>
-
-    <!-- ISO Week Switcher -->
-    <div class="week-toolbar">
-      <div class="week-nav">
-        <button type="button" class="btn btn-secondary btn-sm" id="btn-week-prev" aria-label="Tuần trước">
-          &lsaquo; Trước
-        </button>
-        <div id="week-chips" class="week-chips" role="tablist" aria-label="Chọn tuần ISO"></div>
-        <button type="button" class="btn btn-secondary btn-sm" id="btn-week-next" aria-label="Tuần sau">
-          Sau &rsaquo;
-        </button>
-      </div>
-      <div class="week-summary muted" id="week-summary"></div>
-    </div>
-
-    <!-- Weekly Calendar Grid (06:00 - 21:00) -->
-    <div class="calendar-wrap">
-      <div id="demo-calendar-grid" class="calendar-grid"></div>
-      <div id="demo-course-popover" class="course-popover hidden" role="dialog" aria-modal="false">
-        <div class="popover-header">
-          <strong id="popover-title"></strong>
-          <button type="button" class="popover-close" id="popover-close" aria-label="Đóng chi tiết">&times;</button>
-        </div>
-        <div id="popover-body" class="popover-body"></div>
-      </div>
-    </div>
-
-    <!-- Parsed Rows Table -->
-    <div class="parsed-rows-section">
-      <div class="parsed-rows-header">
-        <h3>Danh sách môn học đã phân tích</h3>
-        <span class="muted" id="parsed-rows-count"></span>
-      </div>
-      <div class="table-wrap">
-        <table>
-          <thead>
-            <tr>
-              <th>Thứ</th>
-              <th>Tiết</th>
-              <th>Khung giờ</th>
-              <th>Mã MH</th>
-              <th>Môn học</th>
-              <th>Nhóm</th>
-              <th>Phòng</th>
-              <th>Tuần học</th>
-            </tr>
-          </thead>
-          <tbody id="demo-parsed-tbody"></tbody>
-        </table>
-      </div>
-    </div>
-
-    <!-- Draft Confirm / Cancel Bar -->
-    <div id="demo-draft-actions" class="draft-action-bar hidden">
-      <div class="draft-action-info">
-        <strong>Sẵn sàng áp dụng?</strong>
-        <span class="muted">Xác nhận sẽ thay thế lịch đã lưu và tự động bật đồng bộ cho tài khoản của bạn.</span>
-      </div>
-      <div class="draft-action-buttons">
-        <button type="button" class="btn btn-secondary" id="btn-cancel-preview">Hủy xem trước</button>
-        <button type="button" class="btn btn-primary" id="btn-confirm-demo">Xác nhận &amp; Bật đồng bộ</button>
-      </div>
-    </div>
-  </div>
-</section>
-
-{% if is_admin %}
-<!-- Row 3: Contributor Management (Admin-only) -->
-<section class="card">
-  <div class="section-header">
-    <div>
-      <h2>Quản lý Contributor (SSO)</h2>
-      <p class="muted">Tạo tài khoản Contributor hoặc thay đổi vai trò để cấp quyền đăng nhập SSO.</p>
-    </div>
-  </div>
-  <div id="contributor-feedback" class="alert hidden" role="status"></div>
-  <form id="contributor-create-form" class="contributor-form-grid">
-    <div class="form-group">
-      <label for="contrib-email">Email</label>
-      <input id="contrib-email" name="email" type="email" required placeholder="contrib@hcmut.edu.vn">
-    </div>
-    <div class="form-group">
-      <label for="contrib-full-name">Full Name</label>
-      <input id="contrib-full-name" name="full_name" type="text" required maxlength="120" placeholder="Nguyễn Văn B">
-    </div>
-    <div class="form-group">
-      <label for="contrib-password">Password</label>
-      <input id="contrib-password" name="password" type="password" required minlength="4" maxlength="128" placeholder="••••••••">
-    </div>
-    <div class="form-group contributor-submit-wrap">
-      <button type="submit" class="btn btn-primary">Create Contributor</button>
-    </div>
-  </form>
-</section>
-
-<!-- Row 4: Clean Searchable User Tables (Admin-only) -->
-<section class="card">
-  <div class="section-header">
-    <div>
-      <h2>Quản lý người dùng &amp; Lịch sử đăng nhập</h2>
-      <p class="muted">Tìm kiếm nhanh theo email, username, họ tên, thiết bị hoặc tài khoản HCMUT.</p>
-    </div>
-    <div class="search-box">
-      <input
-        type="search"
-        id="user-search-input"
-        placeholder="Tìm email, username, device..."
-        aria-label="Tìm kiếm người dùng"
-      >
-    </div>
-  </div>
-
-  <div class="user-tables-stack">
-    <div class="subtable-block">
-      <div class="subtable-heading">
-        <h3>Unique Logged-in Emails (<span id="unique-emails-visible-count">{{ unique_emails | length }}</span>)</h3>
-      </div>
-      <div class="table-wrap">
-        <table id="unique-emails-table">
-          <thead>
-            <tr>
-              <th>Email</th>
-              <th>Login Count</th>
-              <th>First Login</th>
-              <th>Last Login</th>
-              <th>Device ID</th>
-            </tr>
-          </thead>
-          <tbody>
-            {% for entry in unique_emails %}
-            <tr data-search="{{ entry.email }} {{ entry.last_device_id or '' }}">
-              <td class="cell-strong">{{ entry.email }}</td>
-              <td><span class="badge">{{ entry.login_count }}</span></td>
-              <td class="cell-mono">{{ entry.first_login_at }}</td>
-              <td class="cell-mono">{{ entry.last_login_at }}</td>
-              <td class="cell-mono">{{ entry.last_device_id or "—" }}</td>
-            </tr>
-            {% else %}
-            <tr class="empty-state-row">
-              <td colspan="5" class="muted">No user logins recorded yet.</td>
-            </tr>
-            {% endfor %}
-          </tbody>
-        </table>
-      </div>
-    </div>
-
-    <div class="subtable-block">
-      <div class="subtable-heading">
-        <h3>Registered Accounts (<span id="registered-users-visible-count">{{ users | length }}</span>)</h3>
-      </div>
-      <div class="table-wrap">
-        <table id="registered-users-table">
-          <thead>
-            <tr>
-              <th>Username</th>
-              <th>Full Name</th>
-              <th>Email</th>
-              <th>Provider</th>
-              <th>Role</th>
-              <th>HCMUT Linked</th>
-              <th>Schedules Count</th>
-              <th>Actions</th>
-            </tr>
-          </thead>
-          <tbody>
-            {% for row in users %}
-            <tr data-search="{{ row.user.username }} {{ row.user.full_name or '' }} {{ row.user.email }} {{ row.user.auth_provider }} {{ row.user.role }} {{ row.user.hcmut_username or '' }}">
-              <td class="cell-strong">{{ row.user.username }}</td>
-              <td>{{ row.user.full_name or "—" }}</td>
-              <td>{{ row.user.email }}</td>
-              <td><span class="badge">{{ row.user.auth_provider or "sso" }}</span></td>
-              <td>
-                <span class="badge {% if row.user.role == 'admin' %}badge-admin{% elif row.user.role == 'contributor' %}badge-emerald{% endif %}">{{ row.user.role }}</span>
-              </td>
-              <td>
-                {% if row.user.hcmut_username %}
-                  <span class="badge badge-emerald">{{ row.user.hcmut_username }}</span>
-                {% else %}
-                  <span class="muted">Not linked</span>
+        <div class="table-wrap">
+          <table id="registered-users-table" data-is-admin="{{ 'true' if is_admin else 'false' }}">
+            <thead>
+              <tr>
+                <th data-i18n="users.colUsername">Username</th>
+                <th data-i18n="users.colFullName">Full Name</th>
+                <th data-i18n="users.colEmail">Email</th>
+                <th data-i18n="users.colProvider">Provider</th>
+                <th data-i18n="users.colRole">Role</th>
+                <th data-i18n="users.colHcmutLinked">HCMUT Linked</th>
+                <th data-i18n="users.colSchedulesCount">Schedules Count</th>
+                {% if is_admin %}
+                <th data-i18n="users.colActions">Actions</th>
                 {% endif %}
-              </td>
-              <td><span class="badge">{{ row.schedule_count }}</span></td>
-              <td>
-                {% if row.user.role == 'student' %}
-                <button type="button" class="btn btn-secondary btn-sm btn-toggle-role" data-user-id="{{ row.user.id }}" data-next-role="contributor">
-                  Make Contributor
-                </button>
-                {% elif row.user.role == 'contributor' %}
-                <button type="button" class="btn btn-secondary btn-sm btn-toggle-role" data-user-id="{{ row.user.id }}" data-next-role="student">
-                  Demote to Student
-                </button>
-                {% else %}
-                <span class="muted">Admin</span>
+              </tr>
+            </thead>
+            <tbody>
+              {% for row in users %}
+              <tr
+                data-user-id="{{ row.id }}"
+                data-email="{{ row.email }}"
+                data-search="{{ row.username }} {{ row.full_name or '' }} {{ row.email }} {{ row.auth_provider }} {{ row.role }} {{ row.hcmut_username or '' }}"
+              >
+                <td class="cell-strong">{{ row.username }}</td>
+                <td>{{ row.full_name or "—" }}</td>
+                <td>{{ row.email }}</td>
+                <td><span class="badge">{{ row.auth_provider or "sso" }}</span></td>
+                <td>
+                  <span class="badge {% if row.role == 'admin' %}badge-admin{% elif row.role == 'contributor' %}badge-emerald{% endif %}">{{ row.role }}</span>
+                </td>
+                <td>
+                  {% if row.hcmut_username %}
+                    <span class="badge badge-emerald">{{ row.hcmut_username }}</span>
+                  {% else %}
+                    <span class="muted" data-i18n="users.notLinked">Not linked</span>
+                  {% endif %}
+                </td>
+                <td><span class="badge">{{ row.schedule_count }}</span></td>
+                {% if is_admin %}
+                <td>
+                  {% if row.role == 'admin' %}
+                  <span class="muted" data-i18n="users.roleAdmin">Admin</span>
+                  {% else %}
+                  <div class="action-buttons">
+                    {% if row.role == 'student' %}
+                    <button
+                      type="button"
+                      class="btn btn-secondary btn-sm btn-toggle-role"
+                      data-user-id="{{ row.id }}"
+                      data-next-role="contributor"
+                      data-i18n="users.makeContributor"
+                    >
+                      Make Contributor
+                    </button>
+                    {% elif row.role == 'contributor' %}
+                    <button
+                      type="button"
+                      class="btn btn-secondary btn-sm btn-toggle-role"
+                      data-user-id="{{ row.id }}"
+                      data-next-role="student"
+                      data-i18n="users.demoteStudent"
+                    >
+                      Demote to Student
+                    </button>
+                    {% endif %}
+                    <button
+                      type="button"
+                      class="btn btn-danger-outline btn-sm btn-delete-user"
+                      data-user-id="{{ row.id }}"
+                      data-user-email="{{ row.email }}"
+                      data-i18n="users.deleteUser"
+                    >
+                      Xóa
+                    </button>
+                  </div>
+                  {% endif %}
+                </td>
                 {% endif %}
-              </td>
-            </tr>
-            {% else %}
-            <tr class="empty-state-row">
-              <td colspan="8" class="muted">No registered users yet.</td>
-            </tr>
-            {% endfor %}
-          </tbody>
-        </table>
-      </div>
-    </div>
-  </div>
-</section>
-
-<!-- Row 5: Collapsible Legacy Bulk Import (Admin-only) -->
-<section class="card">
-  <details class="legacy-details" {% if imported_count is not none or import_errors %}open{% endif %}>
-    <summary class="legacy-summary">
-      <span>Legacy Bulk Schedule Import (.csv / .xlsx)</span>
-      <span class="muted">Nhập lịch hàng loạt theo định dạng cũ cho từng tài khoản</span>
-    </summary>
-
-    <div class="legacy-body">
-      <p class="muted">Download a formatted template, fill in student schedule rows, and upload <code>.csv</code> or <code>.xlsx</code>.</p>
-
-      {% if imported_count is not none %}
-      <div class="alert alert-success">
-        Successfully imported <strong>{{ imported_count }}</strong> schedule row(s).
-      </div>
-      {% endif %}
-
-      {% if import_errors %}
-      <div class="alert alert-error">
-        <strong>Import warnings / errors:</strong>
-        <ul class="error-list">
-          {% for err in import_errors %}
-          <li>{{ err }}</li>
-          {% endfor %}
-        </ul>
-      </div>
-      {% endif %}
-
-      <div class="toolbar">
-        <a class="btn btn-secondary btn-sm" href="/admin/template.csv">Download Template (.csv)</a>
-        <a class="btn btn-secondary btn-sm" href="/admin/template.xlsx">Download Template (.xlsx)</a>
-      </div>
-
-      <form method="post" action="/admin/import" enctype="multipart/form-data" class="legacy-import-form">
-        <div class="form-group">
-          <label for="file">Upload Schedule File (.csv or .xlsx)</label>
-          <input id="file" name="file" type="file" accept=".csv,.xlsx" required>
+              </tr>
+              {% else %}
+              <tr class="empty-state-row">
+                <td colspan="{{ 8 if is_admin else 7 }}" class="muted" data-i18n="users.noAccounts">No registered users yet.</td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
         </div>
-        <button type="submit" class="btn btn-primary">Import Schedules</button>
-      </form>
+      </div>
     </div>
-  </details>
+  </section>
 </section>
 {% endif %}
+
+<section class="portal-panel{% if active_tab != 'schedule' %} hidden{% endif %}" id="panel-schedule" data-panel="schedule">
+  <!-- Excel Timetable Manager (Available to ALL authenticated users, scoped to current user) -->
+  <section
+    class="card demo-manager-card"
+    id="demo-manager"
+    data-demo-enabled="{{ 'true' if is_demo_enabled else 'false' }}"
+    data-show-demo-badge="{{ 'true' if is_show_badge else 'false' }}"
+    data-demo-semester="{{ current_demo_semester or '' }}"
+    data-demo-filename="{{ current_demo_filename or '' }}"
+    data-default-semester="{{ suggested_semester }}"
+  >
+    <div class="section-header">
+      <div>
+        <h2 data-i18n="schedule.title">Excel Timetable Manager</h2>
+        <p class="muted" data-i18n="schedule.subtitle">
+          Tải lên file Excel (.xlsx) thời khóa biểu của bạn, xem trước theo từng tuần ISO và bật đồng bộ lên ứng dụng BK Cal trên điện thoại.
+        </p>
+      </div>
+      <a class="btn btn-secondary btn-sm" href="/admin/demo/template.xlsx" data-i18n="schedule.downloadTemplate">
+        Tải file mẫu (.xlsx)
+      </a>
+    </div>
+
+    <!-- Status & Toggle Bar -->
+    <div class="demo-status-bar">
+      <div class="demo-status-left">
+        <label class="toggle-switch" for="demo-toggle-input">
+          <input
+            type="checkbox"
+            id="demo-toggle-input"
+            role="switch"
+            aria-label="Bật hoặc tắt đồng bộ thời khóa biểu"
+            {% if is_demo_enabled %}checked{% endif %}
+          >
+          <span class="toggle-slider" aria-hidden="true"></span>
+          <span class="toggle-text" id="demo-toggle-label">
+            {% if is_demo_enabled %}Đồng bộ Đang Bật{% else %}Đồng bộ Đang Tắt{% endif %}
+          </span>
+        </label>
+
+        <label
+          class="toggle-switch toggle-switch-secondary"
+          for="demo-show-badge-input"
+          title="Khi tắt, các lớp nhập từ Excel sẽ hiển thị như môn học bình thường và có nhắc nhở."
+          data-i18n-title="schedule.showBadgeTitle"
+        >
+          <input
+            type="checkbox"
+            id="demo-show-badge-input"
+            role="switch"
+            aria-label="Hiện nhãn Demo"
+            {% if is_show_badge %}checked{% endif %}
+          >
+          <span class="toggle-slider" aria-hidden="true"></span>
+          <span class="toggle-text" id="demo-show-badge-label" data-i18n="schedule.showBadge">
+            Hiện nhãn [Demo]
+          </span>
+        </label>
+
+        <span class="pill" id="demo-active-pill">
+          {% if current_demo_filename %}
+            {% if current_demo_semester %}HK {{ current_demo_semester }} · {% endif %}{{ current_demo_filename }} ({{ current_demo_count }} lớp)
+          {% else %}
+            Chưa lưu thời khóa biểu
+          {% endif %}
+        </span>
+      </div>
+
+      <div class="demo-status-actions">
+        <button type="button" class="btn btn-secondary btn-sm" id="btn-view-saved-demo" data-i18n="schedule.viewSaved">
+          Xem lịch đang lưu
+        </button>
+        <button
+          type="button"
+          class="btn btn-danger-outline btn-sm"
+          id="btn-delete-demo"
+          data-i18n="schedule.deleteSaved"
+          {% if current_demo_count == 0 and not current_demo_filename %}disabled{% endif %}
+        >
+          Xóa lịch
+        </button>
+      </div>
+    </div>
+
+    <!-- Feedback Banner for Demo Actions -->
+    <div id="demo-feedback" class="alert hidden" role="status" aria-live="polite"></div>
+
+    <!-- Upload & Preview Form -->
+    <form id="demo-preview-form" class="demo-upload-form" novalidate>
+      <div class="demo-upload-grid">
+        <div class="dropzone" id="demo-dropzone" tabindex="0" role="button" aria-label="Chọn hoặc kéo thả file Excel .xlsx">
+          <input type="file" id="demo-file-input" name="file" accept=".xlsx" class="sr-only">
+          <div class="dropzone-icon" aria-hidden="true">
+            <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+              <polyline points="14 2 14 8 20 8"></polyline>
+              <line x1="12" y1="18" x2="12" y2="12"></line>
+              <polyline points="9 15 12 12 15 15"></polyline>
+            </svg>
+          </div>
+          <div class="dropzone-copy">
+            <strong id="demo-file-name" data-i18n="schedule.dropzoneTitle">Kéo thả file .xlsx vào đây hoặc nhấn để chọn</strong>
+            <span class="muted" id="demo-file-hint" data-i18n="schedule.dropzoneHint">Hỗ trợ bảng Google Sheets / Excel thời khóa biểu (.xlsx)</span>
+          </div>
+        </div>
+
+        <div class="demo-upload-controls">
+          <div class="form-group">
+            <label for="demo-semester-input" data-i18n="schedule.semesterLabel">Học kỳ (Semester)</label>
+            <input
+              id="demo-semester-input"
+              name="semester"
+              type="text"
+              value="{{ suggested_semester }}"
+              placeholder="e.g. 20262"
+              maxlength="20"
+            >
+          </div>
+          <button type="submit" class="btn btn-primary btn-block" id="btn-preview-demo" data-i18n="schedule.previewBtn">
+            Xem trước thời khóa biểu
+          </button>
+        </div>
+      </div>
+    </form>
+
+    <!-- Interactive Preview Area -->
+    <div id="demo-preview-area" class="demo-preview-area hidden">
+      <!-- Mode Banner -->
+      <div id="demo-mode-banner" class="mode-banner"></div>
+
+      <!-- Non-fatal Warnings Banner -->
+      <div id="demo-warnings-banner" class="alert alert-warning hidden"></div>
+
+      <!-- ISO Week Switcher -->
+      <div class="week-toolbar">
+        <div class="week-nav">
+          <button type="button" class="btn btn-secondary btn-sm" id="btn-week-prev" aria-label="Tuần trước" data-i18n="schedule.weekPrev">
+            &lsaquo; Trước
+          </button>
+          <div id="week-chips" class="week-chips" role="tablist" aria-label="Chọn tuần ISO"></div>
+          <button type="button" class="btn btn-secondary btn-sm" id="btn-week-next" aria-label="Tuần sau" data-i18n="schedule.weekNext">
+            Sau &rsaquo;
+          </button>
+        </div>
+        <div class="week-summary muted" id="week-summary"></div>
+      </div>
+
+      <!-- Weekly Calendar Grid (06:00 - 21:00) -->
+      <div class="calendar-wrap">
+        <div id="demo-calendar-grid" class="calendar-grid"></div>
+        <div id="demo-course-popover" class="course-popover hidden" role="dialog" aria-modal="false">
+          <div class="popover-header">
+            <strong id="popover-title"></strong>
+            <button type="button" class="popover-close" id="popover-close" aria-label="Đóng chi tiết">&times;</button>
+          </div>
+          <div id="popover-body" class="popover-body"></div>
+        </div>
+      </div>
+
+      <!-- Parsed Rows Table -->
+      <div class="parsed-rows-section">
+        <div class="parsed-rows-header">
+          <h3 data-i18n="schedule.parsedHeading">Danh sách môn học đã phân tích</h3>
+          <span class="muted" id="parsed-rows-count"></span>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th data-i18n="schedule.colDay">Thứ</th>
+                <th data-i18n="schedule.colPeriod">Tiết</th>
+                <th data-i18n="schedule.colTime">Khung giờ</th>
+                <th data-i18n="schedule.colCode">Mã MH</th>
+                <th data-i18n="schedule.colSubject">Môn học</th>
+                <th data-i18n="schedule.colGroup">Nhóm</th>
+                <th data-i18n="schedule.colRoom">Phòng</th>
+                <th data-i18n="schedule.colWeeks">Tuần học</th>
+              </tr>
+            </thead>
+            <tbody id="demo-parsed-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- Draft Confirm / Cancel Bar -->
+      <div id="demo-draft-actions" class="draft-action-bar hidden">
+        <div class="draft-action-info">
+          <strong data-i18n="schedule.draftReadyTitle">Sẵn sàng áp dụng?</strong>
+          <span class="muted" data-i18n="schedule.draftReadyDesc">Xác nhận sẽ thay thế lịch đã lưu và tự động bật đồng bộ cho tài khoản của bạn.</span>
+        </div>
+        <div class="draft-action-buttons">
+          <button type="button" class="btn btn-secondary" id="btn-cancel-preview" data-i18n="schedule.cancelPreview">Hủy xem trước</button>
+          <button type="button" class="btn btn-primary" id="btn-confirm-demo" data-i18n="schedule.confirmSave">Xác nhận &amp; Bật đồng bộ</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  {% if is_admin %}
+  <!-- Collapsible Legacy Bulk Import (Admin-only) -->
+  <section class="card">
+    <details class="legacy-details" {% if imported_count is not none or import_errors %}open{% endif %}>
+      <summary class="legacy-summary">
+        <span data-i18n="legacy.title">Legacy Bulk Schedule Import (.csv / .xlsx)</span>
+        <span class="muted" data-i18n="legacy.subtitle">Nhập lịch hàng loạt theo định dạng cũ cho từng tài khoản</span>
+      </summary>
+
+      <div class="legacy-body">
+        <p class="muted" data-i18n="legacy.desc">Download a formatted template, fill in student schedule rows, and upload .csv or .xlsx.</p>
+
+        {% if imported_count is not none %}
+        <div class="alert alert-success">
+          Successfully imported <strong>{{ imported_count }}</strong> schedule row(s).
+        </div>
+        {% endif %}
+
+        {% if import_errors %}
+        <div class="alert alert-error">
+          <strong data-i18n="legacy.errorsHeading">Import warnings / errors:</strong>
+          <ul class="error-list">
+            {% for err in import_errors %}
+            <li>{{ err }}</li>
+            {% endfor %}
+          </ul>
+        </div>
+        {% endif %}
+
+        <div class="toolbar">
+          <a class="btn btn-secondary btn-sm" href="/admin/template.csv" data-i18n="legacy.downloadCsv">Download Template (.csv)</a>
+          <a class="btn btn-secondary btn-sm" href="/admin/template.xlsx" data-i18n="legacy.downloadXlsx">Download Template (.xlsx)</a>
+        </div>
+
+        <form method="post" action="/admin/import" enctype="multipart/form-data" class="legacy-import-form">
+          <div class="form-group">
+            <label for="file" data-i18n="legacy.uploadLabel">Upload Schedule File (.csv or .xlsx)</label>
+            <input id="file" name="file" type="file" accept=".csv,.xlsx" required>
+          </div>
+          <button type="submit" class="btn btn-primary" data-i18n="legacy.importBtn">Import Schedules</button>
+        </form>
+      </div>
+    </details>
+  </section>
+  {% endif %}
+</section>
 {% endblock %}
 
 {% block scripts %}

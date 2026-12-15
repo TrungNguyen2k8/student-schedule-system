@@ -5,9 +5,9 @@
   <div class="card login-card">
     {% if onboarding_mode %}
     <div class="login-header">
-      <div class="login-badge">Google Onboarding</div>
-      <h1>Xác nhận tên hiển thị</h1>
-      <p class="muted">Hoàn tất thiết lập tài khoản Google để vào BK Cal Web Portal.</p>
+      <div class="login-badge" data-i18n="onboarding.badge">Google Onboarding</div>
+      <h1 data-i18n="onboarding.title">Xác nhận tên hiển thị</h1>
+      <p class="muted" data-i18n="onboarding.subtitle">Hoàn tất thiết lập tài khoản Google để vào BK Cal Web Portal.</p>
     </div>
 
     {% if error %}
@@ -20,14 +20,14 @@
       {% endif %}
       <div>
         <div class="cell-strong">{{ google_email }}</div>
-        <div class="muted">Tài khoản Google</div>
+        <div class="muted" data-i18n="onboarding.googleAccount">Tài khoản Google</div>
       </div>
     </div>
 
     <form method="post" action="/portal/google-onboarding" class="login-form">
       <input type="hidden" name="pending_token" value="{{ pending_token }}">
       <div class="form-group">
-        <label for="full_name">Họ và tên (Full Name)</label>
+        <label for="full_name" data-i18n="onboarding.fullNameLabel">Họ và tên (Full Name)</label>
         <input
           id="full_name"
           name="full_name"
@@ -36,21 +36,22 @@
           maxlength="120"
           value="{{ default_name }}"
           placeholder="Nguyễn Văn A"
+          data-i18n-placeholder="onboarding.fullNamePlaceholder"
           autofocus
         >
       </div>
-      <button type="submit" class="btn btn-primary btn-block">Tiếp tục vào Portal</button>
+      <button type="submit" class="btn btn-primary btn-block" data-i18n="onboarding.submit">Tiếp tục vào Portal</button>
     </form>
 
     <div class="login-footer-link">
-      <a href="/login">Quay lại trang đăng nhập</a>
+      <a href="/login" data-i18n="onboarding.back">Quay lại trang đăng nhập</a>
     </div>
 
     {% else %}
     <div class="login-header">
-      <div class="login-badge">BK Cal Portal</div>
-      <h1>Đăng nhập Web Portal</h1>
-      <p class="muted">Quản lý và đồng bộ thời khóa biểu Excel lên ứng dụng BK Cal trên điện thoại.</p>
+      <div class="login-badge" data-i18n="login.badge">BK Cal Portal</div>
+      <h1 data-i18n="login.title">Đăng nhập Web Portal</h1>
+      <p class="muted" data-i18n="login.subtitle">Quản lý và đồng bộ thời khóa biểu Excel lên ứng dụng BK Cal trên điện thoại.</p>
     </div>
 
     {% if error %}
@@ -60,16 +61,22 @@
     <!-- Option 1: Google Sign-In -->
     <div class="login-section">
       <a href="/api/auth/google/start?client=web" class="btn btn-google btn-block">
-        Đăng nhập bằng Google
+        <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
+          <path fill="#4285F4" d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17Z"/>
+          <path fill="#34A853" d="M12 24c3.3 0 6.08-1.09 8.11-2.96l-3.88-3.05c-1.08.72-2.46 1.15-4.23 1.15-3.25 0-6-2.19-6.98-5.14H1.01v3.14C3.03 21.15 7.21 24 12 24Z"/>
+          <path fill="#FBBC05" d="M5.02 14c-.25-.72-.39-1.5-.39-2.3s.14-1.58.39-2.3V6.26H1.01A11.98 11.98 0 0 0 0 11.7c0 1.93.46 3.75 1.01 5.44l4.01-3.14Z"/>
+          <path fill="#EA4335" d="M12 4.75c1.79 0 3.4.62 4.67 1.83l3.5-3.5C18.07 1.19 15.3 0 12 0 7.21 0 3.03 2.85 1.01 6.86l4.01 3.14c.98-2.95 3.73-5.25 6.98-5.25Z"/>
+        </svg>
+        <span data-i18n="login.googleBtn">Đăng nhập bằng Google</span>
       </a>
     </div>
 
-    <div class="login-divider"><span>hoặc dùng mã từ app điện thoại</span></div>
+    <div class="login-divider"><span data-i18n="login.codeDivider">hoặc dùng mã từ app điện thoại</span></div>
 
     <!-- Option 2: 6-digit App Code -->
     <form method="post" action="/login/code" class="login-form login-section">
       <div class="form-group">
-        <label for="code">Mã đăng nhập 6 chữ số (Web Login Code)</label>
+        <label for="code" data-i18n="login.codeLabel">Mã đăng nhập 6 chữ số (Web Login Code)</label>
         <input
           id="code"
           name="code"
@@ -80,18 +87,19 @@
           required
           autocomplete="one-time-code"
           placeholder="Nhập 6 chữ số từ app (VD: 123456)"
+          data-i18n-placeholder="login.codePlaceholder"
         >
-        <p class="muted field-hint">Mở BK Cal &rarr; Hồ sơ tài khoản &rarr; Tạo mã đăng nhập Web (hiệu lực 3 phút).</p>
+        <p class="muted field-hint" data-i18n="login.codeHint">Mở BK Cal &rarr; Hồ sơ tài khoản &rarr; Tạo mã đăng nhập Web (hiệu lực 3 phút).</p>
       </div>
-      <button type="submit" class="btn btn-secondary btn-block">Đăng nhập bằng mã 6 số</button>
+      <button type="submit" class="btn btn-secondary btn-block" data-i18n="login.codeBtn">Đăng nhập bằng mã 6 số</button>
     </form>
 
-    <div class="login-divider"><span>dành riêng cho Admin &amp; Contributor</span></div>
+    <div class="login-divider"><span data-i18n="login.ssoDivider">dành riêng cho Admin &amp; Contributor</span></div>
 
     <!-- Option 3: SSO (Admin & Contributors only) -->
     <form method="post" action="/admin/login" class="login-form">
       <div class="form-group">
-        <label for="identifier">Email hoặc Username (Admin / Contributor)</label>
+        <label for="identifier" data-i18n="login.ssoIdentifierLabel">Email hoặc Username (Admin / Contributor)</label>
         <input
           id="identifier"
           name="identifier"
@@ -102,7 +110,7 @@
         >
       </div>
       <div class="form-group">
-        <label for="password">Mật khẩu SSO</label>
+        <label for="password" data-i18n="login.ssoPasswordLabel">Mật khẩu SSO</label>
         <input
           id="password"
           name="password"
@@ -112,7 +120,7 @@
           placeholder="••••••••"
         >
       </div>
-      <button type="submit" class="btn btn-primary btn-block">Đăng nhập SSO</button>
+      <button type="submit" class="btn btn-primary btn-block" data-i18n="login.ssoBtn">Đăng nhập SSO</button>
     </form>
     {% endif %}
   </div>

@@ -334,6 +334,7 @@ async function buildDashboardContext(
   importErrors: string[] = []
 ): Promise<DashboardViewData> {
   const isAdmin = user.role === "admin";
+  const canViewStats = user.role === "admin" || user.role === "contributor";
   const showDemoBadge = Boolean(user.demo_show_badge ?? 1);
   const demoCountQuery = showDemoBadge
     ? db
@@ -352,7 +353,7 @@ async function buildDashboardContext(
   let totalUsers = 0;
   let uniqueEmailsCount = 0;
 
-  if (isAdmin) {
+  if (canViewStats) {
     const [uniqueRes, countsRes, usersRes, demoCountRow] = await Promise.all([
       db
         .prepare(
@@ -410,7 +411,8 @@ async function buildDashboardContext(
     const defaultDemoSem = defaultDemoSemester();
     return {
       adminEmail: user.email,
-      isAdmin: true,
+      isAdmin,
+      canViewStats: true,
       currentUser: {
         id: Number(user.id),
         email: user.email,
@@ -418,6 +420,7 @@ async function buildDashboardContext(
         full_name: user.full_name ?? "",
         role: user.role,
         auth_provider: user.auth_provider ?? "sso",
+        avatar_url: user.avatar_url ?? "",
       },
       uniqueEmails,
       users,
@@ -429,8 +432,8 @@ async function buildDashboardContext(
       demoFilename: user.demo_filename ?? null,
       demoEntriesCount: Number(demoCountRow?.cnt ?? 0),
       defaultDemoSemester: defaultDemoSem,
-      importedCount,
-      importErrors,
+      importedCount: isAdmin ? importedCount : null,
+      importErrors: isAdmin ? importErrors : [],
     };
   }
 
@@ -439,6 +442,7 @@ async function buildDashboardContext(
   return {
     adminEmail: user.email,
     isAdmin: false,
+    canViewStats: false,
     currentUser: {
       id: Number(user.id),
       email: user.email,
@@ -446,6 +450,7 @@ async function buildDashboardContext(
       full_name: user.full_name ?? "",
       role: user.role,
       auth_provider: user.auth_provider ?? "sso",
+      avatar_url: user.avatar_url ?? "",
     },
     uniqueEmails,
     users,
@@ -1366,6 +1371,64 @@ adminRoutes.post("/admin/users/:id/role", async (c) => {
   }
 
   return c.json({ user: serializeUser(updated) }, 200);
+});
+
+adminRoutes.delete("/admin/users/:id", async (c) => {
+  const auth = await requireAdminApi(c);
+  if (auth instanceof Response) return auth;
+
+  const rawId = (c.req.param("id") || "").trim();
+  if (!/^\d+$/.test(rawId)) {
+    return c.json({ detail: "Invalid user ID." }, 422);
+  }
+  const userId = Number(rawId);
+  if (!Number.isSafeInteger(userId) || userId <= 0) {
+    return c.json({ detail: "Invalid user ID." }, 422);
+  }
+
+  const targetUser = await c.env.DB.prepare(
+    "SELECT * FROM users WHERE id = ? LIMIT 1"
+  )
+    .bind(userId)
+    .first<UserRow>();
+
+  if (!targetUser) {
+    return c.json({ detail: "User not found." }, 404);
+  }
+
+  if (Number(targetUser.id) === Number(auth.id)) {
+    return c.json({ detail: "Cannot delete your own account." }, 400);
+  }
+
+  if (targetUser.role === "admin") {
+    return c.json({ detail: "Cannot delete an administrator account." }, 403);
+  }
+
+  const normalizedEmail = (targetUser.email || "").trim().toLowerCase();
+
+  await c.env.DB.batch([
+    c.env.DB.prepare("DELETE FROM schedules WHERE user_id = ?").bind(targetUser.id),
+    c.env.DB.prepare("DELETE FROM demo_schedules WHERE user_id = ?").bind(
+      targetUser.id
+    ),
+    c.env.DB.prepare("DELETE FROM sync_logs WHERE user_id = ?").bind(targetUser.id),
+    c.env.DB.prepare("DELETE FROM web_login_codes WHERE user_id = ?").bind(
+      targetUser.id
+    ),
+    c.env.DB.prepare("DELETE FROM users WHERE id = ?").bind(targetUser.id),
+    c.env.DB.prepare(
+      "DELETE FROM unique_login_emails WHERE LOWER(email) = ?"
+    ).bind(normalizedEmail),
+  ]);
+
+  return c.json(
+    {
+      deleted: true,
+      user_id: Number(targetUser.id),
+      email: targetUser.email,
+    },
+    200
+  );
 });
 
 // --- Legacy bulk schedule import (.csv multipart OR .xlsx JSON via SheetJS) ---

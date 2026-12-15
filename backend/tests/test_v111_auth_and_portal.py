@@ -571,3 +571,246 @@ def test_multi_user_excel_portal_isolation_and_show_demo_badge_toggle(
     logout_resp = client.post("/logout", follow_redirects=False)
     assert logout_resp.status_code == 303
     assert logout_resp.headers["location"] == "/login"
+
+
+def test_portal_sidebar_contributor_readonly_analytics_and_user_deletion(
+    client, db_session
+):
+    from app.models import SyncLog
+
+    admin_token = _login_admin(client)
+    admin_headers = {"Authorization": f"Bearer {admin_token}"}
+
+    # Create a student via HCMUT login (records UniqueLoginEmail row too)
+    stu = client.post(
+        "/api/auth/hcmut-login",
+        json={
+            "email": "delete.me@hcmut.edu.vn",
+            "full_name": "Delete Me",
+            "hcmut_username": "deleteme",
+            "device_id": "test-dev",
+        },
+    )
+    assert stu.status_code == 200
+    stu_data = stu.json()
+    stu_id = stu_data["user"]["id"]
+    stu_token = stu_data["access_token"]
+    stu_headers = {"Authorization": f"Bearer {stu_token}"}
+
+    # Seed Schedule, DemoSchedule, SyncLog, and WebLoginCode for the student
+    db_session.add(
+        Schedule(
+            id="sched-del-1",
+            user_id=stu_id,
+            source="manual",
+            semester="20262",
+            course_code="CO1001",
+            subject_name="Intro CS",
+            iso_weekday=1,
+            start_time="07:00",
+            end_time="08:50",
+            specific_weeks_json="[1]",
+        )
+    )
+    db_session.add(
+        DemoSchedule(
+            user_id=stu_id,
+            semester="20262",
+            course_code="CO1002",
+            subject_name="Demo CS",
+            iso_weekday=2,
+            start_time="09:00",
+            end_time="10:50",
+            specific_weeks_json="[1]",
+        )
+    )
+    db_session.add(
+        SyncLog(
+            user_id=stu_id,
+            snapshot_hash="abc",
+            changed=True,
+            courses_count=1,
+            status="ok",
+        )
+    )
+    db_session.add(
+        WebLoginCode(
+            code="654321",
+            user_id=stu_id,
+            expires_at=datetime.datetime.now(datetime.timezone.utc).replace(
+                tzinfo=None
+            )
+            + datetime.timedelta(minutes=3),
+        )
+    )
+    db_session.commit()
+
+    # Create a contributor
+    contrib_resp = client.post(
+        "/admin/contributors",
+        headers=admin_headers,
+        json={
+            "email": "viewer@hcmut.edu.vn",
+            "full_name": "Viewer Contributor",
+            "password": "ViewerPassword@123",
+        },
+    )
+    assert contrib_resp.status_code == 201
+    contrib_login = client.post(
+        "/api/auth/login",
+        json={
+            "identifier": "viewer@hcmut.edu.vn",
+            "password": "ViewerPassword@123",
+        },
+    )
+    assert contrib_login.status_code == 200
+    contrib_token = contrib_login.json()["access_token"]
+    contrib_headers = {"Authorization": f"Bearer {contrib_token}"}
+
+    # 1. Static assets served with expected theme, sidebar, and i18n markers
+    portal_js = client.get("/static/portal_ui.js")
+    assert portal_js.status_code == 200
+    assert "BKCalI18n" in portal_js.text
+    assert "bkcal_theme" in portal_js.text
+
+    admin_css = client.get("/static/admin.css")
+    assert admin_css.status_code == 200
+    assert '[data-theme="dark"]' in admin_css.text
+    assert ".portal-sidebar" in admin_css.text
+
+    # 2. Student sees sidebar + schedule tab ONLY (no analytics tab or data)
+    client.cookies.set("admin_token", stu_token)
+    stu_portal = client.get("/portal")
+    assert stu_portal.status_code == 200
+    assert "portal-sidebar" in stu_portal.text
+    assert 'data-nav-tab="schedule"' in stu_portal.text
+    assert 'data-nav-tab="analytics"' not in stu_portal.text
+    assert 'id="panel-analytics"' not in stu_portal.text
+    assert "Total Registered Accounts" not in stu_portal.text
+    assert "delete.me@hcmut.edu.vn" in stu_portal.text  # user card email
+
+    # Student gets 403 on DELETE /admin/users/{id}
+    assert (
+        client.delete(f"/admin/users/{stu_id}", headers=stu_headers).status_code == 403
+    )
+
+    # 3. Contributor sees read-only analytics & user tables in /portal
+    client.cookies.set("admin_token", contrib_token)
+    contrib_portal = client.get("/portal")
+    assert contrib_portal.status_code == 200
+    assert 'data-nav-tab="analytics"' in contrib_portal.text
+    assert 'data-nav-tab="schedule"' in contrib_portal.text
+    assert 'id="panel-analytics"' in contrib_portal.text
+    assert "Total Registered Accounts" in contrib_portal.text
+    assert "Unique Logged-in Emails" in contrib_portal.text
+    assert "delete.me@hcmut.edu.vn" in contrib_portal.text
+    assert 'data-is-admin="false"' in contrib_portal.text
+    assert 'id="contributor-manager"' not in contrib_portal.text
+    assert "btn-delete-user" not in contrib_portal.text
+    assert "btn-toggle-role" not in contrib_portal.text
+    assert "Legacy Bulk Schedule Import" not in contrib_portal.text
+
+    # Contributor gets 403 on write endpoints
+    assert (
+        client.delete(f"/admin/users/{stu_id}", headers=contrib_headers).status_code
+        == 403
+    )
+    assert (
+        client.post(
+            "/admin/contributors",
+            headers=contrib_headers,
+            json={
+                "email": "blocked@hcmut.edu.vn",
+                "full_name": "Blocked",
+                "password": "Password@123",
+            },
+        ).status_code
+        == 403
+    )
+    assert (
+        client.post(
+            f"/admin/users/{stu_id}/role",
+            headers=contrib_headers,
+            json={"role": "contributor"},
+        ).status_code
+        == 403
+    )
+
+    # 4. Admin sees full actions in /portal
+    client.cookies.set("admin_token", admin_token)
+    admin_portal = client.get("/portal")
+    assert admin_portal.status_code == 200
+    assert 'data-is-admin="true"' in admin_portal.text
+    assert "btn-delete-user" in admin_portal.text
+    assert "btn-toggle-role" in admin_portal.text
+    assert 'id="contributor-manager"' in admin_portal.text
+
+    # 5. Admin user deletion guards (404, 400 self-delete, 403 deleting another admin)
+    assert (
+        client.delete("/admin/users/999999", headers=admin_headers).status_code == 404
+    )
+
+    admin_row = db_session.query(User).filter(User.role == "admin").one()
+    self_del = client.delete(
+        f"/admin/users/{admin_row.id}", headers=admin_headers
+    )
+    assert self_del.status_code == 400
+    assert self_del.json()["detail"] == "Cannot delete your own account."
+
+    other_admin = User(
+        email="other.admin@schedule.local",
+        username="other_admin",
+        password_hash=hash_password("Admin@123456"),
+        role="admin",
+        full_name="Other Admin",
+        auth_provider="sso",
+    )
+    db_session.add(other_admin)
+    db_session.commit()
+    db_session.refresh(other_admin)
+
+    admin_del = client.delete(
+        f"/admin/users/{other_admin.id}", headers=admin_headers
+    )
+    assert admin_del.status_code == 403
+    assert admin_del.json()["detail"] == "Cannot delete an administrator account."
+
+    # 6. Admin DELETE /admin/users/{stu_id} removes User + cascading rows + UniqueLoginEmail
+    assert (
+        db_session.query(UniqueLoginEmail)
+        .filter(UniqueLoginEmail.email == "delete.me@hcmut.edu.vn")
+        .count()
+        == 1
+    )
+    del_resp = client.delete(f"/admin/users/{stu_id}", headers=admin_headers)
+    assert del_resp.status_code == 200, del_resp.text
+    assert del_resp.json() == {
+        "deleted": True,
+        "user_id": stu_id,
+        "email": "delete.me@hcmut.edu.vn",
+    }
+
+    db_session.expire_all()
+    assert db_session.get(User, stu_id) is None
+    assert (
+        db_session.query(Schedule).filter(Schedule.user_id == stu_id).count() == 0
+    )
+    assert (
+        db_session.query(DemoSchedule)
+        .filter(DemoSchedule.user_id == stu_id)
+        .count()
+        == 0
+    )
+    assert db_session.query(SyncLog).filter(SyncLog.user_id == stu_id).count() == 0
+    assert (
+        db_session.query(WebLoginCode)
+        .filter(WebLoginCode.user_id == stu_id)
+        .count()
+        == 0
+    )
+    assert (
+        db_session.query(UniqueLoginEmail)
+        .filter(UniqueLoginEmail.email == "delete.me@hcmut.edu.vn")
+        .count()
+        == 0
+    )
