@@ -19,6 +19,7 @@ class MyBkParsedCourse {
   final String campus;
   final List<int> specificWeeks;
   final String instructor;
+  final String instructorEmail;
 
   const MyBkParsedCourse({
     required this.semester,
@@ -34,6 +35,7 @@ class MyBkParsedCourse {
     required this.campus,
     required this.specificWeeks,
     this.instructor = '',
+    this.instructorEmail = '',
   });
 }
 
@@ -53,6 +55,7 @@ class MyBkParsedExam {
   final int durationMinutes;
   final String lastUpdated;
   final String instructor;
+  final double credits;
 
   const MyBkParsedExam({
     required this.semester,
@@ -70,6 +73,7 @@ class MyBkParsedExam {
     required this.durationMinutes,
     this.lastUpdated = '',
     this.instructor = '',
+    this.credits = 0.0,
   });
 }
 
@@ -346,6 +350,322 @@ class MyBkParser {
     return exams;
   }
 
+  static List<int> _extractValidWeeks(
+    String semester,
+    int isoWeekday,
+    String rawWeeksText,
+  ) {
+    final validWeeks = <int>[];
+    final seenWeeks = <int>{};
+    for (final token in rawWeeksText.split('|')) {
+      final cleaned = token.trim();
+      if (!_digitsOnlyRegex.hasMatch(cleaned)) continue;
+      final weekNum = int.parse(cleaned);
+      if (weekNum < 1 || weekNum > 53 || seenWeeks.contains(weekNum)) {
+        continue;
+      }
+      final isoYear = IsoCalendar.resolveIsoYear(semester, weekNum);
+      final resolvedDate = IsoCalendar.fromIsoCalendar(
+        isoYear,
+        weekNum,
+        isoWeekday,
+      );
+      final roundTrip = IsoCalendar.toIsoWeekDate(resolvedDate);
+      if (roundTrip.isoYear != isoYear || roundTrip.isoWeek != weekNum) {
+        continue;
+      }
+      seenWeeks.add(weekNum);
+      validWeeks.add(weekNum);
+    }
+    return validWeeks;
+  }
+
+  static String formatInstructorName(Object? lastName, Object? firstName) {
+    final parts = [
+      cleanCellText(lastName),
+      cleanCellText(firstName),
+    ].where((p) => p.isNotEmpty).toList();
+    if (parts.isEmpty) return '';
+    final joined = parts.join(' ');
+    if (joined == joined.toUpperCase() && joined != joined.toLowerCase()) {
+      return joined
+          .split(' ')
+          .where((w) => w.isNotEmpty)
+          .map((w) => w[0].toUpperCase() + w.substring(1).toLowerCase())
+          .join(' ');
+    }
+    return joined;
+  }
+
+  static dynamic unwrapJsonData(Object? payload) {
+    if (payload is Map && payload.containsKey('data')) {
+      return payload['data'];
+    }
+    return payload;
+  }
+
+  static String? resolveSemesterFromShortList(
+    Object? payload, {
+    String? requested,
+  }) {
+    final unwrapped = unwrapJsonData(payload);
+    final items = unwrapped is List ? unwrapped : const <dynamic>[];
+    final req = (requested ?? '').trim();
+
+    if (req.isNotEmpty) {
+      for (final raw in items) {
+        if (raw is! Map) continue;
+        final code = cleanCellText(raw['code']);
+        final nameVi = cleanCellText(raw['nameVi']);
+        final nameEn = cleanCellText(raw['nameEn']);
+        if (code == req || nameVi.contains(req) || nameEn.contains(req)) {
+          return code.isNotEmpty ? code : req;
+        }
+      }
+      if (req.length >= 5 && _semesterPrefixRegex.hasMatch(req)) {
+        return req;
+      }
+      return null;
+    }
+
+    for (final raw in items) {
+      if (raw is! Map) continue;
+      if (raw['isCurrent'] == true) {
+        final code = cleanCellText(raw['code']);
+        if (code.length >= 5 && _semesterPrefixRegex.hasMatch(code)) {
+          return code;
+        }
+      }
+    }
+
+    final validCodes = <String>[];
+    for (final raw in items) {
+      if (raw is! Map) continue;
+      final code = cleanCellText(raw['code']);
+      if (code.length >= 5 && _digitsOnlyRegex.hasMatch(code)) {
+        validCodes.add(code);
+      }
+    }
+    if (validCodes.isEmpty) return null;
+    validCodes.sort((a, b) => int.parse(b).compareTo(int.parse(a)));
+    return validCodes.first;
+  }
+
+  static String? _parseSingleTime(Object? value) {
+    final hm = parseExamStartTime(value?.toString() ?? '');
+    if (hm == null) return null;
+    return '${hm.hour.toString().padLeft(2, '0')}:${hm.minute.toString().padLeft(2, '0')}';
+  }
+
+  static bool _isTruthyFlag(Object? value) {
+    if (value is bool) return value;
+    if (value is num) return value != 0;
+    if (value is String) {
+      final low = value.trim().toLowerCase();
+      return low == '1' || low == 'true' || low == 'yes' || low == 'y';
+    }
+    return false;
+  }
+
+  /// Parse JSON objects from `/api/v1/student/schedule`.
+  static List<MyBkParsedCourse> parseClassJson(
+    Object? payload, {
+    String fallbackSemester = '',
+  }) {
+    final unwrapped = unwrapJsonData(payload);
+    if (unwrapped is! List) return const [];
+
+    final courses = <MyBkParsedCourse>[];
+    for (final raw in unwrapped) {
+      if (raw is! Map) continue;
+
+      var semester = cleanCellText(raw['semesterYearCode'] ?? fallbackSemester);
+      if (semester.isEmpty) {
+        final acYear = cleanCellText(
+          raw['academicYear'] ?? raw['calendarYear'],
+        );
+        final semNum = cleanCellText(raw['semester']);
+        if (_digitsOnlyRegex.hasMatch(acYear) &&
+            _digitsOnlyRegex.hasMatch(semNum)) {
+          semester = '$acYear$semNum';
+        }
+      }
+      if (semester.length < 5 || !_semesterPrefixRegex.hasMatch(semester)) {
+        continue;
+      }
+
+      final dayRaw = raw['dayOfWeek'];
+      if (dayRaw == null || _isBlankOrDash(dayRaw)) continue;
+      final isoWeekday = parseWeekdayToIso(dayRaw.toString());
+      if (isoWeekday == null) continue;
+
+      final startTime = _parseSingleTime(raw['startTime']);
+      final endTime = _parseSingleTime(raw['endTime']);
+      if (startTime == null || endTime == null) continue;
+
+      final weeksRaw = cleanCellText(raw['weekSeriesDisplay']);
+      final validWeeks = _extractValidWeeks(semester, isoWeekday, weeksRaw);
+      if (validWeeks.isEmpty) continue;
+
+      final subject = raw['subject'] is Map ? raw['subject'] as Map : const {};
+      final courseCode = cleanCellText(subject['code']);
+      final subjectName = cleanCellText(subject['nameVi'] ?? subject['nameEn']);
+      if (subjectName.isEmpty) continue;
+
+      final credits = _parseCredits(
+        subject['numOfCredits'] ?? subject['numOfCourseCredits'],
+      );
+      final groupObj = raw['subjectClassGroup'] is Map
+          ? raw['subjectClassGroup'] as Map
+          : const {};
+      final groupSection = cleanCellText(groupObj['classGroup']);
+
+      var periodRange = '';
+      final sl = int.tryParse(cleanCellText(raw['startLesson']));
+      final nl = int.tryParse(cleanCellText(raw['numOfLesson']));
+      if (sl != null && nl != null && sl > 0 && nl > 0) {
+        periodRange = '$sl - ${sl + nl - 1}';
+      }
+
+      final roomObj = raw['room'] is Map ? raw['room'] as Map : const {};
+      final room = cleanCellText(roomObj['code'], collapseHyphenBreaks: true);
+      final buildingObj =
+          roomObj['building'] is Map ? roomObj['building'] as Map : const {};
+      final campusObj = buildingObj['campus'] is Map
+          ? buildingObj['campus'] as Map
+          : const {};
+      final campus = cleanCellText(
+        campusObj['code'],
+        collapseHyphenBreaks: true,
+      );
+
+      final empObj = raw['employee'] is Map ? raw['employee'] as Map : const {};
+      final instructor = formatInstructorName(
+        empObj['lastName'],
+        empObj['firstName'],
+      );
+      final instructorEmail = cleanCellText(empObj['email']);
+
+      courses.add(
+        MyBkParsedCourse(
+          semester: semester,
+          courseCode: courseCode,
+          subjectName: subjectName,
+          credits: credits,
+          groupSection: groupSection,
+          isoWeekday: isoWeekday,
+          periodRange: periodRange,
+          startTime: startTime,
+          endTime: endTime,
+          room: room,
+          campus: campus,
+          specificWeeks: validWeeks,
+          instructor: instructor,
+          instructorEmail: instructorEmail,
+        ),
+      );
+    }
+
+    return courses;
+  }
+
+  /// Parse JSON objects from `/api/thoi-khoa-bieu/lich-thi-sinh-vien/v1` with +15m buffer.
+  static List<MyBkParsedExam> parseExamJson(
+    Object? payload, {
+    String fallbackSemester = '',
+  }) {
+    final unwrapped = unwrapJsonData(payload);
+    if (unwrapped is! List) return const [];
+
+    final exams = <MyBkParsedExam>[];
+    for (final raw in unwrapped) {
+      if (raw is! Map) continue;
+      if (_isTruthyFlag(raw['HIDDEN_FLAG'])) continue;
+
+      var semester = cleanCellText(raw['MANAMHOCHOCKY'] ?? fallbackSemester);
+      if (semester.isEmpty) {
+        final namhoc = cleanCellText(raw['NAMHOC']);
+        final hocky = cleanCellText(raw['HOCKY']);
+        if (_digitsOnlyRegex.hasMatch(namhoc) &&
+            _digitsOnlyRegex.hasMatch(hocky)) {
+          semester = '$namhoc$hocky';
+        }
+      }
+      if (semester.isEmpty ||
+          semester == '--' ||
+          !_semesterPrefixRegex.hasMatch(semester)) {
+        continue;
+      }
+
+      var dateStr = cleanCellText(raw['NGAYTHI']);
+      if (dateStr.length >= 10 && dateStr.contains('T')) {
+        dateStr = dateStr.substring(0, 10);
+      }
+      if (dateStr.isEmpty || dateStr == '--') continue;
+      final examDate = _parseStrictIsoDate(dateStr);
+      if (examDate == null) continue;
+
+      final startHm = parseExamStartTime(raw['GIOBD']?.toString() ?? '');
+      if (startHm == null) continue;
+
+      final durationRaw = cleanCellText(raw['GIO_SOPHUT']);
+      if (!_digitsOnlyRegex.hasMatch(durationRaw)) continue;
+      final durationMinutes = int.parse(durationRaw);
+      if (durationMinutes <= 0) continue;
+
+      final startDt = DateTime(
+        examDate.year,
+        examDate.month,
+        examDate.day,
+        startHm.hour,
+        startHm.minute,
+      );
+      var endDt = startDt.add(
+        Duration(minutes: durationMinutes + examPrepBufferMinutes),
+      );
+      if (endDt.day != examDate.day ||
+          endDt.month != examDate.month ||
+          endDt.year != examDate.year) {
+        endDt = DateTime(examDate.year, examDate.month, examDate.day, 23, 59);
+      }
+
+      final courseCode = cleanCellText(raw['MAMONHOC']);
+      final subjectName = cleanCellText(raw['TENMONHOC']);
+      if (subjectName.isEmpty) continue;
+
+      final examType = cleanCellText(raw['LOAITHI']).toUpperCase();
+      final isoCal = IsoCalendar.toIsoWeekDate(examDate);
+
+      final startTime =
+          '${startHm.hour.toString().padLeft(2, '0')}:${startHm.minute.toString().padLeft(2, '0')}';
+      final endTime =
+          '${endDt.hour.toString().padLeft(2, '0')}:${endDt.minute.toString().padLeft(2, '0')}';
+
+      exams.add(
+        MyBkParsedExam(
+          semester: semester,
+          courseCode: courseCode,
+          subjectName: subjectName,
+          groupSection: cleanCellText(raw['NHOMLOP']),
+          exactDate: dateStr,
+          examType: examType,
+          campus: cleanCellText(raw['MACOSO'], collapseHyphenBreaks: true),
+          room: cleanCellText(raw['MAPHONG'], collapseHyphenBreaks: true),
+          isoWeekday: examDate.weekday,
+          isoWeek: isoCal.isoWeek,
+          startTime: startTime,
+          endTime: endTime,
+          durationMinutes: durationMinutes,
+          lastUpdated: cleanCellText(raw['LASTUPDATED_TIME']),
+          instructor: '',
+          credits: _parseCredits(raw['SOTC']),
+        ),
+      );
+    }
+
+    return exams;
+  }
+
   static String subjectColorHex(
     String courseCode,
     String subjectName,
@@ -419,6 +739,7 @@ class MyBkParser {
           campus: course.campus,
           groupSection: course.groupSection,
           instructor: course.instructor,
+          instructorEmail: course.instructorEmail,
           credits: course.credits,
           isoWeekday: course.isoWeekday,
           periodRange: course.periodRange,
@@ -462,7 +783,9 @@ class MyBkParser {
           campus: exam.campus,
           groupSection: exam.groupSection,
           instructor: exam.instructor,
-          credits: creditsByCode[exam.courseCode.trim().toUpperCase()] ?? 0.0,
+          credits: exam.credits > 0
+              ? exam.credits
+              : (creditsByCode[exam.courseCode.trim().toUpperCase()] ?? 0.0),
           isoWeekday: exam.isoWeekday,
           periodRange: '${exam.durationMinutes} + $examPrepBufferMinutes min',
           startTime: exam.startTime,
@@ -496,6 +819,7 @@ class MyBkParser {
         'end_time': c.endTime,
         'group_section': c.groupSection,
         'instructor': c.instructor,
+        'instructor_email': c.instructorEmail,
         'iso_weekday': c.isoWeekday,
         'period_range': c.periodRange,
         'room': c.room,

@@ -342,14 +342,17 @@ class LocalDb {
               ? effectiveItem.reminderEscalationMinutes
               : (pref?.escalationDelayMinutes ??
                   effectiveItem.reminderEscalationMinutes),
-          instructor:
-              (!isDemoItem && !effectiveItem.isExam && pref?.instructor != null)
-                  ? pref!.instructor!
-                  : effectiveItem.instructor,
+          instructor: (!isDemoItem &&
+                  !effectiveItem.isExam &&
+                  pref?.instructor != null &&
+                  pref!.instructor!.trim().isNotEmpty)
+              ? pref.instructor!
+              : effectiveItem.instructor,
           instructorEmail: (!isDemoItem &&
                   !effectiveItem.isExam &&
-                  pref?.instructorEmail != null)
-              ? pref!.instructorEmail!
+                  pref?.instructorEmail != null &&
+                  pref!.instructorEmail!.trim().isNotEmpty)
+              ? pref.instructorEmail!
               : effectiveItem.instructorEmail,
           colorHex: effectiveItem.isExam
               ? AppTheme.examColorHex

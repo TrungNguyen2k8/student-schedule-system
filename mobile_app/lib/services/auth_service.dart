@@ -6,6 +6,7 @@ import 'package:student_schedule_app/data/local/secure_auth_store.dart';
 import 'package:student_schedule_app/data/models/passkey_info.dart';
 import 'package:student_schedule_app/data/models/user_session.dart';
 import 'package:student_schedule_app/data/remote/api_client.dart';
+import 'package:student_schedule_app/services/mybk_api_client.dart';
 import 'package:student_schedule_app/services/server_config_service.dart';
 
 enum AutoLoginStatus {
@@ -41,11 +42,11 @@ class GoogleOAuthResult {
   });
 }
 
-typedef MyBkProfileAuthenticator =
-    Future<({String fullName, String casUsername})> Function({
-      required String casUsername,
-      required String password,
-    });
+typedef MyBkProfileAuthenticator
+    = Future<({String fullName, String casUsername})> Function({
+  required String casUsername,
+  required String password,
+});
 
 typedef GoogleOAuthLauncher = Future<String?> Function(String url);
 
@@ -66,6 +67,7 @@ class AuthService {
   final SecureAuthStore _authStore;
   final ApiClient _apiClient;
   final ServerConfigService? _serverConfigService;
+  final MyBkApiClient? _mybkApiClient;
   final MyBkProfileAuthenticator? _mybkProfileAuthenticator;
   final GoogleOAuthLauncher? _googleOAuthLauncher;
   final AvatarImagePicker? _avatarImagePicker;
@@ -76,19 +78,21 @@ class AuthService {
     required SecureAuthStore authStore,
     required ApiClient apiClient,
     ServerConfigService? serverConfigService,
+    MyBkApiClient? mybkApiClient,
     MyBkProfileAuthenticator? mybkProfileAuthenticator,
     GoogleOAuthLauncher? googleOAuthLauncher,
     AvatarImagePicker? avatarImagePicker,
     PasskeyCreator? passkeyCreator,
     PasskeyGetter? passkeyGetter,
-  }) : _authStore = authStore,
-       _apiClient = apiClient,
-       _serverConfigService = serverConfigService,
-       _mybkProfileAuthenticator = mybkProfileAuthenticator,
-       _googleOAuthLauncher = googleOAuthLauncher,
-       _avatarImagePicker = avatarImagePicker,
-       _passkeyCreator = passkeyCreator,
-       _passkeyGetter = passkeyGetter;
+  })  : _authStore = authStore,
+        _apiClient = apiClient,
+        _serverConfigService = serverConfigService,
+        _mybkApiClient = mybkApiClient,
+        _mybkProfileAuthenticator = mybkProfileAuthenticator,
+        _googleOAuthLauncher = googleOAuthLauncher,
+        _avatarImagePicker = avatarImagePicker,
+        _passkeyCreator = passkeyCreator,
+        _passkeyGetter = passkeyGetter;
 
   Future<String> getServerUrl() => _authStore.getServerUrl();
 
@@ -489,8 +493,7 @@ class AuthService {
 
     final errorParam = uri.queryParameters['error'];
     if (errorParam != null && errorParam.trim().isNotEmpty) {
-      final errorDetail =
-          uri.queryParameters['error_description'] ??
+      final errorDetail = uri.queryParameters['error_description'] ??
           uri.queryParameters['detail'] ??
           errorParam;
       throw ApiException(message: errorDetail);
@@ -703,6 +706,24 @@ class AuthService {
         password: password,
       );
     }
+
+    final client = _mybkApiClient ?? MyBkApiClient();
+    final ownsClient = _mybkApiClient == null;
+    try {
+      return await client.fetchProfile(
+        username: casUsername,
+        password: password,
+      );
+    } on MyBkAuthException catch (e) {
+      throw PlatformException(code: 'AUTH_FAILED', message: e.message);
+    } on MyBkFallbackNeededException {
+      // Fall back to Android WebView MethodChannel below
+    } finally {
+      if (ownsClient) {
+        client.close();
+      }
+    }
+
     const channel = MethodChannel(_mybkScraperChannelName);
     final channelMap = await channel.invokeMapMethod<String, dynamic>(
       'authenticateMyBkProfile',
@@ -718,9 +739,8 @@ class AuthService {
         .toString()
         .replaceAll(RegExp(r'\s+'), ' ')
         .trim();
-    final resolvedUser = (channelMap['casUsername'] ?? casUsername)
-        .toString()
-        .trim();
+    final resolvedUser =
+        (channelMap['casUsername'] ?? casUsername).toString().trim();
     if (fullName.isEmpty) {
       throw PlatformException(
         code: 'PROFILE_ERROR',

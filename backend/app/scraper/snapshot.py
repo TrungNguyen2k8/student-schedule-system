@@ -19,6 +19,8 @@ from app.scraper.parser import (
     SUBJECT_COLOR_PALETTE,
     ParsedCourse,
     ParsedExam,
+    parse_mybk_class_json,
+    parse_mybk_exam_json,
     parse_mybk_exam_rows,
     parse_mybk_rows,
     subject_color_hex,
@@ -59,6 +61,7 @@ def build_canonical_snapshot(
             "campus": c.campus,
             "specific_weeks": sorted({int(w) for w in c.specific_weeks}),
             "instructor": c.instructor,
+            "instructor_email": c.instructor_email,
         }
         for c in courses
     ]
@@ -171,8 +174,19 @@ def sync_user_from_mybk(
         else:
             raise ValueError("Scraper returned unexpected tuple shape.")
 
-        courses = parse_mybk_rows(raw_class_rows)
-        exams = parse_mybk_exam_rows(raw_exam_rows)
+        if any(isinstance(row, dict) for row in raw_class_rows):
+            courses = parse_mybk_class_json(
+                raw_class_rows, fallback_semester=resolved_semester or ""
+            )
+        else:
+            courses = parse_mybk_rows(raw_class_rows)
+
+        if any(isinstance(row, dict) for row in raw_exam_rows):
+            exams = parse_mybk_exam_json(
+                raw_exam_rows, fallback_semester=resolved_semester or ""
+            )
+        else:
+            exams = parse_mybk_exam_rows(raw_exam_rows)
         canonical = build_canonical_snapshot(resolved_semester or "", courses, exams)
         canonical_json = json.dumps(canonical, sort_keys=True, ensure_ascii=False, indent=2)
         snapshot_hash = hashlib.sha256(canonical_json.encode("utf-8")).hexdigest()
@@ -287,7 +301,7 @@ def sync_user_from_mybk(
                         campus=course.campus,
                         group_section=course.group_section,
                         instructor=pref_instructor or course.instructor,
-                        instructor_email=pref_instructor_email,
+                        instructor_email=pref_instructor_email or course.instructor_email,
                         credits=course.credits,
                         iso_weekday=course.iso_weekday,
                         period_range=course.period_range,
@@ -310,9 +324,13 @@ def sync_user_from_mybk(
                     pref_enabled, pref_lead, pref_escalation = True, 60, 10
 
                 exam_code_key = exam.course_code.strip().upper()
-                exam_credits = credits_by_code.get(
-                    exam_code_key,
-                    fallback_credits_by_code.get(exam_code_key, 0.0),
+                exam_credits = (
+                    float(exam.credits)
+                    if exam.credits > 0
+                    else credits_by_code.get(
+                        exam_code_key,
+                        fallback_credits_by_code.get(exam_code_key, 0.0),
+                    )
                 )
                 db.add(
                     Schedule(

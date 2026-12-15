@@ -74,6 +74,10 @@ class MyBkWebViewScraper(private val context: Context) {
     private var currentPageCount = 0
     private var lastTableSignature: String? = null
     private var waitingForNextPageSince: Long = 0L
+    private var jsonApiStarted: Boolean = false
+    private var jsonApiFailed: Boolean = false
+    private var jsonProfileStarted: Boolean = false
+    private var jsonProfileFailed: Boolean = false
 
     private var onSuccessCallback: ((Map<String, Any>) -> Unit)? = null
     private var onErrorCallback: ((String, String) -> Unit)? = null
@@ -130,6 +134,10 @@ class MyBkWebViewScraper(private val context: Context) {
             currentPageCount = 0
             lastTableSignature = null
             waitingForNextPageSince = 0L
+            jsonApiStarted = false
+            jsonApiFailed = false
+            jsonProfileStarted = false
+            jsonProfileFailed = false
             loginSubmitted = false
             pageLoadSettled = false
             onSuccessCallback = onSuccess
@@ -167,6 +175,10 @@ class MyBkWebViewScraper(private val context: Context) {
             currentPageCount = 0
             lastTableSignature = null
             waitingForNextPageSince = 0L
+            jsonApiStarted = false
+            jsonApiFailed = false
+            jsonProfileStarted = false
+            jsonProfileFailed = false
             loginSubmitted = false
             pageLoadSettled = false
             onSuccessCallback = onSuccess
@@ -206,7 +218,13 @@ class MyBkWebViewScraper(private val context: Context) {
 
             override fun onPageFinished(view: WebView?, url: String?) {
                 pageLoadSettled = true
-                handlePageFinished(url ?: "")
+                val safeUrl = url ?: ""
+                if (safeUrl.contains("mybk.hcmut.edu.vn/app", ignoreCase = true) &&
+                    !safeUrl.contains("/login/cas", ignoreCase = true)
+                ) {
+                    injectJwtInterceptor(view)
+                }
+                handlePageFinished(safeUrl)
             }
 
             override fun onReceivedError(
@@ -357,6 +375,9 @@ class MyBkWebViewScraper(private val context: Context) {
                     finishError("PROFILE_ERROR", "Could not extract student full name from MyBK.")
                     return
                 }
+                if (!jsonProfileFailed) {
+                    tryFetchProfileViaJsonApi(wv)
+                }
                 tryExtractProfileFullName(wv)
             }
 
@@ -364,6 +385,9 @@ class MyBkWebViewScraper(private val context: Context) {
                 if (currentUrl.contains("sso.hcmut.edu.vn/cas/login", ignoreCase = true)) {
                     finishError("AUTH_FAILED", "HCMUT CAS login failed. Check username or password.")
                     return
+                }
+                if (currentUrl.contains("/tkb", ignoreCase = true) && !jsonApiFailed) {
+                    tryFetchScheduleViaJsonApi(wv)
                 }
                 if (pageLoadSettled && currentUrl.contains("/tkb", ignoreCase = true)) {
                     enterPhase(Phase.SELECT_TKB_SEMESTER)
@@ -373,6 +397,9 @@ class MyBkWebViewScraper(private val context: Context) {
             }
 
             Phase.SELECT_TKB_SEMESTER -> {
+                if (!jsonApiFailed) {
+                    tryFetchScheduleViaJsonApi(wv)
+                }
                 if (phaseElapsedMs() > 18_000L) {
                     finishError(
                         "SEMESTER_ERROR",
@@ -384,6 +411,9 @@ class MyBkWebViewScraper(private val context: Context) {
             }
 
             Phase.WAIT_TKB_TABLE -> {
+                if (!jsonApiFailed) {
+                    tryFetchScheduleViaJsonApi(wv)
+                }
                 if (phaseElapsedMs() > 16_000L) {
                     finishError("SCRAPE_ERROR", "No schedule table data found on MyBK.")
                     return
@@ -822,6 +852,232 @@ class MyBkWebViewScraper(private val context: Context) {
             })();
         """.trimIndent()
         wv.evaluateJavascript(js, null)
+    }
+
+    private fun injectJwtInterceptor(wv: WebView?) {
+        wv ?: return
+        val js = """
+            (function() {
+              if (window.__bkCalJwtHooked) return;
+              window.__bkCalJwtHooked = true;
+              var jwtRe = /eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/;
+              function capture(v) {
+                if (typeof v !== 'string') return;
+                var m = v.match(jwtRe);
+                if (m) window.__bkCalJwt = m[0];
+              }
+              if (window.XMLHttpRequest && XMLHttpRequest.prototype.setRequestHeader) {
+                var origSetHdr = XMLHttpRequest.prototype.setRequestHeader;
+                XMLHttpRequest.prototype.setRequestHeader = function(name, value) {
+                  if (name && name.toLowerCase() === 'authorization') capture(value);
+                  return origSetHdr.apply(this, arguments);
+                };
+              }
+              if (window.fetch) {
+                var origFetch = window.fetch;
+                window.fetch = function(input, init) {
+                  try {
+                    if (init && init.headers) {
+                      if (init.headers.get) capture(init.headers.get('authorization') || init.headers.get('Authorization'));
+                      else capture(init.headers.Authorization || init.headers.authorization);
+                    }
+                  } catch (_) {}
+                  return origFetch.apply(this, arguments);
+                };
+              }
+            })();
+        """.trimIndent()
+        wv.evaluateJavascript(js, null)
+    }
+
+    private fun tryFetchProfileViaJsonApi(wv: WebView) {
+        val js = """
+            (function() {
+              if (window.__bkCalProfileState) return JSON.stringify(window.__bkCalProfileState);
+              var jwtRe = /eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/;
+              var jwt = window.__bkCalJwt || null;
+              if (!jwt) {
+                for (var s = 0; s < 2 && !jwt; s++) {
+                  var st = s === 0 ? window.localStorage : window.sessionStorage;
+                  if (!st) continue;
+                  for (var i = 0; i < st.length; i++) {
+                    var v = st.getItem(st.key(i)) || '';
+                    var m = v.match(jwtRe);
+                    if (m) { jwt = m[0]; break; }
+                  }
+                }
+              }
+              if (!jwt) {
+                var hid = document.querySelector('#hid_Token, input[name="hid_Token"]');
+                if (hid && hid.value && jwtRe.test(hid.value)) jwt = hid.value.match(jwtRe)[0];
+              }
+              if (!jwt && document.cookie && jwtRe.test(document.cookie)) {
+                jwt = document.cookie.match(jwtRe)[0];
+              }
+              if (!jwt) return JSON.stringify({ status: 'NO_JWT' });
+              window.__bkCalProfileState = { status: 'LOADING' };
+              fetch('https://mybk.hcmut.edu.vn/api/v1/student/get-student-info?null', {
+                headers: { 'Accept': 'application/json', 'Accept-Language': 'vi', 'Authorization': jwt, 'Content-Type': 'application/json' }
+              }).then(function(r) { return r.ok ? r.json() : Promise.reject(r.status); })
+                .then(function(body) {
+                  var info = (body && body.data) ? body.data : body;
+                  var full = ((info && info.lastName) ? info.lastName : '') + ' ' + ((info && info.firstName) ? info.firstName : '');
+                  full = full.replace(/\s+/g, ' ').trim();
+                  if (!full) throw new Error('empty name');
+                  window.__bkCalProfileState = { status: 'DONE', fullName: full };
+                })
+                .catch(function() { window.__bkCalProfileState = { status: 'ERROR' }; });
+              return JSON.stringify(window.__bkCalProfileState);
+            })();
+        """.trimIndent()
+        wv.evaluateJavascript(js) { raw ->
+            if (finished.get() || phase != Phase.FETCH_PROFILE) return@evaluateJavascript
+            val obj = try { JSONObject(unquoteJsString(raw)) } catch (_: Exception) { null }
+                ?: return@evaluateJavascript
+            when (obj.optString("status")) {
+                "DONE" -> {
+                    val fullName = obj.optString("fullName", "")
+                        .replace(Regex("\\s+"), " ")
+                        .trim()
+                    if (fullName.isNotEmpty()) {
+                        finishSuccess(mapOf("fullName" to fullName, "casUsername" to targetUsername))
+                    } else {
+                        jsonProfileFailed = true
+                    }
+                }
+                "ERROR" -> jsonProfileFailed = true
+            }
+        }
+    }
+
+    private fun tryFetchScheduleViaJsonApi(wv: WebView) {
+        val reqSemJs = JSONObject.quote(requestedSemester ?: "")
+        val js = """
+            (function() {
+              if (window.__bkCalScrapeState) return JSON.stringify(window.__bkCalScrapeState);
+              var jwtRe = /eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/;
+              var jwt = window.__bkCalJwt || null;
+              if (!jwt) {
+                for (var s = 0; s < 2 && !jwt; s++) {
+                  var st = s === 0 ? window.localStorage : window.sessionStorage;
+                  if (!st) continue;
+                  for (var i = 0; i < st.length; i++) {
+                    var v = st.getItem(st.key(i)) || '';
+                    var m = v.match(jwtRe);
+                    if (m) { jwt = m[0]; break; }
+                  }
+                }
+              }
+              if (!jwt) {
+                var hid = document.querySelector('#hid_Token, input[name="hid_Token"]');
+                if (hid && hid.value && jwtRe.test(hid.value)) jwt = hid.value.match(jwtRe)[0];
+              }
+              if (!jwt && document.cookie && jwtRe.test(document.cookie)) {
+                jwt = document.cookie.match(jwtRe)[0];
+              }
+              if (!jwt) return JSON.stringify({ status: 'NO_JWT' });
+              window.__bkCalScrapeState = { status: 'LOADING' };
+              var hdrs = { 'Accept': 'application/json', 'Accept-Language': 'vi', 'Authorization': jwt, 'Content-Type': 'application/json' };
+              function unwrap(p) { return (p && typeof p === 'object' && !Array.isArray(p) && 'data' in p) ? p.data : p; }
+              Promise.all([
+                fetch('https://mybk.hcmut.edu.vn/api/v1/student/get-student-info?null', { headers: hdrs }).then(function(r){ if(!r.ok) throw r.status; return r.json(); }),
+                fetch('https://mybk.hcmut.edu.vn/api/v1/semester-year/short?null', { headers: hdrs }).then(function(r){ if(!r.ok) throw r.status; return r.json(); })
+              ]).then(function(res) {
+                var info = unwrap(res[0]);
+                var sems = unwrap(res[1]) || [];
+                if (!info || !info.id) throw 'no-info';
+                var reqSem = ($reqSemJs || '').trim();
+                var semCode = '';
+                if (reqSem) {
+                  for (var i = 0; i < sems.length; i++) {
+                    var sc = String(sems[i].code || '');
+                    if (sc === reqSem || String(sems[i].nameVi || '').indexOf(reqSem) !== -1) { semCode = sc; break; }
+                  }
+                  if (!semCode && /^\d{5}/.test(reqSem)) semCode = reqSem;
+                } else {
+                  for (var j = 0; j < sems.length; j++) {
+                    if (sems[j].isCurrent) { semCode = String(sems[j].code || ''); break; }
+                  }
+                  if (!semCode) {
+                    var codes = sems.map(function(x){ return parseInt(x.code, 10) || 0; }).filter(function(n){ return n >= 10000; });
+                    if (codes.length) semCode = String(Math.max.apply(null, codes));
+                  }
+                }
+                if (!semCode) throw 'no-sem';
+                var schedUrl = 'https://mybk.hcmut.edu.vn/api/v1/student/schedule?studentId=' + encodeURIComponent(info.id) + '&semesterYear=' + encodeURIComponent(semCode) + '&null';
+                var masv = String(info.code || '').trim();
+                var namhoc = semCode.substring(0, 4);
+                var hocky = semCode.substring(4);
+                var examUrl = 'https://mybk.hcmut.edu.vn/api/thoi-khoa-bieu/lich-thi-sinh-vien/v1?masv=' + encodeURIComponent(masv) + '&namhoc=' + encodeURIComponent(namhoc) + '&hocky=' + encodeURIComponent(hocky) + '&null';
+                var schedPromise = fetch(schedUrl, { headers: hdrs }).then(function(r){ if(!r.ok) throw r.status; return r.json(); });
+                var examPromise = masv ? fetch(examUrl, { headers: hdrs }).then(function(r){ if(!r.ok) throw r.status; return r.json(); }).then(function(p){ return { ok: true, data: unwrap(p) || [] }; }).catch(function(){ return { ok: false, data: [] }; }) : Promise.resolve({ ok: false, data: [] });
+                return Promise.all([schedPromise, examPromise]).then(function(both) {
+                  var cls = unwrap(both[0]);
+                  if (!Array.isArray(cls)) throw 'bad-sched';
+                  window.__bkCalScrapeState = { status: 'DONE', semester: semCode, classJson: cls, examJson: Array.isArray(both[1].data) ? both[1].data : [], examsLoaded: !!both[1].ok };
+                });
+              }).catch(function() { window.__bkCalScrapeState = { status: 'ERROR' }; });
+              return JSON.stringify(window.__bkCalScrapeState);
+            })();
+        """.trimIndent()
+
+        if (!jsonApiStarted) {
+            jsonApiStarted = true
+        }
+        wv.evaluateJavascript(js) { raw ->
+            if (finished.get() ||
+                (phase != Phase.LOAD_TKB &&
+                    phase != Phase.SELECT_TKB_SEMESTER &&
+                    phase != Phase.WAIT_TKB_TABLE)
+            ) {
+                return@evaluateJavascript
+            }
+            val obj = try { JSONObject(unquoteJsString(raw)) } catch (_: Exception) { null }
+                ?: return@evaluateJavascript
+            when (obj.optString("status")) {
+                "DONE" -> {
+                    val sem = obj.optString("semester", resolvedSemester)
+                    val classArr = obj.optJSONArray("classJson") ?: JSONArray()
+                    val examArr = obj.optJSONArray("examJson") ?: JSONArray()
+                    val examsOk = obj.optBoolean("examsLoaded", true)
+                    val payload: Map<String, Any> = mapOf(
+                        "semester" to sem,
+                        "classJson" to jsonArrayToNativeList(classArr),
+                        "examJson" to jsonArrayToNativeList(examArr),
+                        "examsLoaded" to examsOk
+                    )
+                    finishSuccess(payload)
+                }
+                "ERROR" -> jsonApiFailed = true
+            }
+        }
+    }
+
+    private fun jsonArrayToNativeList(arr: JSONArray): List<Any?> {
+        val list = ArrayList<Any?>(arr.length())
+        for (i in 0 until arr.length()) {
+            list.add(jsonValueToNative(arr.opt(i)))
+        }
+        return list
+    }
+
+    private fun jsonObjectToNativeMap(obj: JSONObject): Map<String, Any?> {
+        val map = HashMap<String, Any?>()
+        val keys = obj.keys()
+        while (keys.hasNext()) {
+            val k = keys.next()
+            map[k] = jsonValueToNative(obj.opt(k))
+        }
+        return map
+    }
+
+    private fun jsonValueToNative(v: Any?): Any? {
+        return when (v) {
+            null, JSONObject.NULL -> null
+            is JSONObject -> jsonObjectToNativeMap(v)
+            is JSONArray -> jsonArrayToNativeList(v)
+            else -> v
+        }
     }
 
     private fun startExamPhase(wv: WebView) {

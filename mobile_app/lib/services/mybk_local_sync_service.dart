@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:student_schedule_app/data/local/local_db.dart';
 import 'package:student_schedule_app/data/local/secure_auth_store.dart';
 import 'package:student_schedule_app/data/models/schedule_item.dart';
+import 'package:student_schedule_app/services/mybk_api_client.dart';
 import 'package:student_schedule_app/services/mybk_parser.dart';
 
 typedef MyBkScraperFn = Future<Map<String, dynamic>> Function({
@@ -37,17 +38,20 @@ class MyBkLocalSyncService {
   final LocalDb _localDb;
   final SecureAuthStore _authStore;
   final MethodChannel _channel;
+  final MyBkApiClient? _apiClient;
   final MyBkScraperFn? _scraperOverride;
 
   MyBkLocalSyncService({
     required LocalDb localDb,
     required SecureAuthStore authStore,
     MethodChannel? channel,
+    MyBkApiClient? apiClient,
     MyBkScraperFn? scraperOverride,
-  }) : _localDb = localDb,
-       _authStore = authStore,
-       _channel = channel ?? const MethodChannel(channelName),
-       _scraperOverride = scraperOverride;
+  })  : _localDb = localDb,
+        _authStore = authStore,
+        _channel = channel ?? const MethodChannel(channelName),
+        _apiClient = apiClient,
+        _scraperOverride = scraperOverride;
 
   Future<bool> hasLinkedCredentials(String userEmail) async {
     final creds = await _authStore.getHcmutCredentials(userEmail);
@@ -85,6 +89,23 @@ class MyBkLocalSyncService {
       );
     }
 
+    final client = _apiClient ?? MyBkApiClient();
+    final ownsClient = _apiClient == null;
+    try {
+      return await client.fetchProfile(
+        username: trimmed,
+        password: password,
+      );
+    } on MyBkAuthException catch (e) {
+      throw PlatformException(code: 'AUTH_FAILED', message: e.message);
+    } on MyBkFallbackNeededException {
+      // Fall back to Android WebView scraper below
+    } finally {
+      if (ownsClient) {
+        client.close();
+      }
+    }
+
     final channelMap = await _channel.invokeMapMethod<String, dynamic>(
       'authenticateMyBkProfile',
       <String, dynamic>{'username': trimmed, 'password': password},
@@ -100,9 +121,8 @@ class MyBkLocalSyncService {
         .toString()
         .replaceAll(RegExp(r'\s+'), ' ')
         .trim();
-    final resolvedUser = (channelMap['casUsername'] ?? trimmed)
-        .toString()
-        .trim();
+    final resolvedUser =
+        (channelMap['casUsername'] ?? trimmed).toString().trim();
     if (fullName.isEmpty) {
       throw PlatformException(
         code: 'PROFILE_ERROR',
@@ -123,9 +143,8 @@ class MyBkLocalSyncService {
   }) async {
     final trimmedUser = username.trim();
     final trimmedSem = semester?.trim();
-    final effectiveSem = (trimmedSem == null || trimmedSem.isEmpty)
-        ? null
-        : trimmedSem;
+    final effectiveSem =
+        (trimmedSem == null || trimmedSem.isEmpty) ? null : trimmedSem;
 
     final outcome = await _scrapeAndApply(
       userEmail,
@@ -179,34 +198,70 @@ class MyBkLocalSyncService {
           semester: semester,
         );
       } else {
-        final channelMap = await _channel.invokeMapMethod<String, dynamic>(
-          'scrapeMyBk',
-          <String, dynamic>{
-            'username': username,
-            'password': password,
-            'semester': semester,
-          },
-        );
-        if (channelMap == null) {
-          return const MyBkLocalSyncOutcome(
+        Map<String, dynamic>? apiResult;
+        final client = _apiClient ?? MyBkApiClient();
+        final ownsClient = _apiClient == null;
+        try {
+          apiResult = await client.fetchScheduleAndExams(
+            username: username,
+            password: password,
+            semester: semester,
+          );
+        } on MyBkAuthException catch (e) {
+          return MyBkLocalSyncOutcome(
             synced: false,
             changed: false,
-            error: 'Empty scraper response',
+            error: e.message,
           );
+        } on MyBkFallbackNeededException {
+          apiResult = null;
+        } finally {
+          if (ownsClient) {
+            client.close();
+          }
         }
-        rawResult = channelMap;
+
+        if (apiResult != null) {
+          rawResult = apiResult;
+        } else {
+          final channelMap = await _channel.invokeMapMethod<String, dynamic>(
+            'scrapeMyBk',
+            <String, dynamic>{
+              'username': username,
+              'password': password,
+              'semester': semester,
+            },
+          );
+          if (channelMap == null) {
+            return const MyBkLocalSyncOutcome(
+              synced: false,
+              changed: false,
+              error: 'Empty scraper response',
+            );
+          }
+          rawResult = channelMap;
+        }
       }
 
-      final resolvedSemester = (rawResult['semester'] ?? semester ?? '')
-          .toString()
-          .trim();
-      final rawClassRows = _coerceRows(rawResult['classRows']);
-      final rawExamRows = _coerceRows(rawResult['examRows']);
+      final resolvedSemester =
+          (rawResult['semester'] ?? semester ?? '').toString().trim();
+      final hasClassJson = rawResult['classJson'] is List;
+      final hasExamJson = rawResult['examJson'] is List;
       final rawExamsLoaded = rawResult['examsLoaded'];
       final examsLoaded = rawExamsLoaded is bool ? rawExamsLoaded : true;
 
-      final courses = MyBkParser.parseClassRows(rawClassRows);
-      final exams = MyBkParser.parseExamRows(rawExamRows);
+      final courses = hasClassJson
+          ? MyBkParser.parseClassJson(
+              rawResult['classJson'],
+              fallbackSemester: resolvedSemester,
+            )
+          : MyBkParser.parseClassRows(_coerceRows(rawResult['classRows']));
+      final exams = hasExamJson
+          ? MyBkParser.parseExamJson(
+              rawResult['examJson'],
+              fallbackSemester: resolvedSemester,
+            )
+          : MyBkParser.parseExamRows(_coerceRows(rawResult['examRows']));
 
       final existingSchedules = await _localDb.getSchedules(
         userEmail,
@@ -225,7 +280,8 @@ class MyBkLocalSyncService {
         return const MyBkLocalSyncOutcome(
           synced: false,
           changed: false,
-          error: 'MyBK returned no valid class schedule; existing schedule was preserved.',
+          error:
+              'MyBK returned no valid class schedule; existing schedule was preserved.',
         );
       }
 
@@ -237,8 +293,7 @@ class MyBkLocalSyncService {
           courses: courses,
           exams: const [],
         );
-        final classesChanged =
-            _classItemsSignature(classItems) !=
+        final classesChanged = _classItemsSignature(classItems) !=
             _classItemsSignature(existingMyBkClasses);
 
         if (classesChanged) {
@@ -335,11 +390,13 @@ class MyBkLocalSyncService {
   }
 
   String _classItemsSignature(List<ScheduleItem> items) {
-    final parts =
-        items
-            .map((i) => '${i.id}|${i.campus}|${i.credits}|${i.colorHex}')
-            .toList()
-          ..sort();
+    final parts = items
+        .map(
+          (i) =>
+              '${i.id}|${i.campus}|${i.credits}|${i.colorHex}|${i.instructor}|${i.instructorEmail}',
+        )
+        .toList()
+      ..sort();
     return parts.join('\n');
   }
 
