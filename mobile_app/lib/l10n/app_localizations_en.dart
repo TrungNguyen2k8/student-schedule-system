@@ -1,6 +1,5 @@
 // ignore: unused_import
 import 'package:intl/intl.dart' as intl;
-
 import 'app_localizations.dart';
 
 // ignore_for_file: type=lint
@@ -638,4 +637,40 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get passkeyDeviceLabel => 'Android Device';
+
+  @override
+  String get examPrepIncludedNote => '+15m prep included';
+
+  @override
+  String get examGuardTitle => 'Exam Room Protection';
+
+  @override
+  String get examGuardSubtitle =>
+      'Warn 2 min before exam; auto Total Silence (DND) & Power-Off prompt 1 min before';
+
+  @override
+  String get examGuardSummaryOn =>
+      'On (2m warning, 1m Total Silence & power-off prompt)';
+
+  @override
+  String get examGuardSummaryOff => 'Off';
+
+  @override
+  String get examPermissionsSectionTitle => 'Exam Room Protection Permissions';
+
+  @override
+  String get examPermissionsAndroidNote =>
+      'Android does not allow non-root apps to power off hardware directly. Grant Do Not Disturb for automatic Total Silence 1 minute before exams, and optional Accessibility for 1-tap Power Menu.';
+
+  @override
+  String get permDndTitle => 'Do Not Disturb (Total Silence)';
+
+  @override
+  String get permAccessibilityTitle => '1-Tap Power Menu (Optional)';
+
+  @override
+  String get permStatusOptional => 'Optional';
+
+  @override
+  String get openSettingsAction => 'Configure';
 }

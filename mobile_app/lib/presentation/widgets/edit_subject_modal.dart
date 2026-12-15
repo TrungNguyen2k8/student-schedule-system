@@ -37,6 +37,7 @@ class _EditSubjectModalState extends State<EditSubjectModal> {
   late bool _reminderEnabled;
   late int _leadMinutes;
   late int _escalationMinutes;
+  late bool _examGuardEnabled;
   bool _saving = false;
 
   @override
@@ -61,6 +62,7 @@ class _EditSubjectModalState extends State<EditSubjectModal> {
     _leadMinutes = pref.leadMinutes;
     _escalationMinutes = pref.escalationDelayMinutes.clamp(1, 120);
     _escalationController = TextEditingController(text: '$_escalationMinutes');
+    _examGuardEnabled = pref.examGuardEnabled;
   }
 
   @override
@@ -76,8 +78,8 @@ class _EditSubjectModalState extends State<EditSubjectModal> {
 
     final effectiveEscalation = _reminderEnabled
         ? (int.tryParse(_escalationController.text.trim()) ??
-                  _escalationMinutes)
-              .clamp(1, 120)
+                _escalationMinutes)
+            .clamp(1, 120)
         : _escalationMinutes.clamp(1, 120);
 
     setState(() => _saving = true);
@@ -85,16 +87,15 @@ class _EditSubjectModalState extends State<EditSubjectModal> {
       final provider = context.read<ScheduleProvider>();
       await provider.updateSubjectSettings(
         referenceItem: widget.item,
-        instructor: widget.item.isExam
-            ? null
-            : _instructorController.text.trim(),
-        instructorEmail: widget.item.isExam
-            ? null
-            : _emailController.text.trim(),
+        instructor:
+            widget.item.isExam ? null : _instructorController.text.trim(),
+        instructorEmail:
+            widget.item.isExam ? null : _emailController.text.trim(),
         colorHex: widget.item.isExam ? null : _selectedColorHex,
         reminderEnabled: _reminderEnabled,
         reminderLeadMinutes: _leadMinutes,
         escalationDelayMinutes: effectiveEscalation,
+        examGuardEnabled: widget.item.isExam ? _examGuardEnabled : null,
       );
       if (mounted) {
         Navigator.of(context).pop();
@@ -317,6 +318,19 @@ class _EditSubjectModalState extends State<EditSubjectModal> {
                   }
                   return null;
                 },
+              ),
+            ],
+            if (widget.item.isExam) ...[
+              const Divider(height: 24),
+              SwitchListTile(
+                key: const Key('edit_exam_guard_switch'),
+                contentPadding: EdgeInsets.zero,
+                secondary: const Icon(Icons.phonelink_lock_outlined),
+                title: Text(l10n.examGuardTitle),
+                subtitle: Text(l10n.examGuardSubtitle),
+                value: _examGuardEnabled,
+                onChanged: (enabled) =>
+                    setState(() => _examGuardEnabled = enabled),
               ),
             ],
           ],

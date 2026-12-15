@@ -77,7 +77,9 @@ void main() {
   });
 
   group('MyBkParser', () {
-    test('parseClassRows handles ISO 8601 weeks, cross-year Semester 1, skips -- rows, Sunday tokens, and hyphen breaks', () {
+    test(
+        'parseClassRows handles ISO 8601 weeks, cross-year Semester 1, skips -- rows, Sunday tokens, and hyphen breaks',
+        () {
       final rows = <List<dynamic>>[
         [
           '20261',
@@ -189,7 +191,9 @@ void main() {
       ]);
     });
 
-    test('parseExamRows parses 11-column lich-thi, CODE - Subject, YYYY-MM-DD, 09g00/15g30, endTime = start + duration, and #D32F2F color', () {
+    test(
+        'parseExamRows parses 11-column lich-thi, CODE - Subject, YYYY-MM-DD, 09g00/15g30, endTime = start + duration + 15m, and #D32F2F color',
+        () {
       final examRows = <List<dynamic>>[
         [
           '20261',
@@ -232,7 +236,7 @@ void main() {
       expect(gk.isoWeekday, 1);
       expect(gk.isoWeek, 1);
       expect(gk.startTime, '09:00');
-      expect(gk.endTime, '10:30');
+      expect(gk.endTime, '10:45');
       expect(gk.durationMinutes, 90);
 
       final ck = exams[1];
@@ -242,13 +246,16 @@ void main() {
       expect(ck.isoWeekday, 2);
       expect(ck.isoWeek, 2);
       expect(ck.startTime, '15:30');
-      expect(ck.endTime, '16:20');
+      expect(ck.endTime, '16:35');
+      expect(ck.durationMinutes, 50);
 
       final items = MyBkParser.buildScheduleItems(
         courses: const [],
         exams: exams,
       );
       expect(items.length, 2);
+      expect(items[0].periodRange, '90 + 15 min');
+      expect(items[1].periodRange, '50 + 15 min');
       expect(
         items.every(
           (i) => i.eventType == 'exam' && i.colorHex == AppTheme.examColorHex,
@@ -258,7 +265,43 @@ void main() {
       expect(AppTheme.examColorHex, '#D32F2F');
     });
 
-    test('computeSnapshotHash produces deterministic 64-char SHA-256 hex matching canonical JSON order', () {
+    test(
+        'parseExamRows clamps endTime at 23:59 when duration + 15m prep buffer crosses midnight',
+        () {
+      final examRows = <List<dynamic>>[
+        [
+          '20261',
+          'CO3001 - Late Night Exam',
+          'L01',
+          '2027-01-15',
+          'CK',
+          'BK-CS1',
+          'A4-101',
+          '--',
+          '23g00',
+          '60',
+          '2026-12-22',
+        ],
+      ];
+
+      final exams = MyBkParser.parseExamRows(examRows);
+      expect(exams.length, 1);
+      expect(exams.single.exactDate, '2027-01-15');
+      expect(exams.single.startTime, '23:00');
+      expect(exams.single.endTime, '23:59');
+      expect(exams.single.durationMinutes, 60);
+
+      final items = MyBkParser.buildScheduleItems(
+        courses: const [],
+        exams: exams,
+      );
+      expect(items.single.periodRange, '60 + 15 min');
+      expect(items.single.endTime, '23:59');
+    });
+
+    test(
+        'computeSnapshotHash produces deterministic 64-char SHA-256 hex matching canonical JSON order',
+        () {
       final json = MyBkParser.buildCanonicalSnapshotJson(
         semester: '20261',
         courses: const [],
@@ -291,7 +334,9 @@ void main() {
       await localDb.close();
     });
 
-    test('snapshot diffing: first sync writes DB, identical second sync returns changed=false, changed sync preserves manual & reminder prefs', () async {
+    test(
+        'snapshot diffing: first sync writes DB, identical second sync returns changed=false, changed sync preserves manual & reminder prefs',
+        () async {
       // Seed a manual course and a custom reminder preference for CO2003
       await localDb.upsertSchedule(
         userEmail,
@@ -323,47 +368,46 @@ void main() {
       final service = MyBkLocalSyncService(
         localDb: localDb,
         authStore: authStore,
-        scraperOverride:
-            ({
-              required String username,
-              required String password,
-              String? semester,
-            }) async {
-              return {
-                'semester': '20261',
-                'classRows': [
-                  [
-                    '20261',
-                    'CO2003',
-                    'Data Structures',
-                    '4',
-                    '4',
-                    'L01',
-                    '2',
-                    '4 - 5',
-                    '9:00 - 10:50',
-                    room,
-                    'BK-CS2',
-                    '1|2|',
-                  ],
-                ],
-                'examRows': [
-                  [
-                    '20261',
-                    'CO2003 - Data Structures',
-                    'L01',
-                    '2027-01-11',
-                    'GK',
-                    'BK-CS2',
-                    'C5-401',
-                    '--',
-                    '09g00',
-                    '90',
-                    '2026-12-20',
-                  ],
-                ],
-              };
-            },
+        scraperOverride: ({
+          required String username,
+          required String password,
+          String? semester,
+        }) async {
+          return {
+            'semester': '20261',
+            'classRows': [
+              [
+                '20261',
+                'CO2003',
+                'Data Structures',
+                '4',
+                '4',
+                'L01',
+                '2',
+                '4 - 5',
+                '9:00 - 10:50',
+                room,
+                'BK-CS2',
+                '1|2|',
+              ],
+            ],
+            'examRows': [
+              [
+                '20261',
+                'CO2003 - Data Structures',
+                'L01',
+                '2027-01-11',
+                'GK',
+                'BK-CS2',
+                'C5-401',
+                '--',
+                '09g00',
+                '90',
+                '2026-12-20',
+              ],
+            ],
+          };
+        },
       );
 
       // 1. First sync -> changed == true
@@ -413,7 +457,9 @@ void main() {
       expect(updatedCo.reminderLeadMinutes, 25);
     });
 
-    test('ScheduleProvider.initializeForSession auto-syncs directly with MyBK on launch even when session.isOffline == true', () async {
+    test(
+        'ScheduleProvider.initializeForSession auto-syncs directly with MyBK on launch even when session.isOffline == true',
+        () async {
       await authStore.saveHcmutCredentials(
         userEmail,
         username: '2410001',
@@ -425,34 +471,33 @@ void main() {
       final service = MyBkLocalSyncService(
         localDb: localDb,
         authStore: authStore,
-        scraperOverride:
-            ({
-              required String username,
-              required String password,
-              String? semester,
-            }) async {
-              scrapeCalls += 1;
-              return {
-                'semester': '20261',
-                'classRows': [
-                  [
-                    '20261',
-                    'MT1007',
-                    'Linear Algebra',
-                    '3',
-                    '3',
-                    'CC09',
-                    '5',
-                    '4 - 5',
-                    '9:00 - 10:50',
-                    'B6-GDB6',
-                    'BK-CS1',
-                    '1|2|',
-                  ],
-                ],
-                'examRows': [],
-              };
-            },
+        scraperOverride: ({
+          required String username,
+          required String password,
+          String? semester,
+        }) async {
+          scrapeCalls += 1;
+          return {
+            'semester': '20261',
+            'classRows': [
+              [
+                '20261',
+                'MT1007',
+                'Linear Algebra',
+                '3',
+                '3',
+                'CC09',
+                '5',
+                '4 - 5',
+                '9:00 - 10:50',
+                'B6-GDB6',
+                'BK-CS1',
+                '1|2|',
+              ],
+            ],
+            'examRows': [],
+          };
+        },
       );
 
       final provider = ScheduleProvider(
@@ -484,7 +529,9 @@ void main() {
       expect(provider.schedules.first.courseCode, 'MT1007');
     });
 
-    test('Guard 1: empty or placeholder TKB rows preserve existing MyBK classes, exams, and manual items', () async {
+    test(
+        'Guard 1: empty or placeholder TKB rows preserve existing MyBK classes, exams, and manual items',
+        () async {
       await localDb.upsertSchedule(
         userEmail,
         ScheduleItem(
@@ -506,72 +553,71 @@ void main() {
       final service = MyBkLocalSyncService(
         localDb: localDb,
         authStore: authStore,
-        scraperOverride:
-            ({
-              required String username,
-              required String password,
-              String? semester,
-            }) async {
-              if (returnPlaceholderOnly) {
-                return {
-                  'semester': '20261',
-                  'classRows': [
-                    ['Không có dữ liệu'],
-                    [
-                      '20261',
-                      'SA0001',
-                      'Sinh hoạt Sinh viên',
-                      '0',
-                      '0',
-                      'TT03',
-                      '--',
-                      '--',
-                      '--',
-                      'CS-LTK',
-                      'BK-CS1',
-                      '35|36|',
-                    ],
-                  ],
-                  'examRows': <List<dynamic>>[],
-                  'examsLoaded': true,
-                };
-              }
-              return {
-                'semester': '20261',
-                'classRows': [
-                  [
-                    '20261',
-                    'CO2003',
-                    'Data Structures',
-                    '4',
-                    '4',
-                    'L01',
-                    '2',
-                    '4 - 5',
-                    '9:00 - 10:50',
-                    'H6-301',
-                    'BK-CS2',
-                    '1|2|',
-                  ],
+        scraperOverride: ({
+          required String username,
+          required String password,
+          String? semester,
+        }) async {
+          if (returnPlaceholderOnly) {
+            return {
+              'semester': '20261',
+              'classRows': [
+                ['Không có dữ liệu'],
+                [
+                  '20261',
+                  'SA0001',
+                  'Sinh hoạt Sinh viên',
+                  '0',
+                  '0',
+                  'TT03',
+                  '--',
+                  '--',
+                  '--',
+                  'CS-LTK',
+                  'BK-CS1',
+                  '35|36|',
                 ],
-                'examRows': [
-                  [
-                    '20261',
-                    'CO2003 - Data Structures',
-                    'L01',
-                    '2027-01-11',
-                    'GK',
-                    'BK-CS2',
-                    'C5-401',
-                    '--',
-                    '09g00',
-                    '90',
-                    '2026-12-20',
-                  ],
-                ],
-                'examsLoaded': true,
-              };
-            },
+              ],
+              'examRows': <List<dynamic>>[],
+              'examsLoaded': true,
+            };
+          }
+          return {
+            'semester': '20261',
+            'classRows': [
+              [
+                '20261',
+                'CO2003',
+                'Data Structures',
+                '4',
+                '4',
+                'L01',
+                '2',
+                '4 - 5',
+                '9:00 - 10:50',
+                'H6-301',
+                'BK-CS2',
+                '1|2|',
+              ],
+            ],
+            'examRows': [
+              [
+                '20261',
+                'CO2003 - Data Structures',
+                'L01',
+                '2027-01-11',
+                'GK',
+                'BK-CS2',
+                'C5-401',
+                '--',
+                '09g00',
+                '90',
+                '2026-12-20',
+              ],
+            ],
+            'examsLoaded': true,
+          };
+        },
       );
 
       final first = await service.linkAndSync(
@@ -603,25 +649,26 @@ void main() {
       );
     });
 
-    test('Guard 1: first-time linkAndSync with 0 valid classes and 0 valid exams fails without saving credentials', () async {
+    test(
+        'Guard 1: first-time linkAndSync with 0 valid classes and 0 valid exams fails without saving credentials',
+        () async {
       final service = MyBkLocalSyncService(
         localDb: localDb,
         authStore: authStore,
-        scraperOverride:
-            ({
-              required String username,
-              required String password,
-              String? semester,
-            }) async {
-              return {
-                'semester': '20261',
-                'classRows': [
-                  ['Không có dữ liệu'],
-                ],
-                'examRows': <List<dynamic>>[],
-                'examsLoaded': true,
-              };
-            },
+        scraperOverride: ({
+          required String username,
+          required String password,
+          String? semester,
+        }) async {
+          return {
+            'semester': '20261',
+            'classRows': [
+              ['Không có dữ liệu'],
+            ],
+            'examRows': <List<dynamic>>[],
+            'examsLoaded': true,
+          };
+        },
       );
 
       final outcome = await service.linkAndSync(
@@ -636,7 +683,9 @@ void main() {
       expect(await localDb.getSchedules(userEmail), isEmpty);
     });
 
-    test('Guard 2: examsLoaded=false preserves cached MyBK exams across unchanged and updated class syncs until recovery', () async {
+    test(
+        'Guard 2: examsLoaded=false preserves cached MyBK exams across unchanged and updated class syncs until recovery',
+        () async {
       var room = 'H6-301';
       var examsLoaded = true;
       var examRows = <List<dynamic>>[
@@ -658,34 +707,33 @@ void main() {
       final service = MyBkLocalSyncService(
         localDb: localDb,
         authStore: authStore,
-        scraperOverride:
-            ({
-              required String username,
-              required String password,
-              String? semester,
-            }) async {
-              return {
-                'semester': '20261',
-                'classRows': [
-                  [
-                    '20261',
-                    'CO2003',
-                    'Data Structures',
-                    '4',
-                    '4',
-                    'L01',
-                    '2',
-                    '4 - 5',
-                    '9:00 - 10:50',
-                    room,
-                    'BK-CS2',
-                    '1|2|',
-                  ],
-                ],
-                'examRows': examRows,
-                'examsLoaded': examsLoaded,
-              };
-            },
+        scraperOverride: ({
+          required String username,
+          required String password,
+          String? semester,
+        }) async {
+          return {
+            'semester': '20261',
+            'classRows': [
+              [
+                '20261',
+                'CO2003',
+                'Data Structures',
+                '4',
+                '4',
+                'L01',
+                '2',
+                '4 - 5',
+                '9:00 - 10:50',
+                room,
+                'BK-CS2',
+                '1|2|',
+              ],
+            ],
+            'examRows': examRows,
+            'examsLoaded': examsLoaded,
+          };
+        },
       );
 
       // 1. Initial sync succeeds with 1 class (H6-301) and 1 exam
@@ -768,35 +816,34 @@ void main() {
         final service = MyBkLocalSyncService(
           localDb: localDb,
           authStore: authStore,
-          scraperOverride:
-              ({
-                required String username,
-                required String password,
-                String? semester,
-              }) async {
-                scrapeCalls += 1;
-                return {
-                  'semester': '20261',
-                  'classRows': [
-                    [
-                      '20261',
-                      'MT1007',
-                      'Linear Algebra',
-                      '3',
-                      '3',
-                      'CC09',
-                      '5',
-                      '4 - 5',
-                      '9:00 - 10:50',
-                      currentRoom,
-                      'BK-CS1',
-                      '1|2|',
-                    ],
-                  ],
-                  'examRows': <List<dynamic>>[],
-                  'examsLoaded': true,
-                };
-              },
+          scraperOverride: ({
+            required String username,
+            required String password,
+            String? semester,
+          }) async {
+            scrapeCalls += 1;
+            return {
+              'semester': '20261',
+              'classRows': [
+                [
+                  '20261',
+                  'MT1007',
+                  'Linear Algebra',
+                  '3',
+                  '3',
+                  'CC09',
+                  '5',
+                  '4 - 5',
+                  '9:00 - 10:50',
+                  currentRoom,
+                  'BK-CS1',
+                  '1|2|',
+                ],
+              ],
+              'examRows': <List<dynamic>>[],
+              'examsLoaded': true,
+            };
+          },
         );
 
         final provider = ScheduleProvider(
@@ -821,11 +868,9 @@ void main() {
 
         await tester.runAsync(() async {
           await provider.initializeForSession(session, syncOnline: false);
-          for (
-            var i = 0;
-            i < 60 && (scrapeCalls < 1 || provider.isSyncing);
-            i++
-          ) {
+          for (var i = 0;
+              i < 60 && (scrapeCalls < 1 || provider.isSyncing);
+              i++) {
             await Future<void>.delayed(const Duration(milliseconds: 25));
           }
         });
@@ -855,11 +900,9 @@ void main() {
         );
         await tester.pump();
         await tester.pump(const Duration(seconds: 1));
-        for (
-          var i = 0;
-          i < 80 && (scrapeCalls < 2 || provider.isSyncing);
-          i++
-        ) {
+        for (var i = 0;
+            i < 80 && (scrapeCalls < 2 || provider.isSyncing);
+            i++) {
           await tester.runAsync(
             () => Future<void>.delayed(const Duration(milliseconds: 25)),
           );
@@ -880,15 +923,14 @@ void main() {
         final service = MyBkLocalSyncService(
           localDb: localDb,
           authStore: authStore,
-          scraperOverride:
-              ({
-                required String username,
-                required String password,
-                String? semester,
-              }) async {
-                scrapeCalls += 1;
-                return const <String, dynamic>{};
-              },
+          scraperOverride: ({
+            required String username,
+            required String password,
+            String? semester,
+          }) async {
+            scrapeCalls += 1;
+            return const <String, dynamic>{};
+          },
         );
 
         final provider = ScheduleProvider(

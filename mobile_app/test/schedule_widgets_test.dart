@@ -19,6 +19,7 @@ import 'package:student_schedule_app/presentation/screens/hcmut_account_screen.d
 import 'package:student_schedule_app/presentation/screens/home_screen.dart';
 import 'package:student_schedule_app/presentation/screens/permissions_screen.dart';
 import 'package:student_schedule_app/presentation/widgets/account_drawer.dart';
+import 'package:student_schedule_app/presentation/widgets/course_detail_modal.dart';
 import 'package:student_schedule_app/presentation/widgets/day_week_grid.dart';
 import 'package:student_schedule_app/presentation/widgets/update_dialog.dart';
 import 'package:student_schedule_app/services/alarm_service.dart';
@@ -50,7 +51,7 @@ class _FakeAuthService extends AuthService {
   bool failChangePassword = false;
 
   _FakeAuthService({this.prompted = false, this.isOnline = true})
-    : super(authStore: _TestAuthStore(), apiClient: ApiClient());
+      : super(authStore: _TestAuthStore(), apiClient: ApiClient());
 
   @override
   Future<UserSession?> getInstantCachedSession() async => null;
@@ -93,23 +94,45 @@ class _FakeAuthService extends AuthService {
 
 class _FakeAlarmService extends AlarmService {
   bool allGranted;
+  bool dndAccess;
+  bool powerMenuAccessibility;
   bool requestCalled = false;
+  int openDndSettingsCalls = 0;
+  int openAccessibilitySettingsCalls = 0;
 
-  _FakeAlarmService({this.allGranted = false});
+  _FakeAlarmService({
+    this.allGranted = false,
+    this.dndAccess = false,
+    this.powerMenuAccessibility = false,
+  });
 
   @override
   Future<Map<String, bool>> checkPermissions() async => {
-    'notifications': allGranted,
-    'exactAlarm': allGranted,
-    'fullScreenIntent': allGranted,
-    'allGranted': allGranted,
-  };
+        'notifications': allGranted,
+        'exactAlarm': allGranted,
+        'fullScreenIntent': allGranted,
+        'dndAccess': dndAccess,
+        'powerMenuAccessibility': powerMenuAccessibility,
+        'allGranted': allGranted,
+      };
 
   @override
   Future<Map<String, bool>> requestPermissions() async {
     requestCalled = true;
     allGranted = true;
     return checkPermissions();
+  }
+
+  @override
+  Future<bool> openDndSettings() async {
+    openDndSettingsCalls += 1;
+    return true;
+  }
+
+  @override
+  Future<bool> openAccessibilitySettings() async {
+    openAccessibilitySettingsCalls += 1;
+    return true;
   }
 }
 
@@ -644,30 +667,23 @@ void main() {
         final headerY = tester
             .getTopLeft(find.byKey(const Key('drawer_account_header')))
             .dy;
-        final dayY = tester
-            .getTopLeft(find.byKey(const Key('drawer_view_day')))
-            .dy;
-        final weekY = tester
-            .getTopLeft(find.byKey(const Key('drawer_view_week')))
-            .dy;
-        final monthY = tester
-            .getTopLeft(find.byKey(const Key('drawer_view_month')))
-            .dy;
-        final hcmutY = tester
-            .getTopLeft(find.byKey(const Key('drawer_hcmut_account')))
-            .dy;
-        final permY = tester
-            .getTopLeft(find.byKey(const Key('drawer_permissions')))
-            .dy;
-        final updateY = tester
-            .getTopLeft(find.byKey(const Key('drawer_update')))
-            .dy;
+        final dayY =
+            tester.getTopLeft(find.byKey(const Key('drawer_view_day'))).dy;
+        final weekY =
+            tester.getTopLeft(find.byKey(const Key('drawer_view_week'))).dy;
+        final monthY =
+            tester.getTopLeft(find.byKey(const Key('drawer_view_month'))).dy;
+        final hcmutY =
+            tester.getTopLeft(find.byKey(const Key('drawer_hcmut_account'))).dy;
+        final permY =
+            tester.getTopLeft(find.byKey(const Key('drawer_permissions'))).dy;
+        final updateY =
+            tester.getTopLeft(find.byKey(const Key('drawer_update'))).dy;
         final changePasswordY = tester
             .getTopLeft(find.byKey(const Key('drawer_change_password')))
             .dy;
-        final logoutY = tester
-            .getTopLeft(find.byKey(const Key('drawer_logout')))
-            .dy;
+        final logoutY =
+            tester.getTopLeft(find.byKey(const Key('drawer_logout'))).dy;
 
         expect(headerY < dayY, isTrue);
         expect(dayY < weekY, isTrue);
@@ -677,7 +693,7 @@ void main() {
         expect(permY < updateY, isTrue);
         expect(updateY < changePasswordY, isTrue);
         expect(changePasswordY < logoutY, isTrue);
-        expect(find.textContaining('v1.12.0'), findsOneWidget);
+        expect(find.textContaining('v1.13.0'), findsOneWidget);
 
         // Online/offline icons & status labels must not appear anywhere in header or drawer
         expect(find.byIcon(Icons.cloud_off), findsNothing);
@@ -993,8 +1009,8 @@ void main() {
         });
 
         final now = DateTime(2027, 1, 4, 8, 0, 0);
-        final longRoom = 'BK-CS2 H6-304 Amphitheater';
-        final longTitle =
+        const longRoom = 'BK-CS2 H6-304 Amphitheater';
+        const longTitle =
             'Advanced Embedded Systems & Real-Time Signal Processing Architecture';
         final course = ScheduleItem(
           id: 'wrap-1',
@@ -1056,14 +1072,16 @@ void main() {
               'tag_name': 'v9.9.9',
               'name': 'Student Schedule v9.9.9',
               'body': 'Critical update test',
-              'html_url': 'https://github.com/TrungNguyen2k8/student-schedule-system/releases/tag/v9.9.9',
+              'html_url':
+                  'https://github.com/TrungNguyen2k8/student-schedule-system/releases/tag/v9.9.9',
               'published_at': '2026-12-08T18:00:00Z',
               'draft': false,
               'prerelease': false,
               'assets': [
                 {
                   'name': 'app-release.apk',
-                  'browser_download_url': 'https://github.com/TrungNguyen2k8/student-schedule-system/releases/download/v9.9.9/app-release.apk',
+                  'browser_download_url':
+                      'https://github.com/TrungNguyen2k8/student-schedule-system/releases/download/v9.9.9/app-release.apk',
                   'size': 58000000,
                 },
               ],
@@ -1259,6 +1277,137 @@ void main() {
         expect(find.byType(ChangePasswordScreen), findsNothing);
         expect(find.byType(SnackBar), findsOneWidget);
         expect(find.text('Password changed successfully.'), findsOneWidget);
+      },
+    );
+  });
+
+  group('v1.13.0 Exam Room Protection UI & PermissionsScreen', () {
+    testWidgets(
+      'PermissionsScreen renders DND & optional Accessibility tiles, reflects refreshed status, and triggers settings actions',
+      (tester) async {
+        final fakeAlarm = _FakeAlarmService(
+          allGranted: true,
+          dndAccess: false,
+          powerMenuAccessibility: false,
+        );
+
+        await tester.pumpWidget(
+          MaterialApp(
+            locale: const Locale('en'),
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: PermissionsScreen(alarmService: fakeAlarm),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('Exam Room Protection Permissions'), findsOneWidget);
+        final dndTile = find.byKey(const Key('perm_dnd_tile'));
+        final accTile = find.byKey(const Key('perm_accessibility_tile'));
+        expect(dndTile, findsOneWidget);
+        expect(accTile, findsOneWidget);
+
+        expect(
+          find.descendant(of: dndTile, matching: find.text('Not granted')),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(of: accTile, matching: find.text('Optional')),
+          findsOneWidget,
+        );
+
+        final dndBtn = find.byKey(const Key('perm_dnd_button'));
+        await tester.ensureVisible(dndBtn);
+        await tester.tap(dndBtn);
+        await tester.pumpAndSettle();
+        expect(fakeAlarm.openDndSettingsCalls, 1);
+
+        final accBtn = find.byKey(const Key('perm_accessibility_button'));
+        await tester.ensureVisible(accBtn);
+        await tester.tap(accBtn);
+        await tester.pumpAndSettle();
+        expect(fakeAlarm.openAccessibilitySettingsCalls, 1);
+
+        // Grant DND & Accessibility and tap Refresh Status -> chips update to Granted
+        fakeAlarm.dndAccess = true;
+        fakeAlarm.powerMenuAccessibility = true;
+        final refreshBtn = find.byKey(const Key('permissions_refresh_button'));
+        await tester.ensureVisible(refreshBtn);
+        await tester.tap(refreshBtn);
+        await tester.pumpAndSettle();
+
+        expect(
+          find.descendant(of: dndTile, matching: find.text('Granted')),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(of: accTile, matching: find.text('Granted')),
+          findsOneWidget,
+        );
+      },
+    );
+
+    testWidgets(
+      'CourseDetailModal displays +15m prep included note in Time row when exam periodRange contains + 15',
+      (tester) async {
+        final now = DateTime(2027, 1, 4, 8, 0);
+        final examWithPrep = ScheduleItem(
+          id: 'exam-prep',
+          source: 'mybk',
+          eventType: 'exam',
+          examType: 'CK',
+          exactDate: '2027-01-04',
+          semester: '20261',
+          courseCode: 'CO2003',
+          subjectName: 'Data Structures',
+          room: 'C5-401',
+          isoWeekday: 1,
+          periodRange: '90 + 15 min',
+          startTime: '09:00',
+          endTime: '10:45',
+          specificWeeks: const [1],
+          colorHex: '#D32F2F',
+          updatedAt: now,
+        );
+        final provider = ScheduleProvider(
+          session: _dummySession(),
+          initialSchedules: [examWithPrep],
+          now: now,
+          focusedDate: now,
+          enableClockTimer: false,
+        );
+        final session = examWithPrep.expandSessions().first;
+
+        await tester.pumpWidget(
+          ChangeNotifierProvider<ScheduleProvider>.value(
+            value: provider,
+            child: MaterialApp(
+              locale: const Locale('en'),
+              localizationsDelegates: AppLocalizations.localizationsDelegates,
+              supportedLocales: AppLocalizations.supportedLocales,
+              home: Scaffold(
+                body: Builder(
+                  builder: (context) => ElevatedButton(
+                    onPressed: () =>
+                        CourseDetailModal.show(context, session: session),
+                    child: const Text('Open Exam'),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.tap(find.text('Open Exam'));
+        await tester.pumpAndSettle();
+
+        expect(
+          find.text('Monday, 09:00 - 10:45 (+15m prep included)'),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const Key('course_detail_exam_guard_summary')),
+          findsOneWidget,
+        );
       },
     );
   });

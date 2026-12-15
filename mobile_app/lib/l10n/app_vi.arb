@@ -195,5 +195,16 @@
   "passkeyAddedSuccess": "Đã thêm Passkey cho thiết bị này.",
   "passkeyDeletedSuccess": "Đã xóa Passkey.",
   "passkeyDeleteConfirm": "Xóa Passkey này? Bạn sẽ không thể dùng nó để đăng nhập trên thiết bị đó nữa.",
-  "passkeyDeviceLabel": "Thiết bị Android"
+  "passkeyDeviceLabel": "Thiết bị Android",
+  "examPrepIncludedNote": "đã gồm +15p phát đề",
+  "examGuardTitle": "Chế độ Phòng Thi",
+  "examGuardSubtitle": "Nhắc trước 2 phút; tự Im lặng tuyệt đối (DND) & nhắc tắt nguồn trước 1 phút",
+  "examGuardSummaryOn": "Bật (nhắc 2p, im lặng & nhắc tắt nguồn 1p)",
+  "examGuardSummaryOff": "Tắt",
+  "examPermissionsSectionTitle": "Quyền Chế độ Phòng Thi",
+  "examPermissionsAndroidNote": "Android không cho ứng dụng thường tự tắt nguồn khi máy chưa Root. Cấp quyền Không làm phiền (DND) để tự bật Im lặng tuyệt đối 1 phút trước giờ thi, và Trợ năng (tùy chọn) để mở sẵn Menu Nguồn 1 chạm.",
+  "permDndTitle": "Không làm phiền (Im lặng tuyệt đối)",
+  "permAccessibilityTitle": "Mở Menu Nguồn 1 chạm (Tùy chọn)",
+  "permStatusOptional": "Tùy chọn",
+  "openSettingsAction": "Cài đặt"
 }

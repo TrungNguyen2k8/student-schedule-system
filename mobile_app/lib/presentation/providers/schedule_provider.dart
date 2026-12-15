@@ -69,17 +69,17 @@ class ScheduleProvider extends ChangeNotifier {
     DateTime? focusedDate,
     DateTime? now,
     bool enableClockTimer = true,
-  }) : _localDb = localDb,
-       _syncService = syncService,
-       _alarmService = alarmService,
-       _authService = authService,
-       _mybkLocalSyncService = mybkLocalSyncService,
-       _authStore = authStore,
-       _uuid = uuid ?? const Uuid(),
-       _session = session,
-       _viewMode = viewMode,
-       _now = now ?? DateTime.now(),
-       _focusedDate = focusedDate ?? (now ?? DateTime.now()) {
+  })  : _localDb = localDb,
+        _syncService = syncService,
+        _alarmService = alarmService,
+        _authService = authService,
+        _mybkLocalSyncService = mybkLocalSyncService,
+        _authStore = authStore,
+        _uuid = uuid ?? const Uuid(),
+        _session = session,
+        _viewMode = viewMode,
+        _now = now ?? DateTime.now(),
+        _focusedDate = focusedDate ?? (now ?? DateTime.now()) {
     if (initialSchedules != null) {
       _schedules = List<ScheduleItem>.from(initialSchedules);
     }
@@ -175,6 +175,7 @@ class ScheduleProvider extends ChangeNotifier {
           enabled: item.reminderEnabled,
           leadMinutes: item.reminderLeadMinutes,
           escalationDelayMinutes: item.reminderEscalationMinutes,
+          examGuardEnabled: true,
           instructor: item.instructor,
           instructorEmail: item.instructorEmail,
           colorHex: item.colorHex,
@@ -285,9 +286,8 @@ class ScheduleProvider extends ChangeNotifier {
       unawaited(
         _runStartupSyncSequence(
           runServerSync: shouldRunServerSync,
-          runServerMybkScrape: _mybkLocalSyncService == null
-              ? session.hasHcmutLinked
-              : false,
+          runServerMybkScrape:
+              _mybkLocalSyncService == null ? session.hasHcmutLinked : false,
           runDirectMyBk: shouldRunDirectMyBk,
         ),
       );
@@ -317,8 +317,7 @@ class ScheduleProvider extends ChangeNotifier {
       isOffline: false,
       hasHcmutLinked: localCreds != null || verifiedSession.hasHcmutLinked,
       hcmutUsername: localCreds?.username ?? verifiedSession.hcmutUsername,
-      hcmutSemester:
-          localCreds?.semester ??
+      hcmutSemester: localCreds?.semester ??
           current.hcmutSemester ??
           verifiedSession.hcmutSemester,
     );
@@ -522,9 +521,8 @@ class ScheduleProvider extends ChangeNotifier {
         _session = _session!.copyWith(
           scheduleVersion: outcome.scheduleVersion,
           isOffline: !outcome.syncedOnline,
-          lastSyncAt: outcome.syncedOnline
-              ? DateTime.now()
-              : _session!.lastSyncAt,
+          lastSyncAt:
+              outcome.syncedOnline ? DateTime.now() : _session!.lastSyncAt,
         );
         _lastSyncError = outcome.mybkError ?? outcome.error;
         await _rescheduleAlarms();
@@ -558,10 +556,10 @@ class ScheduleProvider extends ChangeNotifier {
         enabled: effectiveItem.reminderEnabled,
         leadMinutes: effectiveItem.reminderLeadMinutes,
         escalationDelayMinutes: effectiveItem.reminderEscalationMinutes,
+        examGuardEnabled: true,
         instructor: effectiveItem.isExam ? null : effectiveItem.instructor,
-        instructorEmail: effectiveItem.isExam
-            ? null
-            : effectiveItem.instructorEmail,
+        instructorEmail:
+            effectiveItem.isExam ? null : effectiveItem.instructorEmail,
         colorHex: effectiveItem.isExam ? null : effectiveItem.colorHex,
         updatedAt: DateTime.now(),
       );
@@ -592,9 +590,8 @@ class ScheduleProvider extends ChangeNotifier {
     final previousItem = current.copyWith(
       specificWeeks: List<int>.from(current.specificWeeks),
     );
-    final remainingWeeks = current.specificWeeks
-        .where((w) => w != week)
-        .toList();
+    final remainingWeeks =
+        current.specificWeeks.where((w) => w != week).toList();
     final wasEntireCourseDeleted = remainingWeeks.isEmpty;
 
     final updatedList = List<ScheduleItem>.from(_schedules);
@@ -709,18 +706,17 @@ class ScheduleProvider extends ChangeNotifier {
         }
       }
     }
-    final pref =
-        (existing ??
-                SubjectReminderPref(
-                  subjectKey: subjectKey,
-                  escalationDelayMinutes: fallbackEscalation ?? 10,
-                  updatedAt: nowTs,
-                ))
-            .copyWith(
-              enabled: enabled,
-              leadMinutes: leadMinutes,
+    final pref = (existing ??
+            SubjectReminderPref(
+              subjectKey: subjectKey,
+              escalationDelayMinutes: fallbackEscalation ?? 10,
               updatedAt: nowTs,
-            );
+            ))
+        .copyWith(
+      enabled: enabled,
+      leadMinutes: leadMinutes,
+      updatedAt: nowTs,
+    );
     _reminderPrefs = Map<String, SubjectReminderPref>.from(_reminderPrefs)
       ..[subjectKey] = pref;
 
@@ -760,6 +756,7 @@ class ScheduleProvider extends ChangeNotifier {
     required bool reminderEnabled,
     required int reminderLeadMinutes,
     required int escalationDelayMinutes,
+    bool? examGuardEnabled,
   }) async {
     if (referenceItem.isDemo) return;
 
@@ -770,16 +767,20 @@ class ScheduleProvider extends ChangeNotifier {
     final effectiveInstructorEmail = isExam ? null : instructorEmail?.trim();
     final effectiveColorHex =
         (isExam || colorHex == null || colorHex.trim().isEmpty)
-        ? null
-        : AppTheme.normalizeHex(colorHex);
+            ? null
+            : AppTheme.normalizeHex(colorHex);
     final subjectKey = referenceItem.subjectKey;
     final nowTs = DateTime.now();
+    final effectiveExamGuardEnabled = examGuardEnabled ??
+        _reminderPrefs[subjectKey]?.examGuardEnabled ??
+        true;
 
     final pref = SubjectReminderPref(
       subjectKey: subjectKey,
       enabled: reminderEnabled,
       leadMinutes: reminderLeadMinutes,
       escalationDelayMinutes: clampedEscalation,
+      examGuardEnabled: effectiveExamGuardEnabled,
       instructor: effectiveInstructor,
       instructorEmail: effectiveInstructorEmail,
       colorHex: effectiveColorHex,

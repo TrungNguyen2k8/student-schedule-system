@@ -239,7 +239,7 @@ def test_parse_exam_start_time_and_rows():
     assert gk.iso_weekday == 1
     assert gk.iso_week == 42
     assert gk.start_time == "09:00"
-    assert gk.end_time == "09:50"
+    assert gk.end_time == "10:05"
     assert gk.duration_minutes == 50
 
     ck = exams[1]
@@ -252,7 +252,33 @@ def test_parse_exam_start_time_and_rows():
     assert ck.iso_weekday == 1
     assert ck.iso_week == 1
     assert ck.start_time == "15:30"
-    assert ck.end_time == "17:10"
+    assert ck.end_time == "17:25"
+    assert ck.duration_minutes == 100
+
+
+def test_parse_exam_clamps_late_night_end_time():
+    late_rows = [
+        [
+            "20261",
+            "CO3001 - Software Engineering",
+            "CC01",
+            "2026-12-20",
+            "CK",
+            "BK-CS2",
+            "H6-101",
+            "8",
+            "23g00",
+            "60",
+            "2026-12-01 09:00",
+        ]
+    ]
+    exams = parse_mybk_exam_rows(late_rows)
+    assert len(exams) == 1
+    exam = exams[0]
+    assert exam.exact_date == "2026-12-20"
+    assert exam.start_time == "23:00"
+    assert exam.end_time == "23:59"
+    assert exam.duration_minutes == 60
 
 
 def test_class_color_palette_excludes_red():

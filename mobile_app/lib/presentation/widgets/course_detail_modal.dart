@@ -100,9 +100,9 @@ class CourseDetailModal extends StatelessWidget {
 
     // Look up latest schedule item if updated in provider
     final liveItem = provider.schedules.cast<ScheduleItem?>().firstWhere(
-      (item) => item?.id == session.schedule.id,
-      orElse: () => session.schedule,
-    )!;
+          (item) => item?.id == session.schedule.id,
+          orElse: () => session.schedule,
+        )!;
     final pref = provider.prefForSchedule(liveItem);
     final baseColor = AppTheme.parseHexColor(liveItem.effectiveColorHex);
     final sortedWeeks = List<int>.from(liveItem.specificWeeks)..sort();
@@ -270,8 +270,9 @@ class CourseDetailModal extends StatelessWidget {
           _DetailRow(
             icon: Icons.access_time,
             label: l10n.timeLabel,
-            value:
-                '${IsoCalendar.weekdayName(liveItem.isoWeekday, lang)}, ${liveItem.startTime} - ${liveItem.endTime}',
+            value: (liveItem.isExam && liveItem.periodRange.contains('+ 15'))
+                ? '${IsoCalendar.weekdayName(liveItem.isoWeekday, lang)}, ${liveItem.startTime} - ${liveItem.endTime} (${l10n.examPrepIncludedNote})'
+                : '${IsoCalendar.weekdayName(liveItem.isoWeekday, lang)}, ${liveItem.startTime} - ${liveItem.endTime}',
           ),
           if (liveItem.campus.trim().isNotEmpty)
             _DetailRow(
@@ -319,8 +320,8 @@ class CourseDetailModal extends StatelessWidget {
             value: liveItem.isExam
                 ? '${session.week}'
                 : (sortedWeeks.isNotEmpty
-                      ? sortedWeeks.join(', ')
-                      : '${session.week}'),
+                    ? sortedWeeks.join(', ')
+                    : '${session.week}'),
           ),
           if (!liveItem.isDemo) ...[
             const Divider(height: 24),
@@ -335,6 +336,15 @@ class CourseDetailModal extends StatelessWidget {
                     )
                   : l10n.reminderSummaryOff,
             ),
+            if (liveItem.isExam)
+              _DetailRow(
+                key: const Key('course_detail_exam_guard_summary'),
+                icon: Icons.phonelink_lock_outlined,
+                label: l10n.examGuardTitle,
+                value: pref.examGuardEnabled
+                    ? l10n.examGuardSummaryOn
+                    : l10n.examGuardSummaryOff,
+              ),
           ],
         ],
       ),

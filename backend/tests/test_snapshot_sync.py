@@ -324,8 +324,9 @@ def test_snapshot_sync_includes_exams_and_diffs_on_exam_change(
     )
     assert exam_db.exam_type == "GK"
     assert exam_db.exact_date == "2026-10-12"
+    assert exam_db.period_range == "50 + 15 min"
     assert exam_db.start_time == "09:00"
-    assert exam_db.end_time == "09:50"
+    assert exam_db.end_time == "10:05"
     assert exam_db.color_hex == EXAM_COLOR_HEX
     assert exam_db.reminder_enabled is True
     assert exam_db.reminder_lead_minutes == 60

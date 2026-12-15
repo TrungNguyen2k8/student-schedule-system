@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">BK Cal</string>
+    <string name="exam_power_accessibility_label">BK Cal Exam Power Menu</string>
+    <string name="exam_power_accessibility_description">Opens the system power menu when triggered from the BK Cal Exam Room Protection prompt. This service never reads screen content or collects personal data.</string>
+</resources>

@@ -63,7 +63,7 @@ import 'app_localizations_vi.dart';
 /// property.
 abstract class AppLocalizations {
   AppLocalizations(String locale)
-    : localeName = intl.Intl.canonicalizedLocale(locale.toString());
+      : localeName = intl.Intl.canonicalizedLocale(locale.toString());
 
   final String localeName;
 
@@ -86,16 +86,16 @@ abstract class AppLocalizations {
   /// of delegates is preferred or required.
   static const List<LocalizationsDelegate<dynamic>> localizationsDelegates =
       <LocalizationsDelegate<dynamic>>[
-        delegate,
-        GlobalMaterialLocalizations.delegate,
-        GlobalCupertinoLocalizations.delegate,
-        GlobalWidgetsLocalizations.delegate,
-      ];
+    delegate,
+    GlobalMaterialLocalizations.delegate,
+    GlobalCupertinoLocalizations.delegate,
+    GlobalWidgetsLocalizations.delegate,
+  ];
 
   /// A list of this localizations delegate's supported locales.
   static const List<Locale> supportedLocales = <Locale>[
     Locale('en'),
-    Locale('vi'),
+    Locale('vi')
   ];
 
   /// No description provided for @appTitle.
@@ -1273,6 +1273,72 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Android Device'**
   String get passkeyDeviceLabel;
+
+  /// No description provided for @examPrepIncludedNote.
+  ///
+  /// In en, this message translates to:
+  /// **'+15m prep included'**
+  String get examPrepIncludedNote;
+
+  /// No description provided for @examGuardTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Exam Room Protection'**
+  String get examGuardTitle;
+
+  /// No description provided for @examGuardSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Warn 2 min before exam; auto Total Silence (DND) & Power-Off prompt 1 min before'**
+  String get examGuardSubtitle;
+
+  /// No description provided for @examGuardSummaryOn.
+  ///
+  /// In en, this message translates to:
+  /// **'On (2m warning, 1m Total Silence & power-off prompt)'**
+  String get examGuardSummaryOn;
+
+  /// No description provided for @examGuardSummaryOff.
+  ///
+  /// In en, this message translates to:
+  /// **'Off'**
+  String get examGuardSummaryOff;
+
+  /// No description provided for @examPermissionsSectionTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Exam Room Protection Permissions'**
+  String get examPermissionsSectionTitle;
+
+  /// No description provided for @examPermissionsAndroidNote.
+  ///
+  /// In en, this message translates to:
+  /// **'Android does not allow non-root apps to power off hardware directly. Grant Do Not Disturb for automatic Total Silence 1 minute before exams, and optional Accessibility for 1-tap Power Menu.'**
+  String get examPermissionsAndroidNote;
+
+  /// No description provided for @permDndTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Do Not Disturb (Total Silence)'**
+  String get permDndTitle;
+
+  /// No description provided for @permAccessibilityTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'1-Tap Power Menu (Optional)'**
+  String get permAccessibilityTitle;
+
+  /// No description provided for @permStatusOptional.
+  ///
+  /// In en, this message translates to:
+  /// **'Optional'**
+  String get permStatusOptional;
+
+  /// No description provided for @openSettingsAction.
+  ///
+  /// In en, this message translates to:
+  /// **'Configure'**
+  String get openSettingsAction;
 }
 
 class _AppLocalizationsDelegate
@@ -1302,9 +1368,8 @@ AppLocalizations lookupAppLocalizations(Locale locale) {
   }
 
   throw FlutterError(
-    'AppLocalizations.delegate failed to load unsupported locale "$locale". This is likely '
-    'an issue with the localizations generation tool. Please file an issue '
-    'on GitHub with a reproducible sample app and the gen-l10n configuration '
-    'that was used.',
-  );
+      'AppLocalizations.delegate failed to load unsupported locale "$locale". This is likely '
+      'an issue with the localizations generation tool. Please file an issue '
+      'on GitHub with a reproducible sample app and the gen-l10n configuration '
+      'that was used.');
 }

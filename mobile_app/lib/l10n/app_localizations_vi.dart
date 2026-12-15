@@ -1,6 +1,5 @@
 // ignore: unused_import
 import 'package:intl/intl.dart' as intl;
-
 import 'app_localizations.dart';
 
 // ignore_for_file: type=lint
@@ -637,4 +636,39 @@ class AppLocalizationsVi extends AppLocalizations {
 
   @override
   String get passkeyDeviceLabel => 'Thiết bị Android';
+
+  @override
+  String get examPrepIncludedNote => 'đã gồm +15p phát đề';
+
+  @override
+  String get examGuardTitle => 'Chế độ Phòng Thi';
+
+  @override
+  String get examGuardSubtitle =>
+      'Nhắc trước 2 phút; tự Im lặng tuyệt đối (DND) & nhắc tắt nguồn trước 1 phút';
+
+  @override
+  String get examGuardSummaryOn => 'Bật (nhắc 2p, im lặng & nhắc tắt nguồn 1p)';
+
+  @override
+  String get examGuardSummaryOff => 'Tắt';
+
+  @override
+  String get examPermissionsSectionTitle => 'Quyền Chế độ Phòng Thi';
+
+  @override
+  String get examPermissionsAndroidNote =>
+      'Android không cho ứng dụng thường tự tắt nguồn khi máy chưa Root. Cấp quyền Không làm phiền (DND) để tự bật Im lặng tuyệt đối 1 phút trước giờ thi, và Trợ năng (tùy chọn) để mở sẵn Menu Nguồn 1 chạm.';
+
+  @override
+  String get permDndTitle => 'Không làm phiền (Im lặng tuyệt đối)';
+
+  @override
+  String get permAccessibilityTitle => 'Mở Menu Nguồn 1 chạm (Tùy chọn)';
+
+  @override
+  String get permStatusOptional => 'Tùy chọn';
+
+  @override
+  String get openSettingsAction => 'Cài đặt';
 }

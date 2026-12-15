@@ -61,7 +61,9 @@ void main() {
       updatedAt: now,
     );
 
-    test('uses default 60m, respects custom lead time, enabled toggle, and skips past/out-of-horizon', () {
+    test(
+        'uses default 60m, respects custom lead time, enabled toggle, and skips past/out-of-horizon',
+        () {
       final prefs = <String, SubjectReminderPref>{
         customLeadTuesdayItem.subjectKey: SubjectReminderPref(
           subjectKey: customLeadTuesdayItem.subjectKey,
@@ -151,6 +153,201 @@ void main() {
         expect(planned.first.classStart, DateTime(2027, 1, 5, 9, 0));
         expect(planned.first.triggerAt, DateTime(2027, 1, 5, 8, 0));
         expect(planned.first.leadMinutes, 60);
+      },
+    );
+  });
+
+  group('AlarmService.computePlannedExamGuards', () {
+    final now = DateTime(2027, 1, 4, 8, 0);
+
+    ScheduleItem makeExam({
+      required String id,
+      String source = 'mybk',
+      String courseCode = 'EE2407',
+      String subjectName = 'Nguyên lý Tự luận',
+      String examType = 'GK',
+      String exactDate = '2027-01-05',
+      String startTime = '09:00',
+      String endTime = '10:05',
+      bool reminderEnabled = true,
+      int week = 1,
+    }) {
+      return ScheduleItem(
+        id: id,
+        source: source,
+        eventType: 'exam',
+        examType: examType,
+        exactDate: exactDate,
+        semester: '20261',
+        courseCode: courseCode,
+        subjectName: subjectName,
+        room: 'C5-401',
+        isoWeekday: 2,
+        startTime: startTime,
+        endTime: endTime,
+        specificWeeks: [week],
+        reminderEnabled: reminderEnabled,
+        colorHex: '#D32F2F',
+        updatedAt: now,
+      );
+    }
+
+    test(
+      'computes T-2m warnAt, T-1m enforceAt, examEnd, defaults ON, and populates channel args',
+      () {
+        final exam = makeExam(id: 'exam-default');
+        final guards = AlarmService.computePlannedExamGuards(
+          [exam],
+          const {},
+          now: now,
+          horizonDays: 14,
+        );
+
+        expect(guards.length, 1);
+        final g = guards.first;
+        expect(g.guardId,
+            AlarmService.deterministicExamGuardId('exam-default', 1));
+        expect(g.guardId, inInclusiveRange(1, 40000000));
+        expect(g.subjectName, '[GK] Nguyên lý Tự luận');
+        expect(g.courseCode, 'EE2407');
+        expect(g.room, 'C5-401');
+        expect(g.examTimeText, '09:00 - 10:05');
+        expect(g.examStart, DateTime(2027, 1, 5, 9, 0));
+        expect(g.examEnd, DateTime(2027, 1, 5, 10, 5));
+        expect(g.warnAt, DateTime(2027, 1, 5, 8, 58));
+        expect(g.enforceAt, DateTime(2027, 1, 5, 8, 59));
+
+        final args = g.toChannelArgs();
+        expect(args['guardId'], g.guardId);
+        expect(args['scheduleId'], 'exam-default');
+        expect(args['week'], 1);
+        expect(args['subjectName'], '[GK] Nguyên lý Tự luận');
+        expect(args['courseCode'], 'EE2407');
+        expect(args['room'], 'C5-401');
+        expect(args['examTimeText'], '09:00 - 10:05');
+        expect(args['warnAtMillis'], g.warnAt.millisecondsSinceEpoch);
+        expect(args['enforceAtMillis'], g.enforceAt.millisecondsSinceEpoch);
+        expect(args['examStartMillis'], g.examStart.millisecondsSinceEpoch);
+        expect(args['examEndMillis'], g.examEnd.millisecondsSinceEpoch);
+      },
+    );
+
+    test(
+      'respects examGuardEnabled toggle OFF and remains independent of reminderEnabled',
+      () {
+        final disabledGuardExam = makeExam(
+          id: 'exam-guard-off',
+          courseCode: 'CO2003',
+          subjectName: 'Data Structures',
+        );
+        final reminderOffGuardOnExam = makeExam(
+          id: 'exam-rem-off-guard-on',
+          courseCode: 'MT1007',
+          subjectName: 'Linear Algebra',
+          reminderEnabled: false,
+          exactDate: '2027-01-06',
+          startTime: '13:30',
+          endTime: '15:15',
+        );
+
+        final prefs = <String, SubjectReminderPref>{
+          disabledGuardExam.subjectKey: SubjectReminderPref(
+            subjectKey: disabledGuardExam.subjectKey,
+            enabled: true,
+            examGuardEnabled: false,
+            updatedAt: now,
+          ),
+          reminderOffGuardOnExam.subjectKey: SubjectReminderPref(
+            subjectKey: reminderOffGuardOnExam.subjectKey,
+            enabled: false,
+            examGuardEnabled: true,
+            updatedAt: now,
+          ),
+        };
+
+        final guards = AlarmService.computePlannedExamGuards(
+          [disabledGuardExam, reminderOffGuardOnExam],
+          prefs,
+          now: now,
+          horizonDays: 14,
+        );
+
+        expect(guards.length, 1);
+        expect(guards.single.scheduleId, 'exam-rem-off-guard-on');
+      },
+    );
+
+    test(
+      'skips classes, demo items, past exams, and out-of-horizon exams, and sorts chronologically',
+      () {
+        final normalClass = ScheduleItem(
+          id: 'class-1',
+          source: 'mybk',
+          eventType: 'class',
+          semester: '20261',
+          courseCode: 'CO2003',
+          subjectName: 'Data Structures',
+          room: 'H6-301',
+          isoWeekday: 1,
+          startTime: '10:00',
+          endTime: '11:50',
+          specificWeeks: const [1],
+          updatedAt: now,
+        );
+        final demoExam = makeExam(
+          id: 'demo-exam',
+          source: 'demo',
+          exactDate: '2027-01-05',
+          startTime: '10:00',
+          endTime: '11:30',
+        );
+        final pastEnforceExam = makeExam(
+          id: 'past-enforce',
+          exactDate: '2027-01-04',
+          startTime: '08:01', // enforceAt == 08:00 == now -> not after now
+          endTime: '09:30',
+        );
+        final laterExam = makeExam(
+          id: 'later-exam',
+          exactDate: '2027-01-10',
+          startTime: '14:00',
+          endTime: '15:45',
+        );
+        final outOfHorizonExam = makeExam(
+          id: 'far-exam',
+          exactDate: '2027-01-25',
+          startTime: '09:00',
+          endTime: '10:45',
+        );
+
+        final betweenWarnAndEnforceExam = makeExam(
+          id: 'between-warn-enforce',
+          courseCode: 'PH1011',
+          subjectName: 'Physics I',
+          exactDate: '2027-01-04',
+          startTime:
+              '08:02', // warnAt == 08:00 (not after now), enforceAt == 08:01 (after now)
+          endTime: '09:47',
+        );
+
+        final guards = AlarmService.computePlannedExamGuards(
+          [
+            normalClass,
+            demoExam,
+            pastEnforceExam,
+            laterExam,
+            betweenWarnAndEnforceExam,
+            outOfHorizonExam,
+          ],
+          const {},
+          now: now,
+          horizonDays: 14,
+        );
+
+        expect(guards.length, 2);
+        expect(guards[0].scheduleId, 'between-warn-enforce');
+        expect(guards[1].scheduleId, 'later-exam');
+        expect(guards[0].enforceAt.isBefore(guards[1].enforceAt), isTrue);
       },
     );
   });

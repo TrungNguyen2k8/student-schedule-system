@@ -24,6 +24,7 @@ class BootReceiver : BroadcastReceiver() {
 
         val now = System.currentTimeMillis()
         AlarmSchedulerHelper.ensureNotificationChannels(context)
+        ExamGuardScheduler.ensureNotificationChannels(context)
 
         for (record in records) {
             if (record.acknowledged) {
@@ -47,6 +48,26 @@ class BootReceiver : BroadcastReceiver() {
                 else -> {
                     AlarmStore.remove(context, record.alarmId)
                 }
+            }
+        }
+
+        val examGuards = ExamGuardStore.getAll(context)
+        for (guard in examGuards) {
+            if (guard.examStartMillis <= now) {
+                ExamGuardStore.remove(context, guard.guardId)
+                continue
+            }
+            if (!guard.dismissed) {
+                ExamGuardScheduler.scheduleExamGuard(context, guard)
+            }
+        }
+
+        val dndState = ExamGuardStore.getDndState(context)
+        if (dndState.dndActive) {
+            if (dndState.restoreAtMillis > now) {
+                ExamGuardScheduler.scheduleRestoreDnd(context, dndState.restoreAtMillis)
+            } else {
+                ExamGuardScheduler.restoreExamDndIfNeeded(context, force = true)
             }
         }
     }

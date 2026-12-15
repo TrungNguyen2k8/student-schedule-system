@@ -257,5 +257,16 @@
   "passkeyAddedSuccess": "Passkey added to this device.",
   "passkeyDeletedSuccess": "Passkey deleted.",
   "passkeyDeleteConfirm": "Remove this passkey? You will no longer be able to sign in with it on that device.",
-  "passkeyDeviceLabel": "Android Device"
+  "passkeyDeviceLabel": "Android Device",
+  "examPrepIncludedNote": "+15m prep included",
+  "examGuardTitle": "Exam Room Protection",
+  "examGuardSubtitle": "Warn 2 min before exam; auto Total Silence (DND) & Power-Off prompt 1 min before",
+  "examGuardSummaryOn": "On (2m warning, 1m Total Silence & power-off prompt)",
+  "examGuardSummaryOff": "Off",
+  "examPermissionsSectionTitle": "Exam Room Protection Permissions",
+  "examPermissionsAndroidNote": "Android does not allow non-root apps to power off hardware directly. Grant Do Not Disturb for automatic Total Silence 1 minute before exams, and optional Accessibility for 1-tap Power Menu.",
+  "permDndTitle": "Do Not Disturb (Total Silence)",
+  "permAccessibilityTitle": "1-Tap Power Menu (Optional)",
+  "permStatusOptional": "Optional",
+  "openSettingsAction": "Configure"
 }

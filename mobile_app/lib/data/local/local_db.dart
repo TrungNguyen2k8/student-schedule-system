@@ -11,22 +11,21 @@ class LocalDb {
   Database? _db;
 
   LocalDb({DatabaseFactory? databaseFactoryOverride, String? dbPathOverride})
-    : _databaseFactoryOverride = databaseFactoryOverride,
-      _dbPathOverride = dbPathOverride;
+      : _databaseFactoryOverride = databaseFactoryOverride,
+        _dbPathOverride = dbPathOverride;
 
   Future<Database> get database async {
     if (_db != null && _db!.isOpen) {
       return _db!;
     }
     final factory = _databaseFactoryOverride ?? databaseFactory;
-    final path =
-        _dbPathOverride ??
+    final path = _dbPathOverride ??
         p.join(await getDatabasesPath(), 'student_schedule_v1.db');
 
     _db = await factory.openDatabase(
       path,
       options: OpenDatabaseOptions(
-        version: 4,
+        version: 5,
         onCreate: _onCreate,
         onUpgrade: _onUpgrade,
       ),
@@ -80,6 +79,7 @@ class LocalDb {
         enabled INTEGER NOT NULL DEFAULT 1,
         lead_minutes INTEGER NOT NULL DEFAULT 60,
         escalation_delay_minutes INTEGER NOT NULL DEFAULT 10,
+        exam_guard_enabled INTEGER NOT NULL DEFAULT 1,
         instructor TEXT,
         instructor_email TEXT,
         color_hex TEXT,
@@ -120,9 +120,8 @@ class LocalDb {
     }
     if (oldVersion < 3) {
       final metaColsInfo = await db.rawQuery('PRAGMA table_info(sync_meta)');
-      final metaCols = metaColsInfo
-          .map((r) => (r['name'] ?? '').toString())
-          .toSet();
+      final metaCols =
+          metaColsInfo.map((r) => (r['name'] ?? '').toString()).toSet();
       if (!metaCols.contains('server_schedule_version')) {
         await db.execute(
           'ALTER TABLE sync_meta ADD COLUMN server_schedule_version INTEGER NOT NULL DEFAULT 0',
@@ -133,9 +132,8 @@ class LocalDb {
       final schedColsInfo = await db.rawQuery(
         'PRAGMA table_info(local_schedules)',
       );
-      final schedCols = schedColsInfo
-          .map((r) => (r['name'] ?? '').toString())
-          .toSet();
+      final schedCols =
+          schedColsInfo.map((r) => (r['name'] ?? '').toString()).toSet();
       if (!schedCols.contains('instructor_email')) {
         await db.execute(
           "ALTER TABLE local_schedules ADD COLUMN instructor_email TEXT NOT NULL DEFAULT ''",
@@ -150,9 +148,8 @@ class LocalDb {
       final prefColsInfo = await db.rawQuery(
         'PRAGMA table_info(subject_reminder_prefs)',
       );
-      final prefCols = prefColsInfo
-          .map((r) => (r['name'] ?? '').toString())
-          .toSet();
+      final prefCols =
+          prefColsInfo.map((r) => (r['name'] ?? '').toString()).toSet();
       if (!prefCols.contains('escalation_delay_minutes')) {
         await db.execute(
           'ALTER TABLE subject_reminder_prefs ADD COLUMN escalation_delay_minutes INTEGER NOT NULL DEFAULT 10',
@@ -171,6 +168,18 @@ class LocalDb {
       if (!prefCols.contains('color_hex')) {
         await db.execute(
           'ALTER TABLE subject_reminder_prefs ADD COLUMN color_hex TEXT',
+        );
+      }
+    }
+    if (oldVersion < 5) {
+      final prefColsInfo = await db.rawQuery(
+        'PRAGMA table_info(subject_reminder_prefs)',
+      );
+      final prefCols =
+          prefColsInfo.map((r) => (r['name'] ?? '').toString()).toSet();
+      if (!prefCols.contains('exam_guard_enabled')) {
+        await db.execute(
+          'ALTER TABLE subject_reminder_prefs ADD COLUMN exam_guard_enabled INTEGER NOT NULL DEFAULT 1',
         );
       }
     }
@@ -332,13 +341,12 @@ class LocalDb {
           reminderEscalationMinutes: isDemoItem
               ? effectiveItem.reminderEscalationMinutes
               : (pref?.escalationDelayMinutes ??
-                    effectiveItem.reminderEscalationMinutes),
+                  effectiveItem.reminderEscalationMinutes),
           instructor:
               (!isDemoItem && !effectiveItem.isExam && pref?.instructor != null)
-              ? pref!.instructor!
-              : effectiveItem.instructor,
-          instructorEmail:
-              (!isDemoItem &&
+                  ? pref!.instructor!
+                  : effectiveItem.instructor,
+          instructorEmail: (!isDemoItem &&
                   !effectiveItem.isExam &&
                   pref?.instructorEmail != null)
               ? pref!.instructorEmail!
@@ -346,10 +354,10 @@ class LocalDb {
           colorHex: effectiveItem.isExam
               ? AppTheme.examColorHex
               : ((!isDemoItem &&
-                        pref?.colorHex != null &&
-                        pref!.colorHex!.isNotEmpty)
-                    ? pref.colorHex!
-                    : effectiveItem.colorHex),
+                      pref?.colorHex != null &&
+                      pref!.colorHex!.isNotEmpty)
+                  ? pref.colorHex!
+                  : effectiveItem.colorHex),
           dirty: false,
         );
 

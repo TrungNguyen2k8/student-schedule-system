@@ -15,6 +15,7 @@ from app.models import Schedule, SyncLog, User, utc_now
 from app.scraper.mybk_scraper import fetch_mybk_schedules_and_exams
 from app.scraper.parser import (
     EXAM_COLOR_HEX,
+    EXAM_PREP_BUFFER_MINUTES,
     SUBJECT_COLOR_PALETTE,
     ParsedCourse,
     ParsedExam,
@@ -330,7 +331,7 @@ def sync_user_from_mybk(
                         instructor_email="",
                         credits=exam_credits,
                         iso_weekday=exam.iso_weekday,
-                        period_range=f"{exam.duration_minutes} min",
+                        period_range=f"{exam.duration_minutes} + {EXAM_PREP_BUFFER_MINUTES} min",
                         start_time=exam.start_time,
                         end_time=exam.end_time,
                         specific_weeks_json=json.dumps([exam.iso_week]),

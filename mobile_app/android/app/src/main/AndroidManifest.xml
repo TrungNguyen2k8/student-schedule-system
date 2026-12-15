@@ -12,6 +12,7 @@
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />
 
     <application
         android:label="BK Cal"
@@ -52,10 +53,32 @@
             android:excludeFromRecents="true"
             android:theme="@style/FullScreenAlarmTheme" />
 
+        <activity
+            android:name=".ExamPowerPromptActivity"
+            android:exported="false"
+            android:launchMode="singleTask"
+            android:showWhenLocked="true"
+            android:turnScreenOn="true"
+            android:excludeFromRecents="true"
+            android:theme="@style/FullScreenAlarmTheme" />
+
         <service
             android:name=".AlarmRingingService"
             android:exported="false"
             android:foregroundServiceType="mediaPlayback" />
+
+        <service
+            android:name=".ExamPowerAccessibilityService"
+            android:exported="true"
+            android:label="@string/exam_power_accessibility_label"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/exam_power_accessibility_config" />
+        </service>
 
         <receiver
             android:name=".Tier1AlarmReceiver"
@@ -67,6 +90,22 @@
 
         <receiver
             android:name=".Tier2AlarmReceiver"
+            android:exported="false" />
+
+        <receiver
+            android:name=".ExamWarningReceiver"
+            android:exported="false" />
+
+        <receiver
+            android:name=".ExamEnforceReceiver"
+            android:exported="false" />
+
+        <receiver
+            android:name=".ExamRestoreDndReceiver"
+            android:exported="false" />
+
+        <receiver
+            android:name=".ExamGuardActionReceiver"
             android:exported="false" />
 
         <receiver

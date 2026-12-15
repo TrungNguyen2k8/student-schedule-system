@@ -10,6 +10,7 @@ _WHITESPACE_RE = re.compile(r"\s+")
 _HYPHEN_BREAK_RE = re.compile(r"-\s+")
 
 EXAM_COLOR_HEX = "#D32F2F"
+EXAM_PREP_BUFFER_MINUTES = 15
 
 # Strictly non-red colors so red (#D32F2F) remains unmistakably reserved for exams.
 SUBJECT_COLOR_PALETTE: tuple[str, ...] = (
@@ -269,7 +270,11 @@ def parse_mybk_exam_rows(rows: list[list]) -> list[ParsedExam]:
         start_dt = datetime.datetime.combine(
             exam_date, datetime.time(start_hour, start_minute)
         )
-        end_dt = start_dt + datetime.timedelta(minutes=duration_minutes)
+        end_dt = start_dt + datetime.timedelta(
+            minutes=duration_minutes + EXAM_PREP_BUFFER_MINUTES
+        )
+        if end_dt.date() > exam_date:
+            end_dt = datetime.datetime.combine(exam_date, datetime.time(23, 59))
 
         course_code, subject_name = _split_exam_subject(str(row[1]))
         if not subject_name:

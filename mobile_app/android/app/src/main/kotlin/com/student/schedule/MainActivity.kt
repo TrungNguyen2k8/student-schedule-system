@@ -73,6 +73,7 @@ class MainActivity : FlutterActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         AlarmSchedulerHelper.ensureNotificationChannels(this)
+        ExamGuardScheduler.ensureNotificationChannels(this)
 
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL_NAME)
             .setMethodCallHandler { call: MethodCall, result: MethodChannel.Result ->
@@ -132,6 +133,68 @@ class MainActivity : FlutterActivity() {
 
                     "cancelAllAlarms" -> {
                         AlarmSchedulerHelper.cancelAllAlarms(this)
+                        ExamGuardScheduler.cancelAllExamGuards(this)
+                        result.success(true)
+                    }
+
+                    "scheduleExamGuard" -> {
+                        try {
+                            val guardId = call.argument<Int>("guardId") ?: 0
+                            val scheduleId = call.argument<String>("scheduleId") ?: ""
+                            val week = call.argument<Int>("week") ?: 0
+                            val subjectName = call.argument<String>("subjectName") ?: "Exam"
+                            val courseCode = call.argument<String>("courseCode") ?: ""
+                            val room = call.argument<String>("room") ?: ""
+                            val examTimeText = call.argument<String>("examTimeText") ?: ""
+                            val warnAtMillis =
+                                (call.argument<Number>("warnAtMillis"))?.toLong() ?: 0L
+                            val enforceAtMillis =
+                                (call.argument<Number>("enforceAtMillis"))?.toLong() ?: 0L
+                            val examStartMillis =
+                                (call.argument<Number>("examStartMillis"))?.toLong() ?: 0L
+                            val examEndMillis =
+                                (call.argument<Number>("examEndMillis"))?.toLong() ?: 0L
+
+                            if (guardId <= 0 || enforceAtMillis <= 0L || examEndMillis <= 0L) {
+                                result.error(
+                                    "INVALID_ARGS",
+                                    "guardId, enforceAtMillis, and examEndMillis must be positive",
+                                    null
+                                )
+                                return@setMethodCallHandler
+                            }
+
+                            val record = ExamGuardRecord(
+                                guardId = guardId,
+                                scheduleId = scheduleId,
+                                week = week,
+                                subjectName = subjectName,
+                                courseCode = courseCode,
+                                room = room,
+                                examTimeText = examTimeText,
+                                warnAtMillis = warnAtMillis,
+                                enforceAtMillis = enforceAtMillis,
+                                examStartMillis = examStartMillis,
+                                examEndMillis = examEndMillis
+                            )
+                            ExamGuardStore.save(this, record)
+                            ExamGuardScheduler.scheduleExamGuard(this, record)
+                            result.success(true)
+                        } catch (e: Exception) {
+                            result.error("SCHEDULE_EXAM_GUARD_ERROR", e.message, null)
+                        }
+                    }
+
+                    "cancelExamGuard" -> {
+                        val guardId = call.argument<Int>("guardId") ?: 0
+                        if (guardId > 0) {
+                            ExamGuardScheduler.cancelExamGuard(this, guardId)
+                        }
+                        result.success(true)
+                    }
+
+                    "cancelAllExamGuards" -> {
+                        ExamGuardScheduler.cancelAllExamGuards(this)
                         result.success(true)
                     }
 
@@ -142,6 +205,30 @@ class MainActivity : FlutterActivity() {
                     "requestPermissions" -> {
                         requestMissingPermissions()
                         result.success(getPermissionStatusMap())
+                    }
+
+                    "openDndSettings" -> {
+                        val opened = try {
+                            startActivity(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS))
+                            true
+                        } catch (_: Exception) {
+                            false
+                        }
+                        result.success(opened)
+                    }
+
+                    "openAccessibilitySettings" -> {
+                        val opened = try {
+                            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                            true
+                        } catch (_: Exception) {
+                            false
+                        }
+                        result.success(opened)
+                    }
+
+                    "openPowerMenuNow" -> {
+                        result.success(ExamPowerAccessibilityService.requestPowerDialog())
                     }
 
                     else -> result.notImplemented()
@@ -747,7 +834,9 @@ class MainActivity : FlutterActivity() {
             "notifications" to notificationsGranted,
             "exactAlarm" to exactAlarmGranted,
             "fullScreenIntent" to fullScreenGranted,
-            "allGranted" to (notificationsGranted && exactAlarmGranted && fullScreenGranted)
+            "allGranted" to (notificationsGranted && exactAlarmGranted && fullScreenGranted),
+            "dndAccess" to ExamGuardScheduler.isDndAccessGranted(this),
+            "powerMenuAccessibility" to ExamPowerAccessibilityService.isEnabled(this)
         )
     }
 

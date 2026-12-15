@@ -3,6 +3,7 @@ class SubjectReminderPref {
   final bool enabled;
   final int leadMinutes;
   final int escalationDelayMinutes;
+  final bool examGuardEnabled;
   final String? instructor;
   final String? instructorEmail;
   final String? colorHex;
@@ -13,6 +14,7 @@ class SubjectReminderPref {
     this.enabled = true,
     this.leadMinutes = 60,
     this.escalationDelayMinutes = 10,
+    this.examGuardEnabled = true,
     this.instructor,
     this.instructorEmail,
     this.colorHex,
@@ -24,6 +26,7 @@ class SubjectReminderPref {
     bool? enabled,
     int? leadMinutes,
     int? escalationDelayMinutes,
+    bool? examGuardEnabled,
     String? instructor,
     bool clearInstructor = false,
     String? instructorEmail,
@@ -38,6 +41,7 @@ class SubjectReminderPref {
       leadMinutes: leadMinutes ?? this.leadMinutes,
       escalationDelayMinutes:
           escalationDelayMinutes ?? this.escalationDelayMinutes,
+      examGuardEnabled: examGuardEnabled ?? this.examGuardEnabled,
       instructor: clearInstructor ? null : (instructor ?? this.instructor),
       instructorEmail: clearInstructorEmail
           ? null
@@ -54,11 +58,11 @@ class SubjectReminderPref {
       enabled: ((row['enabled'] as int?) ?? 1) == 1,
       leadMinutes: (row['lead_minutes'] as int?) ?? 60,
       escalationDelayMinutes: rawEscalation < 1 ? 1 : rawEscalation,
+      examGuardEnabled: ((row['exam_guard_enabled'] as int?) ?? 1) == 1,
       instructor: row['instructor']?.toString(),
       instructorEmail: row['instructor_email']?.toString(),
       colorHex: row['color_hex']?.toString(),
-      updatedAt:
-          DateTime.tryParse((row['updated_at'] ?? '').toString()) ??
+      updatedAt: DateTime.tryParse((row['updated_at'] ?? '').toString()) ??
           DateTime.now(),
     );
   }
@@ -70,6 +74,7 @@ class SubjectReminderPref {
       'enabled': enabled ? 1 : 0,
       'lead_minutes': leadMinutes,
       'escalation_delay_minutes': escalationDelayMinutes,
+      'exam_guard_enabled': examGuardEnabled ? 1 : 0,
       'instructor': instructor,
       'instructor_email': instructorEmail,
       'color_hex': colorHex,

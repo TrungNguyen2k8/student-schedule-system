@@ -28,6 +28,48 @@ UserSession _dummySession() {
   );
 }
 
+class _InMemoryPrefLocalDb extends LocalDb {
+  final List<ScheduleItem> items;
+  final Map<String, SubjectReminderPref> prefs = {};
+
+  _InMemoryPrefLocalDb(this.items);
+
+  @override
+  Future<List<ScheduleItem>> getSchedules(
+    String userEmail, {
+    bool includeDeleted = false,
+  }) async =>
+      List<ScheduleItem>.from(items);
+
+  @override
+  Future<Map<String, SubjectReminderPref>> getReminderPrefs(
+    String userEmail,
+  ) async =>
+      Map<String, SubjectReminderPref>.from(prefs);
+
+  @override
+  Future<int> getScheduleVersion(String userEmail) async => 1;
+
+  @override
+  Future<int> getServerScheduleVersion(String userEmail) async => 1;
+
+  @override
+  Future<List<ScheduleItem>> getDirtySchedules(String userEmail) async =>
+      const [];
+
+  @override
+  Future<void> updateSubjectSettings(
+    String userEmail,
+    SubjectReminderPref pref, {
+    required bool isExam,
+  }) async {
+    prefs[pref.subjectKey] = pref;
+  }
+
+  @override
+  Future<void> close() async {}
+}
+
 Widget _wrapModalHost({
   required ScheduleProvider provider,
   required Widget Function(BuildContext context) bodyBuilder,
@@ -63,7 +105,9 @@ void main() {
       }
     });
 
-    test('MyBkParser.buildScheduleItems copies matching course credits onto Exam items by courseCode', () {
+    test(
+        'MyBkParser.buildScheduleItems copies matching course credits onto Exam items by courseCode',
+        () {
       const courses = [
         MyBkParsedCourse(
           semester: '20261',
@@ -129,7 +173,9 @@ void main() {
       expect(unmatchedExam.credits, 0.0);
     });
 
-    test('LocalDb v4 + updateSubjectSettings updates all sessions of same subjectKey and survives MyBK resync', () async {
+    test(
+        'LocalDb v4 + updateSubjectSettings updates all sessions of same subjectKey and survives MyBK resync',
+        () async {
       final localDb = LocalDb(
         databaseFactoryOverride: databaseFactoryFfi,
         dbPathOverride: inMemoryDatabasePath,
@@ -141,7 +187,7 @@ void main() {
 
       final db = await localDb.database;
       final versionRows = await db.rawQuery('PRAGMA user_version');
-      expect(versionRows.first['user_version'], 4);
+      expect(versionRows.first['user_version'], 5);
 
       final session1 = ScheduleItem(
         id: 'mybk_cls_s1',
@@ -213,9 +259,8 @@ void main() {
       );
 
       final afterEdit = await localDb.getSchedules(userEmail);
-      final editedCo = afterEdit
-          .where((s) => s.courseCode == 'CO2003')
-          .toList();
+      final editedCo =
+          afterEdit.where((s) => s.courseCode == 'CO2003').toList();
       expect(editedCo.length, 2);
       for (final row in editedCo) {
         expect(row.instructor, 'Assoc. Prof. Tran');
@@ -252,9 +297,8 @@ void main() {
       ]);
 
       final afterResync = await localDb.getSchedules(userEmail);
-      final resyncedCo = afterResync
-          .where((s) => s.courseCode == 'CO2003')
-          .toList();
+      final resyncedCo =
+          afterResync.where((s) => s.courseCode == 'CO2003').toList();
       expect(resyncedCo.length, 2);
       expect(
         resyncedCo.map((s) => s.room).toSet(),
@@ -270,7 +314,9 @@ void main() {
       }
     });
 
-    test('AlarmService.computePlannedAlarms emits escalationDelayMinutes (default 10, custom 20) in PlannedAlarm and toChannelArgs', () {
+    test(
+        'AlarmService.computePlannedAlarms emits escalationDelayMinutes (default 10, custom 20) in PlannedAlarm and toChannelArgs',
+        () {
       final now = DateTime(2027, 1, 4, 7, 0);
       final defaultItem = ScheduleItem(
         id: 'cls-def',
@@ -324,6 +370,138 @@ void main() {
       );
       expect(customAlarm.escalationDelayMinutes, 20);
       expect(customAlarm.toChannelArgs()['escalationDelayMinutes'], 20);
+    });
+
+    test(
+        'LocalDb v5 persists exam_guard_enabled round-trip and migrates v4 -> v5 with default 1',
+        () async {
+      const userEmail = 'student@hcmut.edu.vn';
+      final now = DateTime(2027, 1, 1);
+
+      // 1. Simulate an existing v4 database file without exam_guard_enabled
+      final tempDir = await databaseFactoryFfi.getDatabasesPath();
+      final upgradePath =
+          '$tempDir/test_v4_to_v5_${now.microsecondsSinceEpoch}.db';
+      addTearDown(() async {
+        await databaseFactoryFfi.deleteDatabase(upgradePath);
+      });
+
+      final fileV4 = await databaseFactoryFfi.openDatabase(
+        upgradePath,
+        options: OpenDatabaseOptions(
+          version: 4,
+          onCreate: (db, version) async {
+            await db.execute('''
+              CREATE TABLE local_schedules (
+                id TEXT NOT NULL,
+                user_email TEXT NOT NULL,
+                source TEXT NOT NULL,
+                event_type TEXT NOT NULL DEFAULT 'class',
+                exam_type TEXT,
+                exact_date TEXT,
+                semester TEXT NOT NULL,
+                course_code TEXT NOT NULL,
+                subject_name TEXT NOT NULL,
+                room TEXT NOT NULL,
+                campus TEXT NOT NULL,
+                group_section TEXT NOT NULL,
+                instructor TEXT NOT NULL,
+                instructor_email TEXT NOT NULL DEFAULT '',
+                credits REAL NOT NULL,
+                iso_weekday INTEGER NOT NULL,
+                period_range TEXT NOT NULL,
+                start_time TEXT NOT NULL,
+                end_time TEXT NOT NULL,
+                specific_weeks_json TEXT NOT NULL,
+                color_hex TEXT NOT NULL,
+                reminder_enabled INTEGER NOT NULL DEFAULT 1,
+                reminder_lead_minutes INTEGER NOT NULL DEFAULT 60,
+                reminder_escalation_minutes INTEGER NOT NULL DEFAULT 10,
+                is_deleted INTEGER NOT NULL DEFAULT 0,
+                dirty INTEGER NOT NULL DEFAULT 0,
+                updated_at TEXT NOT NULL,
+                PRIMARY KEY (user_email, id)
+              )
+            ''');
+            await db.execute('''
+              CREATE TABLE subject_reminder_prefs (
+                user_email TEXT NOT NULL,
+                subject_key TEXT NOT NULL,
+                enabled INTEGER NOT NULL DEFAULT 1,
+                lead_minutes INTEGER NOT NULL DEFAULT 60,
+                escalation_delay_minutes INTEGER NOT NULL DEFAULT 10,
+                instructor TEXT,
+                instructor_email TEXT,
+                color_hex TEXT,
+                updated_at TEXT NOT NULL,
+                PRIMARY KEY (user_email, subject_key)
+              )
+            ''');
+            await db.execute('''
+              CREATE TABLE sync_meta (
+                user_email TEXT PRIMARY KEY,
+                schedule_version INTEGER NOT NULL DEFAULT 0,
+                server_schedule_version INTEGER NOT NULL DEFAULT 0,
+                last_sync_at TEXT
+              )
+            ''');
+          },
+        ),
+      );
+      await fileV4.insert('subject_reminder_prefs', {
+        'user_email': userEmail,
+        'subject_key': 'EXAM::CO2003::GK',
+        'enabled': 1,
+        'lead_minutes': 60,
+        'escalation_delay_minutes': 10,
+        'updated_at': now.toIso8601String(),
+      });
+      await fileV4.close();
+
+      final upgradedDb = LocalDb(
+        databaseFactoryOverride: databaseFactoryFfi,
+        dbPathOverride: upgradePath,
+      );
+      addTearDown(() => upgradedDb.close());
+
+      final db = await upgradedDb.database;
+      final versionRows = await db.rawQuery('PRAGMA user_version');
+      expect(versionRows.first['user_version'], 5);
+
+      final migratedPrefs = await upgradedDb.getReminderPrefs(userEmail);
+      expect(migratedPrefs['EXAM::CO2003::GK']?.examGuardEnabled, isTrue);
+
+      // 2. Round-trip examGuardEnabled = false via updateSubjectSettings
+      await upgradedDb.updateSubjectSettings(
+        userEmail,
+        SubjectReminderPref(
+          subjectKey: 'EXAM::CO2003::GK',
+          enabled: true,
+          leadMinutes: 60,
+          escalationDelayMinutes: 10,
+          examGuardEnabled: false,
+          updatedAt: now.add(const Duration(minutes: 1)),
+        ),
+        isExam: true,
+      );
+      final afterOff = await upgradedDb.getReminderPrefs(userEmail);
+      expect(afterOff['EXAM::CO2003::GK']?.examGuardEnabled, isFalse);
+
+      // Toggle back ON
+      await upgradedDb.updateSubjectSettings(
+        userEmail,
+        SubjectReminderPref(
+          subjectKey: 'EXAM::CO2003::GK',
+          enabled: true,
+          leadMinutes: 60,
+          escalationDelayMinutes: 10,
+          examGuardEnabled: true,
+          updatedAt: now.add(const Duration(minutes: 2)),
+        ),
+        isExam: true,
+      );
+      final afterOn = await upgradedDb.getReminderPrefs(userEmail);
+      expect(afterOn['EXAM::CO2003::GK']?.examGuardEnabled, isTrue);
     });
   });
 
@@ -651,6 +829,10 @@ void main() {
           findsOneWidget,
         );
         expect(
+          find.byKey(const Key('course_detail_exam_guard_summary')),
+          findsNothing,
+        );
+        expect(
           find.text('On • 60 min before (alarm after 10 min)'),
           findsOneWidget,
         );
@@ -666,6 +848,10 @@ void main() {
         await tester.tap(editBtn);
         await tester.pumpAndSettle();
         expect(find.byType(EditSubjectModal), findsOneWidget);
+        expect(
+          find.byKey(const Key('edit_exam_guard_switch')),
+          findsNothing,
+        );
 
         // Emerald (#10B981) used by MT1007 is hidden; own color (#3B82F6) & Amber (#F59E0B) are shown
         expect(find.byKey(const Key('edit_color_#10B981')), findsNothing);
@@ -697,9 +883,8 @@ void main() {
         await tester.pumpAndSettle();
 
         // Both sessions of CO2003 are updated
-        final updatedSessions = provider.schedules
-            .where((s) => s.courseCode == 'CO2003')
-            .toList();
+        final updatedSessions =
+            provider.schedules.where((s) => s.courseCode == 'CO2003').toList();
         expect(updatedSessions.length, 2);
         for (final s in updatedSessions) {
           expect(s.instructor, 'Assoc. Prof. Pham');
@@ -781,5 +966,114 @@ void main() {
       expect(added.instructorEmail, 'os.lecturer@hcmut.edu.vn');
       expect(added.colorHex, '#10B981');
     });
+
+    testWidgets(
+      'Exam EditSubjectModal shows edit_exam_guard_switch, persists OFF toggle to LocalDb, and updates CourseDetailModal summary',
+      (tester) async {
+        final now = DateTime(2026, 10, 5, 8, 0);
+        final examItem = ScheduleItem(
+          id: 'exam-guard-1',
+          source: 'mybk',
+          eventType: 'exam',
+          examType: 'CK',
+          exactDate: '2026-10-05',
+          semester: '20261',
+          courseCode: 'CO2003',
+          subjectName: 'Data Structures',
+          room: 'C5-401',
+          campus: 'BK-CS1',
+          groupSection: 'L01_Ktr',
+          isoWeekday: 1,
+          periodRange: '90 + 15 min',
+          startTime: '09:00',
+          endTime: '10:45',
+          specificWeeks: const [41],
+          colorHex: '#D32F2F',
+          reminderEnabled: true,
+          reminderLeadMinutes: 60,
+          reminderEscalationMinutes: 10,
+          updatedAt: now,
+        );
+
+        final localDb = _InMemoryPrefLocalDb([examItem]);
+        final provider = ScheduleProvider(
+          localDb: localDb,
+          now: now,
+          focusedDate: now,
+          enableClockTimer: false,
+        );
+        await provider.initializeForSession(_dummySession(), syncOnline: false);
+
+        final examSession = provider.schedules.first.expandSessions().first;
+
+        await tester.pumpWidget(
+          _wrapModalHost(
+            provider: provider,
+            bodyBuilder: (context) => ElevatedButton(
+              onPressed: () =>
+                  CourseDetailModal.show(context, session: examSession),
+              child: const Text('Open Exam Guard'),
+            ),
+          ),
+        );
+        await tester.tap(find.text('Open Exam Guard'));
+        await tester.pumpAndSettle();
+
+        expect(
+          find.byKey(const Key('course_detail_exam_guard_summary')),
+          findsOneWidget,
+        );
+        expect(
+          find.text('On (2m warning, 1m Total Silence & power-off prompt)'),
+          findsOneWidget,
+        );
+
+        await tester.tap(find.byKey(const Key('course_detail_edit')));
+        await tester.pumpAndSettle();
+
+        final guardSwitchFinder = find.byKey(
+          const Key('edit_exam_guard_switch'),
+        );
+        expect(guardSwitchFinder, findsOneWidget);
+        expect(
+          tester.widget<SwitchListTile>(guardSwitchFinder).value,
+          isTrue,
+        );
+
+        await tester.ensureVisible(guardSwitchFinder);
+        await tester.tap(guardSwitchFinder);
+        await tester.pumpAndSettle();
+        expect(
+          tester.widget<SwitchListTile>(guardSwitchFinder).value,
+          isFalse,
+        );
+
+        final saveBtn = find.byKey(const Key('edit_subject_save'));
+        await tester.ensureVisible(saveBtn);
+        await tester.tap(saveBtn);
+        await tester.pumpAndSettle();
+
+        expect(
+          provider.prefForSchedule(examItem).examGuardEnabled,
+          isFalse,
+        );
+        final persistedPrefs = await localDb.getReminderPrefs(
+          _dummySession().email,
+        );
+        expect(
+          persistedPrefs[examItem.subjectKey]?.examGuardEnabled,
+          isFalse,
+        );
+
+        final summaryFinder = find.byKey(
+          const Key('course_detail_exam_guard_summary'),
+        );
+        expect(summaryFinder, findsOneWidget);
+        expect(
+          find.descendant(of: summaryFinder, matching: find.text('Off')),
+          findsOneWidget,
+        );
+      },
+    );
   });
 }

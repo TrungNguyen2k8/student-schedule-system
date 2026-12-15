@@ -20,6 +20,8 @@ class _PermissionsScreenState extends State<PermissionsScreen>
     'notifications': true,
     'exactAlarm': true,
     'fullScreenIntent': true,
+    'dndAccess': false,
+    'powerMenuAccessibility': false,
     'allGranted': true,
   };
 
@@ -95,8 +97,8 @@ class _PermissionsScreenState extends State<PermissionsScreen>
               color: _checking
                   ? null
                   : (allGranted
-                        ? Colors.green.withValues(alpha: 0.12)
-                        : scheme.errorContainer),
+                      ? Colors.green.withValues(alpha: 0.12)
+                      : scheme.errorContainer),
               child: Padding(
                 padding: const EdgeInsets.all(16),
                 child: Column(
@@ -108,9 +110,8 @@ class _PermissionsScreenState extends State<PermissionsScreen>
                           allGranted
                               ? Icons.verified_user_outlined
                               : Icons.gpp_maybe_outlined,
-                          color: allGranted
-                              ? Colors.green.shade700
-                              : scheme.error,
+                          color:
+                              allGranted ? Colors.green.shade700 : scheme.error,
                           size: 28,
                         ),
                         const SizedBox(width: 12),
@@ -169,8 +170,8 @@ class _PermissionsScreenState extends State<PermissionsScreen>
                 ],
               ),
             ),
-            const SizedBox(height: 22),
             if (!allGranted && widget.alarmService != null) ...[
+              const SizedBox(height: 16),
               FilledButton.icon(
                 key: const Key('permissions_grant_button'),
                 onPressed: _requesting ? null : _requestPermissions,
@@ -186,8 +187,75 @@ class _PermissionsScreenState extends State<PermissionsScreen>
                     : const Icon(Icons.security_outlined),
                 label: Text(l10n.grantPermissions),
               ),
-              const SizedBox(height: 12),
             ],
+            const SizedBox(height: 16),
+            Card(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Icon(
+                              Icons.phonelink_lock_outlined,
+                              color: scheme.primary,
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Text(
+                                l10n.examPermissionsSectionTitle,
+                                style: theme.textTheme.titleMedium?.copyWith(
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 8),
+                        Text(
+                          l10n.examPermissionsAndroidNote,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: scheme.onSurfaceVariant,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const Divider(height: 1),
+                  _ExamPermissionTile(
+                    tileKey: const Key('perm_dnd_tile'),
+                    buttonKey: const Key('perm_dnd_button'),
+                    icon: Icons.do_not_disturb_on_outlined,
+                    title: l10n.permDndTitle,
+                    granted: _perms['dndAccess'] == true,
+                    optional: false,
+                    l10n: l10n,
+                    onConfigure: widget.alarmService == null
+                        ? null
+                        : () => widget.alarmService!.openDndSettings(),
+                  ),
+                  const Divider(height: 1),
+                  _ExamPermissionTile(
+                    tileKey: const Key('perm_accessibility_tile'),
+                    buttonKey: const Key('perm_accessibility_button'),
+                    icon: Icons.power_settings_new_outlined,
+                    title: l10n.permAccessibilityTitle,
+                    granted: _perms['powerMenuAccessibility'] == true,
+                    optional: true,
+                    l10n: l10n,
+                    onConfigure: widget.alarmService == null
+                        ? null
+                        : () =>
+                            widget.alarmService!.openAccessibilitySettings(),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 22),
             OutlinedButton.icon(
               key: const Key('permissions_refresh_button'),
               onPressed: _checking ? null : _refreshPermissions,
@@ -235,6 +303,69 @@ class _PermissionTile extends StatelessWidget {
           granted ? l10n.permStatusGranted : l10n.permStatusMissing,
           style: TextStyle(color: statusColor, fontWeight: FontWeight.w600),
         ),
+      ),
+    );
+  }
+}
+
+class _ExamPermissionTile extends StatelessWidget {
+  final Key tileKey;
+  final Key buttonKey;
+  final IconData icon;
+  final String title;
+  final bool granted;
+  final bool optional;
+  final AppLocalizations l10n;
+  final VoidCallback? onConfigure;
+
+  const _ExamPermissionTile({
+    required this.tileKey,
+    required this.buttonKey,
+    required this.icon,
+    required this.title,
+    required this.granted,
+    required this.optional,
+    required this.l10n,
+    required this.onConfigure,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final statusColor = granted
+        ? Colors.green.shade700
+        : (optional ? scheme.onSurfaceVariant : scheme.error);
+    final statusLabel = granted
+        ? l10n.permStatusGranted
+        : (optional ? l10n.permStatusOptional : l10n.permStatusMissing);
+    final statusIcon = granted
+        ? Icons.check_circle_outline
+        : (optional ? Icons.info_outline : Icons.warning_amber_rounded);
+
+    return ListTile(
+      key: tileKey,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+      leading: Icon(icon, color: statusColor),
+      title: Text(title),
+      subtitle: Align(
+        alignment: Alignment.centerLeft,
+        child: Padding(
+          padding: const EdgeInsets.only(top: 6),
+          child: Chip(
+            materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            visualDensity: VisualDensity.compact,
+            avatar: Icon(statusIcon, size: 16, color: statusColor),
+            label: Text(
+              statusLabel,
+              style: TextStyle(color: statusColor, fontWeight: FontWeight.w600),
+            ),
+          ),
+        ),
+      ),
+      trailing: OutlinedButton(
+        key: buttonKey,
+        onPressed: onConfigure,
+        child: Text(l10n.openSettingsAction),
       ),
     );
   }

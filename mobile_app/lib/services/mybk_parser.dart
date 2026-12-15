@@ -76,6 +76,8 @@ class MyBkParsedExam {
 class MyBkParser {
   MyBkParser._();
 
+  static const int examPrepBufferMinutes = 15;
+
   static final RegExp _timeRangeRegex = RegExp(
     r'^\s*(\d{1,2}):(\d{2})\s*-\s*(\d{1,2}):(\d{2})\s*$',
   );
@@ -92,9 +94,8 @@ class MyBkParser {
     Object? value, {
     bool collapseHyphenBreaks = false,
   }) {
-    var text = (value?.toString() ?? '')
-        .replaceAll(_whitespaceRegex, ' ')
-        .trim();
+    var text =
+        (value?.toString() ?? '').replaceAll(_whitespaceRegex, ' ').trim();
     if (collapseHyphenBreaks) {
       text = text.replaceAll(_hyphenBreakRegex, '-');
     }
@@ -300,7 +301,14 @@ class MyBkParser {
         startHm.hour,
         startHm.minute,
       );
-      final endDt = startDt.add(Duration(minutes: durationMinutes));
+      var endDt = startDt.add(
+        Duration(minutes: durationMinutes + examPrepBufferMinutes),
+      );
+      if (endDt.day != examDate.day ||
+          endDt.month != examDate.month ||
+          endDt.year != examDate.year) {
+        endDt = DateTime(examDate.year, examDate.month, examDate.day, 23, 59);
+      }
 
       final split = splitExamSubject(row[1]?.toString() ?? '');
       if (split.subjectName.isEmpty) continue;
@@ -456,7 +464,7 @@ class MyBkParser {
           instructor: exam.instructor,
           credits: creditsByCode[exam.courseCode.trim().toUpperCase()] ?? 0.0,
           isoWeekday: exam.isoWeekday,
-          periodRange: '${exam.durationMinutes} min',
+          periodRange: '${exam.durationMinutes} + $examPrepBufferMinutes min',
           startTime: exam.startTime,
           endTime: exam.endTime,
           specificWeeks: [exam.isoWeek],
